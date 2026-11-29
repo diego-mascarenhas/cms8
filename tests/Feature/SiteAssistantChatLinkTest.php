@@ -80,8 +80,13 @@ class SiteAssistantChatLinkTest extends TestCase
         {
             $url = $mail->url;
 
+            $html = $mail->render();
+
             return $mail->hasTo('ana.nueva@example.com')
-                && str_starts_with($mail->url, 'https://revisionalpha.test/asistente/continuar/');
+                && str_starts_with($mail->url, 'https://revisionalpha.test/asistente/continuar/')
+                && str_contains($html, 'https://revisionalpha.test/assets/revision-alpha-new-logo-color.svg')
+                && str_contains($html, 'https://revisionalpha.test/assets/revision-alpha-new-logo-blanco-y-rojo.svg')
+                && ! str_contains($html, 'logo-header-email.png');
         });
 
         $token = basename((string) parse_url((string) $url, PHP_URL_PATH));

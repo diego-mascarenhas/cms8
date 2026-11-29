@@ -60,9 +60,10 @@ class CalendarEventInvitationTest extends TestCase
                 && str_contains($mail->when, '10:00')
                 && str_contains($html, $url)
                 && str_contains($html, 'Entrar a la sala')
-                && str_contains($html, 'logo-header-email.png')
+                && str_contains($html, 'revision-alpha-new-logo-color.svg')
+                && str_contains($html, 'revision-alpha-new-logo-blanco-y-rojo.svg')
                 && str_contains($html, '<em>Reunión</em>')
-                && ! str_contains($html, '.svg');
+                && ! str_contains($html, 'logo-header-email.png');
         });
         Mail::assertSentCount(1);
     }
