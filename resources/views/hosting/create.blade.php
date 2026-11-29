@@ -41,56 +41,68 @@
                         </div>
                     @enderror
 
-                    @if(! isset($hosting))
+                    @php
+                        $currentHostingId = isset($hosting) ? (int) $hosting->id : 0;
+                        $serviceChoices = collect($services ?? [])->map(function ($service) use ($currentHostingId) {
+                            $linked = $service->relationLoaded('domains') ? $service->domains : collect();
+
+                            return [
+                                'id' => (int) $service->id,
+                                'enterprise_id' => (int) $service->enterprise_id,
+                                'label' => (string) ($service->description ?: ($service->category?->name ?? 'Servicio')),
+                                'linked' => $linked
+                                    ->filter(fn ($domain) => (int) $domain->id !== $currentHostingId)
+                                    ->pluck('domain')
+                                    ->filter()
+                                    ->values()
+                                    ->all(),
+                            ];
+                        })->values();
+                        $selectedEnterpriseId = old('enterprise_id', isset($hosting)
+                            ? ($hosting->service?->enterprise_id ?? '')
+                            : ($enterpriseId ?? ''));
+                        $selectedServiceId = old('service_id', isset($hosting)
+                            ? ($hosting->service_id ?? '')
+                            : ($serviceId ?? ''));
+                        $emptyServiceLabel = isset($hosting) ? 'Sin servicio vinculado' : 'Crear servicio nuevo al guardar';
+                    @endphp
                     <div class="row mb-3">
                         <div class="col-md-6">
                             <x-client-select
                                 id="enterprise_id"
                                 label="Empresa"
-                                :selected="old('enterprise_id', $enterpriseId ?? '')"
+                                :selected="$selectedEnterpriseId"
                                 :allowNull="true"
                             />
                         </div>
                         <div class="col-md-6">
-                            <label for="service_id" class="form-label">Servicio existente</label>
-                            <select class="form-select @error('service_id') is-invalid @enderror" id="service_id" name="service_id">
-                                <option value="">Crear servicio nuevo al guardar</option>
-                                @foreach ($services ?? [] as $service)
-                                    <option value="{{ $service->id }}"
-                                        data-enterprise-id="{{ $service->enterprise_id }}"
-                                        @selected((string) old('service_id', $serviceId ?? '') === (string) $service->id)>
-                                        {{ $service->enterprise?->name ?? '—' }}
-                                        — {{ $service->description ?: ($service->category?->name ?? 'Servicio') }}
-                                    </option>
-                                @endforeach
+                            <div class="d-flex align-items-center mb-2" style="height: 1.375rem;">
+                                <label for="service_id" class="form-label mb-0">Servicio</label>
+                            </div>
+                            <select class="select2 form-select @error('service_id') is-invalid @enderror" id="service_id" name="service_id">
+                                <option value="">{{ $emptyServiceLabel }}</option>
+                                @if ($selectedServiceId)
+                                    @php
+                                        $selectedService = collect($services ?? [])->firstWhere('id', (int) $selectedServiceId);
+                                    @endphp
+                                    @if ($selectedService)
+                                        <option value="{{ $selectedService->id }}" selected>
+                                            {{ $selectedService->description ?: ($selectedService->category?->name ?? 'Servicio') }}
+                                        </option>
+                                    @endif
+                                @endif
                             </select>
                             @error('service_id')
                                 <div class="invalid-feedback d-block">{{ $message }}</div>
                             @enderror
-                            <div class="form-text">Opcional. Si eliges empresa sin servicio, se creará uno al guardar.</div>
+                            <div class="form-text">
+                                Elige la empresa y después el servicio. Los que ya tienen hosting aparecen marcados.
+                                @if (! isset($hosting))
+                                    Si eliges empresa sin servicio, se creará uno al guardar.
+                                @endif
+                            </div>
                         </div>
                     </div>
-                    @else
-                    <div class="row mb-3">
-                        <div class="col-md-6">
-                            <label for="service_id" class="form-label">Servicio</label>
-                            <select class="form-select @error('service_id') is-invalid @enderror" id="service_id" name="service_id">
-                                <option value="">Sin servicio vinculado</option>
-                                @foreach ($services ?? [] as $service)
-                                    <option value="{{ $service->id }}"
-                                        data-enterprise-id="{{ $service->enterprise_id }}"
-                                        @selected((string) old('service_id', $hosting->service_id ?? '') === (string) $service->id)>
-                                        {{ $service->enterprise?->name ?? '—' }}
-                                        — {{ $service->description ?: ($service->category?->name ?? 'Servicio') }}
-                                    </option>
-                                @endforeach
-                            </select>
-                            @error('service_id')
-                                <div class="invalid-feedback d-block">{{ $message }}</div>
-                            @enderror
-                        </div>
-                    </div>
-                    @endif
 
                     <div class="row mb-3">
                         <div class="col-md-6">
@@ -265,39 +277,96 @@ document.addEventListener('DOMContentLoaded', function () {
 
     applySuggestedUsername();
 
-    const enterpriseSelect = document.getElementById('enterprise_id');
+    const serviceChoices = @json($serviceChoices);
+    const emptyServiceLabel = @json($emptyServiceLabel);
+    let preferredServiceId = @json((string) $selectedServiceId);
+    let lastEnterpriseId = String(jQuery('#enterprise_id').val() || '');
     const serviceSelect = document.getElementById('service_id');
 
-    function filterServicesByEnterprise() {
-        if (! enterpriseSelect || ! serviceSelect) {
+    function escapeHtml(value) {
+        return String(value || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function formatServiceOption(data) {
+        if (! data.id || ! data.element) {
+            return data.text;
+        }
+
+        const linked = data.element.getAttribute('data-linked') || '';
+        const row = document.createElement('span');
+        row.className = 'd-flex align-items-center justify-content-between gap-3';
+
+        const name = document.createElement('span');
+        name.textContent = data.text;
+        row.appendChild(name);
+
+        if (linked) {
+            const badge = document.createElement('span');
+            badge.className = 'badge bg-label-warning';
+            badge.textContent = 'Ya asociado a ' + linked;
+            row.appendChild(badge);
+        }
+
+        return row;
+    }
+
+    function renderServices() {
+        if (! serviceSelect || ! window.jQuery || ! jQuery.fn.select2) {
             return;
         }
 
-        const enterpriseId = enterpriseSelect.value;
+        const $service = jQuery(serviceSelect);
+        const enterpriseId = String(jQuery('#enterprise_id').val() || '');
+        const current = String(preferredServiceId || '');
+        let html = '<option value="">' + escapeHtml(emptyServiceLabel) + '</option>';
 
-        Array.from(serviceSelect.options).forEach(function (option) {
-            if (! option.value) {
-                option.hidden = false;
-
+        serviceChoices.forEach(function (service) {
+            if (enterpriseId === '' || String(service.enterprise_id) !== enterpriseId) {
                 return;
             }
 
-            option.hidden = enterpriseId !== '' && option.dataset.enterpriseId !== enterpriseId;
+            const linked = (service.linked || []).join(', ');
+            const selected = String(service.id) === current ? ' selected' : '';
+            html += '<option value="' + service.id + '"'
+                + (linked ? ' data-linked="' + escapeHtml(linked) + '"' : '')
+                + selected + '>'
+                + escapeHtml(service.label)
+                + '</option>';
         });
 
-        if (serviceSelect.value) {
-            const selected = serviceSelect.selectedOptions[0];
-
-            if (selected && selected.hidden) {
-                serviceSelect.value = '';
-            }
+        if ($service.hasClass('select2-hidden-accessible')) {
+            $service.select2('destroy');
         }
+
+        serviceSelect.innerHTML = html;
+
+        $service.select2({
+            width: '100%',
+            placeholder: enterpriseId === '' ? 'Elige una empresa primero' : emptyServiceLabel,
+            allowClear: true,
+            dropdownParent: jQuery(document.body),
+            templateResult: formatServiceOption,
+            templateSelection: function (data) {
+                return data.text;
+            }
+        });
     }
 
-    if (enterpriseSelect) {
-        enterpriseSelect.addEventListener('change', filterServicesByEnterprise);
-        filterServicesByEnterprise();
-    }
+    jQuery('#enterprise_id').on('change', function () {
+        const next = String(jQuery(this).val() || '');
+        if (next === lastEnterpriseId) {
+            return;
+        }
+
+        lastEnterpriseId = next;
+        preferredServiceId = '';
+        renderServices();
+    });
+    renderServices();
 
     if (! serverSelect || ! planSelect) {
         return;

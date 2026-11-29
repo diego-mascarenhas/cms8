@@ -556,6 +556,65 @@ class HostingModuleTest extends TestCase
         ]);
     }
 
+    public function test_hosting_edit_chooses_the_enterprise_before_the_service(): void
+    {
+        [$user, $team] = $this->adminWithTeam();
+        $this->actingAs($user);
+        $enterprise = $this->createHostingEnterprise($team);
+        $enterprise->forceFill(['name' => 'Tester INC'])->save();
+        $category = $this->createHostingCategory();
+
+        $service = Service::withoutGlobalScopes()->create([
+            'enterprise_id' => $enterprise->id,
+            'category_id' => $category->id,
+            'operation' => 'sell',
+            'description' => 'Hosting solosquesoyungenio.com',
+            'price' => 1,
+            'discount' => 0,
+            'frequency' => 1,
+            'responsible_id' => $user->id,
+            'status' => 4,
+        ]);
+
+        $server = Server::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => 'Reseller account',
+            'server_url' => 'huginn.test',
+            'username' => 'democpanel',
+            'control_panel' => 'cpanel',
+            'encrypted_token' => 'secret-password',
+            'success' => true,
+            'status_id' => 1,
+            'data' => ['auth_mode' => 'cpanel_user'],
+        ]);
+
+        Domain::query()->create([
+            'domain' => 'solosquesoyungenio.com',
+            'server_id' => $server->id,
+            'service_id' => $service->id,
+            'username' => 'solosque',
+            'plan' => 'revision_beginner',
+            'suspended' => false,
+        ]);
+
+        $editing = Domain::query()->create([
+            'domain' => 'tester-inc.test',
+            'server_id' => $server->id,
+            'service_id' => null,
+            'username' => 'testerinc',
+            'plan' => 'revision_beginner',
+            'suspended' => false,
+        ]);
+
+        $this->get(route('hosting.edit', $editing))
+            ->assertOk()
+            ->assertSee('select2-client-enterprise', false)
+            ->assertSee('Tester INC', false)
+            ->assertSee('Hosting solosquesoyungenio.com', false)
+            ->assertSee('Ya asociado a ', false)
+            ->assertSee('solosquesoyungenio.com', false);
+    }
+
     public function test_hosting_store_uses_team_business_email_as_contact(): void
     {
         Http::fake([

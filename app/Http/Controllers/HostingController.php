@@ -57,12 +57,11 @@ class HostingController extends Controller
         $enterpriseId = $request->input('enterprise_id');
 
         $services = Service::query()
-            ->with(['enterprise', 'category'])
-            ->when($enterpriseId, fn ($query) => $query->where('enterprise_id', $enterpriseId))
-            ->orderByDesc('id')
+            ->with(['enterprise', 'category', 'domains:id,domain,service_id'])
+            ->orderBy('description')
             ->get();
 
-        return view('hosting.create', compact('servers', 'hostingContactEmail', 'serviceId', 'services'));
+        return view('hosting.create', compact('servers', 'hostingContactEmail', 'serviceId', 'enterpriseId', 'services'));
     }
 
     public function store(StoreHostingRequest $request)
@@ -147,9 +146,10 @@ class HostingController extends Controller
     public function edit(Domain $hosting)
     {
         $servers = Server::all();
+        $hosting->loadMissing('service');
         $services = Service::query()
-            ->with(['enterprise', 'category'])
-            ->orderByDesc('id')
+            ->with(['enterprise', 'category', 'domains:id,domain,service_id'])
+            ->orderBy('description')
             ->get();
 
         return view('hosting.create', compact('hosting', 'servers', 'services'));
