@@ -181,7 +181,8 @@
                 @if($linkedContacts->count() > 0)
                     <div class="table-responsive">
                         <table class="table table-hover mb-0" id="clientContactsTable"
-                            data-detach-url="{{ route('client.detach-contact', $client->id) }}">
+                            data-detach-url="{{ route('client.detach-contact', $client->id) }}"
+                            data-department-url="{{ route('client.contact-department', $client->id) }}">
                             <thead>
                                 <tr>
                                     <th>Nombre</th>
@@ -193,37 +194,72 @@
                             </thead>
                             <tbody>
                                 @foreach($linkedContacts as $contact)
-                                    <tr>
+                                    @php
+                                        $contactDepartmentId = $contact->pivot?->department_id;
+                                        $contactDepartmentName = optional($enterpriseDepartments->firstWhere('id', $contactDepartmentId))->name;
+                                    @endphp
+                                    <tr data-contact-id="{{ $contact->id }}">
                                         <td class="fw-medium">
                                             {{ $contact->name }}{{ $contact->surname ? ' '.$contact->surname : '' }}
                                         </td>
                                         <td>{{ $contact->email ?: '—' }}</td>
                                         <td>{{ $contact->phone ?: '—' }}</td>
-                                        <td>{{ optional($enterpriseDepartments->firstWhere('id', $contact->pivot?->department_id))->name ?? '' }}</td>
+                                        <td>
+                                            <span class="client-contact-department-label {{ $contactDepartmentName ? '' : 'text-muted' }}">
+                                                {{ $contactDepartmentName ?: '—' }}
+                                            </span>
+                                        </td>
                                         <td class="text-center text-nowrap">
-                                            <div class="d-inline-flex justify-content-center align-items-center gap-1">
-                                                @can('view', $contact)
-                                                    <a href="{{ route('contact.show', $contact->id) }}" class="btn btn-sm btn-icon btn-text-secondary" title="{{ __('View') }}">
-                                                        <i class="ti ti-eye"></i>
-                                                    </a>
-                                                @endcan
-                                                @if ($contact->chatIndexUrl() && (auth()->user()->can('chat.list') || auth()->user()->hasAnyRole(['admin', 'collaborator', 'developer', 'technical'])))
-                                                    <a href="{{ $contact->chatIndexUrl() }}" class="btn btn-sm btn-icon btn-text-secondary" title="{{ __('Chat') }}">
-                                                        <i class="ti ti-message-chatbot"></i>
-                                                    </a>
-                                                @endif
-                                                @can('view', $contact)
-                                                    @if ($contact->mailComposeListUrl())
+                                            @php
+                                                $canViewContact = auth()->user()->can('view', $contact);
+                                                $canUpdateClient = auth()->user()->can('update', $client);
+                                                $canChatContact = $contact->chatIndexUrl()
+                                                    && (auth()->user()->can('chat.list') || auth()->user()->hasAnyRole(['admin', 'collaborator', 'developer', 'technical']));
+                                                $canMailContact = $canViewContact && $contact->mailComposeListUrl();
+                                            @endphp
+                                            <div class="d-inline-flex flex-nowrap align-items-center justify-content-center client-contact-actions">
+                                                <span class="d-inline-flex justify-content-center align-items-center flex-shrink-0" style="width: 2rem;">
+                                                    @if ($canViewContact)
+                                                        <a href="{{ route('contact.show', $contact->id) }}" class="btn btn-sm btn-icon btn-text-secondary" title="{{ __('View') }}">
+                                                            <i class="ti ti-eye"></i>
+                                                        </a>
+                                                    @endif
+                                                </span>
+                                                <span class="d-inline-flex justify-content-center align-items-center flex-shrink-0" style="width: 2rem;">
+                                                    @if ($canChatContact)
+                                                        <a href="{{ $contact->chatIndexUrl() }}" class="btn btn-sm btn-icon btn-text-secondary" title="{{ __('Chat') }}">
+                                                            <i class="ti ti-message-chatbot"></i>
+                                                        </a>
+                                                    @endif
+                                                </span>
+                                                <span class="d-inline-flex justify-content-center align-items-center flex-shrink-0" style="width: 2rem;">
+                                                    @if ($canMailContact)
                                                         <a href="{{ $contact->mailComposeListUrl() }}" class="btn btn-sm btn-icon btn-text-secondary" title="{{ __('Mail') }}">
                                                             <i class="ti ti-mail"></i>
                                                         </a>
                                                     @endif
-                                                @endcan
-                                                @can('update', $client)
-                                                    <button type="button" class="btn btn-sm btn-icon btn-text-danger client-detach-contact-btn" title="Desvincular de este cliente" data-contact-id="{{ $contact->id }}">
-                                                        <i class="ti ti-unlink"></i>
-                                                    </button>
-                                                @endcan
+                                                </span>
+                                                <span class="d-inline-flex justify-content-center align-items-center flex-shrink-0" style="width: 2rem;">
+                                                    @if ($canUpdateClient)
+                                                        <button
+                                                            type="button"
+                                                            class="btn btn-sm btn-icon btn-text-secondary client-contact-department-btn"
+                                                            data-contact-id="{{ $contact->id }}"
+                                                            data-contact-name="{{ trim($contact->name.($contact->surname ? ' '.$contact->surname : '')) }}"
+                                                            data-department-id="{{ $contactDepartmentId ?: '' }}"
+                                                            title="{{ $contactDepartmentName ? 'Cambiar área' : 'Asignar área' }}"
+                                                        >
+                                                            <i class="ti ti-building-community"></i>
+                                                        </button>
+                                                    @endif
+                                                </span>
+                                                <span class="d-inline-flex justify-content-center align-items-center flex-shrink-0" style="width: 2rem;">
+                                                    @if ($canUpdateClient)
+                                                        <button type="button" class="btn btn-sm btn-icon btn-text-danger client-detach-contact-btn" title="Desvincular de este cliente" data-contact-id="{{ $contact->id }}">
+                                                            <i class="ti ti-unlink"></i>
+                                                        </button>
+                                                    @endif
+                                                </span>
                                             </div>
                                         </td>
                                     </tr>
@@ -242,6 +278,36 @@
                 @endif
             </div>
         </div>
+
+        @can('update', $client)
+            <div class="modal fade" id="modalContactDepartment" tabindex="-1" aria-labelledby="modalContactDepartmentLabel" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h5 class="modal-title" id="modalContactDepartmentLabel">Asignar área</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ __('Close') }}"></button>
+                        </div>
+                        <div class="modal-body">
+                            <p class="text-muted small mb-3" id="modalContactDepartmentHelp">Elegí el área para este contacto.</p>
+                            <label for="contactDepartmentSelect" class="form-label">Área</label>
+                            <div class="position-relative">
+                                <select id="contactDepartmentSelect" class="form-select select2" data-placeholder="— Sin área —">
+                                    <option value="">— Sin área —</option>
+                                    @foreach($enterpriseDepartments as $department)
+                                        <option value="{{ $department->id }}">{{ $department->name }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div id="contactDepartmentFeedback" class="alert alert-danger d-none mt-3 mb-0" role="alert"></div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">{{ __('Cancel') }}</button>
+                            <button type="button" class="btn btn-primary" id="contactDepartmentSaveBtn">Guardar</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        @endcan
 
         @if (auth()->user()->can('create', \App\Models\Invoice::class) || auth()->user()->can('create', \App\Models\Payment::class))
             <div class="modal fade" id="modalInvoiceOperationChoice" tabindex="-1" aria-labelledby="modalInvoiceOperationChoiceLabel" aria-hidden="true">
@@ -965,6 +1031,137 @@ document.addEventListener('DOMContentLoaded', function () {
                     runDetach();
                 }
             });
+
+            var departmentModalEl = document.getElementById('modalContactDepartment');
+            var departmentSelectEl = document.getElementById('contactDepartmentSelect');
+            var departmentSaveBtn = document.getElementById('contactDepartmentSaveBtn');
+            var departmentFeedbackEl = document.getElementById('contactDepartmentFeedback');
+            var departmentHelpEl = document.getElementById('modalContactDepartmentHelp');
+            var departmentModalTitleEl = document.getElementById('modalContactDepartmentLabel');
+            var activeDepartmentBtn = null;
+            var $departmentModalSelect = window.jQuery && departmentSelectEl ? window.jQuery(departmentSelectEl) : null;
+
+            if (departmentModalEl && departmentSelectEl && departmentSaveBtn) {
+                if ($departmentModalSelect && window.jQuery.fn.select2) {
+                    if ($departmentModalSelect.hasClass('select2-hidden-accessible')) {
+                        $departmentModalSelect.select2('destroy');
+                    }
+                    $departmentModalSelect.select2({
+                        dropdownParent: window.jQuery(departmentModalEl),
+                        width: '100%',
+                        allowClear: true,
+                        minimumResultsForSearch: Infinity,
+                        placeholder: $departmentModalSelect.data('placeholder') || '— Sin área —',
+                    });
+                }
+
+                var hideDepartmentFeedback = function () {
+                    if (!departmentFeedbackEl) {
+                        return;
+                    }
+                    departmentFeedbackEl.classList.add('d-none');
+                    departmentFeedbackEl.textContent = '';
+                };
+
+                var showDepartmentFeedback = function (msg) {
+                    if (!departmentFeedbackEl) {
+                        return;
+                    }
+                    departmentFeedbackEl.textContent = msg;
+                    departmentFeedbackEl.classList.remove('d-none');
+                };
+
+                contactsTableEl.addEventListener('click', function (e) {
+                    var deptBtn = e.target.closest('.client-contact-department-btn');
+                    if (!deptBtn) {
+                        return;
+                    }
+                    activeDepartmentBtn = deptBtn;
+                    hideDepartmentFeedback();
+                    var contactName = deptBtn.getAttribute('data-contact-name') || 'contacto';
+                    var currentDeptId = deptBtn.getAttribute('data-department-id') || '';
+                    if (departmentModalTitleEl) {
+                        departmentModalTitleEl.textContent = currentDeptId ? 'Cambiar área' : 'Asignar área';
+                    }
+                    if (departmentHelpEl) {
+                        departmentHelpEl.textContent = 'Área para ' + contactName + '.';
+                    }
+                    departmentSelectEl.value = currentDeptId;
+                    if ($departmentModalSelect && $departmentModalSelect.hasClass('select2-hidden-accessible')) {
+                        $departmentModalSelect.val(currentDeptId || null).trigger('change');
+                    }
+                    var modalInstance = bootstrap.Modal.getOrCreateInstance(departmentModalEl);
+                    modalInstance.show();
+                });
+
+                departmentSaveBtn.addEventListener('click', function () {
+                    if (!activeDepartmentBtn) {
+                        return;
+                    }
+                    hideDepartmentFeedback();
+                    departmentSaveBtn.disabled = true;
+                    var departmentUrl = contactsTableEl.getAttribute('data-department-url');
+                    var contactId = activeDepartmentBtn.getAttribute('data-contact-id');
+                    var selectedValue = departmentSelectEl.value || '';
+                    var tokenMeta = document.querySelector('meta[name="csrf-token"]');
+                    var token = tokenMeta ? tokenMeta.getAttribute('content') : '';
+                    fetch(departmentUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            Accept: 'application/json',
+                            'X-CSRF-TOKEN': token,
+                            'X-Requested-With': 'XMLHttpRequest',
+                        },
+                        body: JSON.stringify({
+                            contact_id: parseInt(contactId, 10),
+                            department_id: selectedValue ? parseInt(selectedValue, 10) : null,
+                        }),
+                    })
+                        .then(function (r) {
+                            return r.json().then(function (j) {
+                                return { ok: r.ok, body: j };
+                            });
+                        })
+                        .then(function (res) {
+                            departmentSaveBtn.disabled = false;
+                            if (!res.ok || !res.body.success) {
+                                showDepartmentFeedback((res.body && res.body.message) ? res.body.message : 'No se pudo actualizar el área.');
+                                return;
+                            }
+                            var newName = (res.body.department_name || '').trim();
+                            var newId = res.body.department_id ? String(res.body.department_id) : '';
+                            var row = activeDepartmentBtn.closest('tr');
+                            var labelEl = row ? row.querySelector('.client-contact-department-label') : null;
+                            if (labelEl) {
+                                labelEl.textContent = newName || '—';
+                                labelEl.classList.toggle('text-muted', !newName);
+                            }
+                            activeDepartmentBtn.setAttribute('data-department-id', newId);
+                            activeDepartmentBtn.setAttribute('title', newName ? 'Cambiar área' : 'Asignar área');
+                            var modalInstance = bootstrap.Modal.getInstance(departmentModalEl);
+                            if (modalInstance) {
+                                modalInstance.hide();
+                            }
+                            if (typeof Swal !== 'undefined') {
+                                Swal.fire({
+                                    icon: 'success',
+                                    title: res.body.message || 'Área actualizada',
+                                    showConfirmButton: true,
+                                    showCancelButton: false,
+                                    showDenyButton: false,
+                                    confirmButtonText: 'OK',
+                                    buttonsStyling: false,
+                                    customClass: { confirmButton: 'btn btn-primary' },
+                                });
+                            }
+                        })
+                        .catch(function () {
+                            departmentSaveBtn.disabled = false;
+                            showDepartmentFeedback('Error de red al actualizar el área.');
+                        });
+                });
+            }
         }
     }
 
