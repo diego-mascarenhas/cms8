@@ -97,7 +97,7 @@ Ready-to-copy examples for Forge:
 **Daemon 1 — general** (the one you already have, updated):
 
 ```ini
-command=php8.4 /home/forge/staging.humano.app/artisan queue:work redis --queue=default,domain-info,domain-updates,domain-version,whm-sync,whm-tests,ovh-sync --sleep=3 --tries=3 --timeout=120 --max-time=3600 --memory=256
+command=php8.5 /home/forge/staging.humano.app/artisan queue:work redis --queue=default,domain-info,domain-updates,domain-version,whm-sync,whm-tests,ovh-sync --sleep=3 --tries=3 --timeout=120 --max-time=3600 --memory=256
 directory=/home/forge/staging.humano.app
 numprocs=2
 ```
@@ -105,7 +105,7 @@ numprocs=2
 **Daemon 2 — email** (existing mailer/campaign worker):
 
 ```ini
-command=php8.4 /home/forge/staging.humano.app/artisan queue:work redis --queue=track,task-communications,notifications,mailer,campaign --sleep=3 --tries=3 --timeout=120 --max-time=3600 --memory=256
+command=php8.5 /home/forge/staging.humano.app/artisan queue:work redis --queue=track,task-communications,notifications,mailer,campaign --sleep=3 --tries=3 --timeout=120 --max-time=3600 --memory=256
 directory=/home/forge/staging.humano.app
 numprocs=1
 ```
@@ -113,7 +113,7 @@ numprocs=1
 **Daemon 3 — meetings** (transcription, do not mix with the general worker):
 
 ```ini
-command=php8.4 -d memory_limit=1024M /home/forge/staging.humano.app/artisan queue:work redis-meetings --queue=meetings --sleep=3 --tries=1 --timeout=930 --max-time=3600 --memory=1024
+command=php8.5 -d memory_limit=1024M /home/forge/staging.humano.app/artisan queue:work redis-meetings --queue=meetings --sleep=3 --tries=1 --timeout=930 --max-time=3600 --memory=1024
 directory=/home/forge/staging.humano.app
 numprocs=1
 ```
@@ -121,7 +121,7 @@ numprocs=1
 **Daemon 5 — Prospects** (Apollo import, do not mix with mailer or default):
 
 ```ini
-command=php8.4 /home/forge/admin.idoneo.dev/artisan queue:work redis --queue=prospects --sleep=3 --tries=3 --timeout=180 --max-time=3600 --memory=256
+command=php8.5 /home/forge/admin.idoneo.dev/artisan queue:work redis --queue=prospects --sleep=3 --tries=3 --timeout=180 --max-time=3600 --memory=256
 directory=/home/forge/admin.idoneo.dev
 numprocs=1
 ```
@@ -129,7 +129,7 @@ numprocs=1
 **Daemon 4 — Communications** (new, do not mix with mailer/campaign):
 
 ```ini
-command=php8.4 /home/forge/admin.idoneo.dev/artisan queue:work redis --queue=communications --sleep=3 --tries=3 --timeout=120 --max-time=3600 --memory=256
+command=php8.5 /home/forge/admin.idoneo.dev/artisan queue:work redis --queue=communications --sleep=3 --tries=3 --timeout=120 --max-time=3600 --memory=256
 directory=/home/forge/admin.idoneo.dev
 numprocs=1
 ```

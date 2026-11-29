@@ -8,7 +8,7 @@
 
 [program:humano-queue-communications]
 directory=/home/forge/admin.idoneo.dev
-command=php8.4 /home/forge/admin.idoneo.dev/artisan queue:work redis --queue=communications --sleep=3 --tries=3 --timeout=120 --max-time=3600 --memory=256
+command=php8.5 /home/forge/admin.idoneo.dev/artisan queue:work redis --queue=communications --sleep=3 --tries=3 --timeout=120 --max-time=3600 --memory=256
 process_name=%(program_name)s_%(process_num)02d
 autostart=true
 autorestart=true

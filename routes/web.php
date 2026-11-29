@@ -659,6 +659,7 @@ Route::middleware(['auth'])->group(function ()
     Route::post('/client/{id}/merge', [EnterpriseMergeController::class, 'store'])->name('client.merge');
     Route::post('/client/{id}/attach-contact', [ClientController::class, 'attachContact'])->name('client.attach-contact');
     Route::post('/client/{id}/detach-contact', [ClientController::class, 'detachContact'])->name('client.detach-contact');
+    Route::post('/client/{id}/contact-department', [ClientController::class, 'updateContactDepartment'])->name('client.contact-department');
     Route::get('/client/{id}/edit', [ClientController::class, 'edit'])->name('client.edit');
     Route::post('/client', [ClientController::class, 'store'])->name('client.store');
     Route::put('/client/{id}', [ClientController::class, 'update'])->name('client.update');

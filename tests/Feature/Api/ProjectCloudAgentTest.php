@@ -4,11 +4,16 @@ namespace Tests\Feature\Api;
 
 use App\Models\Enterprise;
 use App\Models\Project;
+use App\Models\ProjectStatus;
+use App\Models\Task;
 use App\Models\TaskBoard;
+use App\Models\TaskStatus;
+use App\Models\Time;
 use App\Models\User;
 use Database\Seeders\EnterpriseStatusSeeder;
 use Database\Seeders\EnterpriseTypeSeeder;
 use Database\Seeders\ProjectStatusSeeder;
+use Database\Seeders\TaskStatusSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Laravel\Jetstream\Features;
@@ -109,6 +114,47 @@ class ProjectCloudAgentTest extends TestCase
         );
     }
 
+    public function test_approved_project_can_save_the_repository_without_changing_the_budget(): void
+    {
+        [, $token, $project] = $this->project();
+        $project->forceFill([
+            'status_id' => ProjectStatus::STATUS_APPROVED,
+            'price' => 1200,
+            'data' => [
+                'budget_given' => 'Landing',
+                'quote_amount' => 1200,
+                'budget_client_response' => ['status' => 'accepted'],
+            ],
+        ])->save();
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->putJson('/api/projects/'.$project->id, [
+                'name' => 'Board Project',
+                'description' => 'Proyecto en curso',
+                'enterprise_id' => $project->enterprise_id,
+                'responsible_id' => $project->responsible_id,
+                'repository_url' => 'https://github.com/diego-mascarenhas/app.fanyion.git',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.repository_url', 'https://github.com/diego-mascarenhas/app.fanyion')
+            ->assertJsonPath('data.description', 'Proyecto en curso');
+
+        $fresh = $project->fresh();
+        $this->assertSame('https://github.com/diego-mascarenhas/app.fanyion', data_get($fresh->data, 'cursor_repository'));
+        $this->assertSame('accepted', data_get($fresh->data, 'budget_client_response.status'));
+        $this->assertSame(1200, data_get($fresh->data, 'quote_amount'));
+        $this->assertSame(1200.0, (float) $fresh->price);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->putJson('/api/projects/'.$project->id, [
+                'data' => ['quote_amount' => 1],
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('error', 'Este presupuesto aprobado ya no se puede editar. El importe y el detalle del presupuesto quedan fijos.');
+
+        $this->assertSame(1200, data_get($project->fresh()->data, 'quote_amount'));
+    }
+
     public function test_cloud_agent_shows_the_cursor_error(): void
     {
         [, $token, $project] = $this->project();
@@ -190,6 +236,7 @@ class ProjectCloudAgentTest extends TestCase
                 'status' => 'FINISHED',
                 'result' => 'El botón ya está. No cambié ningún archivo.',
             ], 200),
+            'https://api.cursor.com/v1/agents/bc-test/runs/run-test/stream' => Http::response('', 200),
         ]);
 
         $this->withHeader('Authorization', 'Bearer '.$token)
@@ -217,6 +264,159 @@ class ProjectCloudAgentTest extends TestCase
             'El botón ya está. No cambié ningún archivo.',
             data_get($project->fresh()->data, 'cursor_agent.result'),
         );
+    }
+
+    public function test_cloud_agent_moves_todo_tasks_and_records_the_result(): void
+    {
+        $this->seed(TaskStatusSeeder::class);
+        [$user, $token, $project] = $this->project();
+        config(['services.cursor.api_key' => 'test-key']);
+
+        $todo = TaskStatus::query()->where('name', 'TO_DO')->firstOrFail();
+        $task = Task::withoutGlobalScopes()->create([
+            'team_id' => $project->team_id,
+            'board_id' => $project->board_id,
+            'responsible_id' => $user->id,
+            'title' => 'Whatsapp',
+            'description' => 'Ver el botón de invitación.',
+            'status_id' => $todo->id,
+            'start_date' => now()->toDateString(),
+            'due_date' => now()->addWeek()->toDateString(),
+            'order' => 1,
+        ]);
+
+        Http::fake([
+            'https://api.cursor.com/v1/agents' => Http::response([
+                'agent' => [
+                    'id' => 'bc-test',
+                    'url' => 'https://cursor.com/agents/bc-test',
+                ],
+            ], 200),
+            'https://api.cursor.com/v1/agents/bc-test' => Http::sequence()
+                ->push(['id' => 'bc-test', 'status' => 'ACTIVE', 'latestRunId' => 'run-test'], 200)
+                ->push(['id' => 'bc-test', 'status' => 'IDLE', 'latestRunId' => 'run-test'], 200),
+            'https://api.cursor.com/v1/agents/bc-test/runs/run-test' => Http::response([
+                'id' => 'run-test',
+                'status' => 'FINISHED',
+                'result' => 'El botón ya está. No cambié ningún archivo.',
+            ], 200),
+            'https://api.cursor.com/v1/agents/bc-test/runs/run-test/stream' => Http::response('', 200),
+        ]);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/projects/'.$project->id.'/cloud-agent', [
+                'prompt' => 'Implementa las tareas.',
+                'repository_url' => 'https://github.com/acme/web',
+                'task_ids' => [$task->id],
+            ])
+            ->assertOk();
+
+        $inProgress = TaskStatus::query()->where('name', 'IN_PROGRESS')->firstOrFail();
+        $this->assertSame($inProgress->id, $task->fresh()->status_id);
+        $this->assertTrue(
+            Time::withoutGlobalScopes()->where('task_id', $task->id)->whereNull('end_time')->exists(),
+        );
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/projects/'.$project->id.'/cloud-agent')
+            ->assertOk()
+            ->assertJsonPath('data.phase', 'processing')
+            ->assertJsonPath('data.task_ids', [$task->id]);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/projects/'.$project->id.'/cloud-agent')
+            ->assertOk()
+            ->assertJsonPath('data.phase', 'done')
+            ->assertJsonPath('data.result', 'El botón ya está. No cambié ningún archivo.');
+
+        $review = TaskStatus::query()->where('name', 'REVIEW')->firstOrFail();
+        $this->assertSame($review->id, $task->fresh()->status_id);
+        $time = Time::withoutGlobalScopes()->where('task_id', $task->id)->first();
+        $this->assertNotNull($time?->end_time);
+        $this->assertStringContainsString('El botón ya está. No cambié ningún archivo.', (string) $time->description);
+    }
+
+    public function test_agent_activity_writes_the_run_and_hides_the_user_name(): void
+    {
+        $this->seed(TaskStatusSeeder::class);
+        [$user, $token, $project] = $this->project();
+        config(['services.cursor.api_key' => 'test-key']);
+
+        $todo = TaskStatus::query()->where('name', 'TO_DO')->firstOrFail();
+        $task = Task::withoutGlobalScopes()->create([
+            'team_id' => $project->team_id,
+            'board_id' => $project->board_id,
+            'responsible_id' => $user->id,
+            'title' => 'Whatsapp',
+            'description' => 'Ver el botón.',
+            'status_id' => $todo->id,
+            'start_date' => now()->toDateString(),
+            'due_date' => now()->addWeek()->toDateString(),
+            'order' => 1,
+        ]);
+
+        $stream = implode("\n", [
+            'event: assistant',
+            'data: {"text":"Reviso el botón."}',
+            '',
+            'event: tool_call',
+            'data: {"callId":"call-1","name":"read_file","status":"running","args":{"path":"resources/views/invite.blade.php"}}',
+            '',
+        ]);
+
+        Http::fake([
+            'https://api.cursor.com/v1/agents' => Http::response([
+                'agent' => [
+                    'id' => 'bc-test',
+                    'url' => 'https://cursor.com/agents/bc-test',
+                ],
+            ], 200),
+            'https://api.cursor.com/v1/agents/bc-test' => Http::sequence()
+                ->push(['id' => 'bc-test', 'status' => 'ACTIVE', 'latestRunId' => 'run-test'], 200)
+                ->push(['id' => 'bc-test', 'status' => 'IDLE', 'latestRunId' => 'run-test'], 200),
+            'https://api.cursor.com/v1/agents/bc-test/runs/run-test' => Http::response([
+                'id' => 'run-test',
+                'status' => 'FINISHED',
+                'result' => 'El botón ya está.',
+            ], 200),
+            'https://api.cursor.com/v1/agents/bc-test/runs/run-test/stream' => Http::response($stream, 200),
+        ]);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/projects/'.$project->id.'/cloud-agent', [
+                'prompt' => 'Implementa las tareas.',
+                'repository_url' => 'https://github.com/acme/web',
+                'task_ids' => [$task->id],
+            ])
+            ->assertOk();
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/tasks/'.$task->id.'/activities')
+            ->assertOk()
+            ->assertJsonPath('data.times.0.actor', 'agent')
+            ->assertJsonPath('data.times.0.user_name', null)
+            ->assertJsonPath('data.times.0.is_running', true)
+            ->assertJsonPath('data.times.0.description', "Reviso el botón.\nLeyendo invite.blade.php");
+
+        $this->assertStringNotContainsString($user->name, (string) json_encode(
+            $this->withHeader('Authorization', 'Bearer '.$token)
+                ->getJson('/api/tasks/'.$task->id.'/activities')
+                ->json('data.times.0'),
+        ));
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/projects/'.$project->id.'/cloud-agent')
+            ->assertOk()
+            ->assertJsonPath('data.phase', 'done')
+            ->assertJsonPath('data.result', 'El botón ya está.');
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/tasks/'.$task->id.'/activities')
+            ->assertOk()
+            ->assertJsonPath('data.times.0.actor', 'agent')
+            ->assertJsonPath('data.times.0.user_name', null)
+            ->assertJsonPath('data.times.0.is_running', false)
+            ->assertJsonPath('data.times.0.description', 'El botón ya está.');
     }
 
     public function test_cloud_agent_status_is_empty_before_launch(): void

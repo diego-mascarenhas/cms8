@@ -804,6 +804,53 @@ class ClientController extends Controller
     }
 
     /**
+     * Update the department (area) on the contact–enterprise pivot.
+     */
+    public function updateContactDepartment(Request $request, string $id)
+    {
+        $validated = $request->validate([
+            'contact_id' => 'required|integer',
+            'department_id' => 'nullable|integer|exists:enterprise_departments,id',
+        ]);
+
+        $enterprise = Enterprise::query()
+            ->where('id', $id)
+            ->where('team_id', auth()->user()->current_team_id)
+            ->firstOrFail();
+
+        $this->authorize('update', $enterprise);
+
+        $contact = Contact::query()
+            ->where('team_id', $enterprise->team_id)
+            ->whereKey($validated['contact_id'])
+            ->firstOrFail();
+
+        if (! $contact->enterprises()->where('enterprises.id', $enterprise->id)->exists())
+        {
+            return response()->json([
+                'success' => false,
+                'message' => 'Este contacto no está vinculado a este cliente.',
+            ], 422);
+        }
+
+        $departmentId = $validated['department_id'] ?? null;
+        $contact->enterprises()->updateExistingPivot($enterprise->id, [
+            'department_id' => $departmentId,
+        ]);
+
+        $departmentName = $departmentId
+            ? (string) (EnterpriseDepartment::query()->whereKey($departmentId)->value('name') ?? '')
+            : '';
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Área actualizada correctamente.',
+            'department_id' => $departmentId ? (int) $departmentId : null,
+            'department_name' => $departmentName,
+        ]);
+    }
+
+    /**
      * Remove pivot link between this client and a contact.
      */
     public function detachContact(Request $request, string $id)

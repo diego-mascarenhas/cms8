@@ -25,10 +25,10 @@ jobs:
         yarn
         yarn run dev
 
-    - name: Configure PHP 8.2
+    - name: Configure PHP 8.5
       uses: shivammathur/setup-php@master
       with:
-        php-version: '8.2'
+        php-version: '8.5'
         extensions: mbstring, ctype, fileinfo, openssl, PDO, bcmath, json, tokenizer, xml
 
     - name: Install Composer Dependencies
