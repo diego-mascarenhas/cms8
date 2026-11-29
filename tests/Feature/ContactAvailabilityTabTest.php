@@ -55,7 +55,11 @@ class ContactAvailabilityTabTest extends TestCase
             ->get(route('contact.show', $contact->id))
             ->assertOk()
             ->assertSee('id="availability-tab"', false)
-            ->assertSee('Disponibilidad', false);
+            ->assertSee('Disponibilidad', false)
+            ->assertSeeInOrder([
+                route('contact.destroy', $contact->id),
+                route('contact.edit', $contact->id),
+            ]);
 
         $collaborator = User::factory()->create();
         $collaborator->assignRole('collaborator');
