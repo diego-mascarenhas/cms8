@@ -56,7 +56,7 @@ class SiteAssistantChatLinkService
         ];
     }
 
-    public function send(Team $team, string $email, string $sessionKey, ?string $name = null, ?string $intent = null): void
+    public function send(Team $team, string $email, string $sessionKey, ?string $name = null, ?string $intent = null, ?string $visitorMessage = null, ?string $assistantMessage = null): void
     {
         $email = strtolower(trim($email));
         $sessionKey = trim($sessionKey);
@@ -81,6 +81,7 @@ class SiteAssistantChatLinkService
         $url = rtrim((string) config('services.revisionalpha.url'), '/').'/asistente/continuar/'.$token;
         $mailer = app()->environment('local') ? 'mailpit' : (string) config('mail.default');
         Mail::mailer($mailer)->to($email)->send(new SiteAssistantChatLinkMail($email, $url));
+        $this->recordExchange($team, $user, $sessionKey, $visitorMessage, $assistantMessage);
     }
 
     private function account(Team $team, string $email, ?string $name): User
@@ -164,6 +165,38 @@ class SiteAssistantChatLinkService
         }
 
         return (int) $automation->id;
+    }
+
+    private function recordExchange(Team $team, User $user, string $sessionKey, ?string $visitorMessage, ?string $assistantMessage): void
+    {
+        $visitorMessage = trim((string) $visitorMessage);
+        $assistantMessage = trim((string) $assistantMessage);
+        if ($visitorMessage === '' || $assistantMessage === '')
+        {
+            return;
+        }
+
+        $automation = Automation::withoutGlobalScope('team')
+            ->where('team_id', $team->id)
+            ->where('slug', TeamSiteAssistantPromptService::EMBED_SLUG)
+            ->first();
+        if ($automation === null)
+        {
+            return;
+        }
+
+        $this->conversations->recordTurn($automation, $sessionKey, $visitorMessage, $assistantMessage, 'web');
+        $session = AutomationFlowSession::query()
+            ->where('automation_id', $automation->id)
+            ->where('external_key', $sessionKey)
+            ->first();
+        if ($session)
+        {
+            $meta = is_array($session->meta) ? $session->meta : [];
+            $meta['portal_user_id'] = $user->id;
+            $session->meta = $meta;
+            $session->save();
+        }
     }
 
     /**

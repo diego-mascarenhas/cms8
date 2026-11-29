@@ -121,6 +121,38 @@ class SiteAssistantChatLinkTest extends TestCase
         Mail::assertSent(SiteAssistantChatLinkMail::class);
     }
 
+    public function test_the_access_exchange_is_kept_with_the_link(): void
+    {
+        Mail::fake();
+        config(['services.revisionalpha.url' => 'https://revisionalpha.test']);
+        [$owner] = $this->assistantTeam();
+        Sanctum::actingAs($owner);
+
+        $this->postJson(route('api.assistant.chat-link'), [
+            'email' => 'ana@example.com',
+            'session_key' => 'fresh-session',
+            'intent' => 'facturas',
+            'visitor_message' => 'Quiero mis facturas',
+            'assistant_message' => 'Te envié el enlace de acceso a ana@example.com.',
+        ])->assertOk();
+
+        $url = null;
+        Mail::assertSent(SiteAssistantChatLinkMail::class, function (SiteAssistantChatLinkMail $mail) use (&$url)
+        {
+            $url = $mail->url;
+
+            return $mail->hasTo('ana@example.com');
+        });
+        $token = basename((string) parse_url((string) $url, PHP_URL_PATH));
+
+        $this->postJson(route('api.assistant.chat-link.consume'), [
+            'token' => $token,
+        ])->assertOk()
+            ->assertJsonPath('messages.0.role', 'user')
+            ->assertJsonPath('messages.0.body', 'Quiero mis facturas')
+            ->assertJsonPath('messages.1.body', 'Te envié el enlace de acceso a ana@example.com.');
+    }
+
     /**
      * @return array{0: User, 1: Team, 2: Automation}
      */
