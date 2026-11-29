@@ -52,11 +52,12 @@ class SiteAssistantChatLinkService
             'name' => trim((string) ($payload['name'] ?? '')),
             'session_key' => $sessionKey,
             'intent' => $this->intent($payload['intent'] ?? null),
-            'messages' => $this->messages((int) ($payload['automation_id'] ?? 0), $sessionKey),
+            'messages' => $this->visibleMessages($payload['messages'] ?? null)
+                ?: $this->messages((int) ($payload['automation_id'] ?? 0), $sessionKey),
         ];
     }
 
-    public function send(Team $team, string $email, string $sessionKey, ?string $name = null, ?string $intent = null, ?string $visitorMessage = null, ?string $assistantMessage = null): void
+    public function send(Team $team, string $email, string $sessionKey, ?string $name = null, ?string $intent = null, ?string $visitorMessage = null, ?string $assistantMessage = null, ?array $transcript = null): void
     {
         $email = strtolower(trim($email));
         $sessionKey = trim($sessionKey);
@@ -76,6 +77,7 @@ class SiteAssistantChatLinkService
             'intent' => $intent,
             'user_id' => $user->id,
             'automation_id' => $automationId,
+            'messages' => $this->visibleMessages($transcript),
         ], now()->addMinutes(20));
 
         $url = rtrim((string) config('services.revisionalpha.url'), '/').'/asistente/continuar/'.$token;
@@ -197,6 +199,34 @@ class SiteAssistantChatLinkService
             $session->meta = $meta;
             $session->save();
         }
+    }
+
+    /**
+     * @return list<array{role: string, body: string}>
+     */
+    private function visibleMessages(mixed $messages): array
+    {
+        if (! is_array($messages))
+        {
+            return [];
+        }
+
+        $turns = [];
+        foreach ($messages as $turn)
+        {
+            if (! is_array($turn) || ! in_array($turn['role'] ?? '', ['user', 'assistant'], true))
+            {
+                continue;
+            }
+            $body = trim((string) ($turn['body'] ?? ''));
+            if ($body === '')
+            {
+                continue;
+            }
+            $turns[] = ['role' => $turn['role'], 'body' => $body];
+        }
+
+        return array_slice($turns, -40);
     }
 
     /**

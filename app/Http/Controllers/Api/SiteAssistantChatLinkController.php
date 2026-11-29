@@ -26,6 +26,9 @@ class SiteAssistantChatLinkController extends Controller
             'intent' => ['nullable', 'string', 'max:40'],
             'visitor_message' => ['nullable', 'string', 'max:2000'],
             'assistant_message' => ['nullable', 'string', 'max:2000'],
+            'messages' => ['nullable', 'array', 'max:40'],
+            'messages.*.role' => ['required', 'string', 'in:user,assistant'],
+            'messages.*.body' => ['required', 'string', 'max:4000'],
         ]);
 
         try
@@ -38,6 +41,7 @@ class SiteAssistantChatLinkController extends Controller
                 $validated['intent'] ?? null,
                 $validated['visitor_message'] ?? null,
                 $validated['assistant_message'] ?? null,
+                $validated['messages'] ?? null,
             );
         } catch (\Throwable $exception)
         {

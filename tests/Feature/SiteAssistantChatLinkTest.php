@@ -153,6 +153,48 @@ class SiteAssistantChatLinkTest extends TestCase
             ->assertJsonPath('messages.1.body', 'Te envié el enlace de acceso a ana@example.com.');
     }
 
+    public function test_the_visible_chat_is_what_the_link_reopens(): void
+    {
+        Mail::fake();
+        config(['services.revisionalpha.url' => 'https://revisionalpha.test']);
+        [$owner, , $automation] = $this->assistantTeam();
+        Sanctum::actingAs($owner);
+        app(SiteAssistantConversationService::class)->recordTurn(
+            $automation,
+            'fresh-session',
+            'texto guardado en el servidor',
+            'Entrá al área de clientes con tu email y contraseña.',
+        );
+
+        $this->postJson(route('api.assistant.chat-link'), [
+            'email' => 'ana@example.com',
+            'session_key' => 'fresh-session',
+            'intent' => 'facturas',
+            'messages' => [
+                ['role' => 'user', 'body' => '¿Qué es el plan Flex?'],
+                ['role' => 'assistant', 'body' => 'El plan Flex se paga por consumo.'],
+                ['role' => 'user', 'body' => 'Quiero mis facturas'],
+                ['role' => 'assistant', 'body' => 'Te envié el enlace de acceso.'],
+            ],
+        ])->assertOk();
+
+        $url = null;
+        Mail::assertSent(SiteAssistantChatLinkMail::class, function (SiteAssistantChatLinkMail $mail) use (&$url)
+        {
+            $url = $mail->url;
+
+            return true;
+        });
+        $token = basename((string) parse_url((string) $url, PHP_URL_PATH));
+
+        $this->postJson(route('api.assistant.chat-link.consume'), [
+            'token' => $token,
+        ])->assertOk()
+            ->assertJsonPath('messages.0.body', '¿Qué es el plan Flex?')
+            ->assertJsonPath('messages.1.body', 'El plan Flex se paga por consumo.')
+            ->assertJsonPath('messages.3.body', 'Te envié el enlace de acceso.');
+    }
+
     /**
      * @return array{0: User, 1: Team, 2: Automation}
      */
