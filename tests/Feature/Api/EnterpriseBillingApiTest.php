@@ -2,12 +2,15 @@
 
 namespace Tests\Feature\Api;
 
+use App\Models\Contact;
 use App\Models\Enterprise;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Stripe\EnterpriseCardSetup;
+use Database\Seeders\ContactStatusSeeder;
 use Database\Seeders\EnterpriseStatusSeeder;
 use Database\Seeders\EnterpriseTypeSeeder;
+use Database\Seeders\LanguageSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -15,6 +18,42 @@ use Tests\TestCase;
 class EnterpriseBillingApiTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_registered_email_returns_its_enterprise(): void
+    {
+        [$user, $team] = $this->adminTeam();
+        $this->seed([
+            ContactStatusSeeder::class,
+            LanguageSeeder::class,
+        ]);
+        $enterprise = $this->enterprise($team);
+        $contact = Contact::query()->create([
+            'team_id' => $team->id,
+            'name' => 'CMS Tester',
+            'email' => 'tester@revisionalpha.com',
+            'language' => 'es',
+            'creator_id' => $user->id,
+            'status_id' => 1,
+        ]);
+        $contact->enterprises()->attach($enterprise->id);
+        $contact->forceFill(['current_enterprise_id' => $enterprise->id])->save();
+
+        $this->withHeader('Authorization', 'Bearer '.$user->createToken('registered')->plainTextToken)
+            ->getJson('/api/enterprises/registered?email=Tester@revisionalpha.com')
+            ->assertOk()
+            ->assertJsonPath('data.id', $enterprise->id)
+            ->assertJsonPath('data.name', $enterprise->name);
+    }
+
+    public function test_unknown_email_has_no_registered_enterprise(): void
+    {
+        [$user] = $this->adminTeam();
+
+        $this->withHeader('Authorization', 'Bearer '.$user->createToken('registered')->plainTextToken)
+            ->getJson('/api/enterprises/registered?email=nadie@revisionalpha.com')
+            ->assertOk()
+            ->assertJsonPath('data', null);
+    }
 
     public function test_company_without_stripe_has_no_card(): void
     {

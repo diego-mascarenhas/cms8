@@ -617,6 +617,7 @@ Route::middleware('auth.api')->group(function ()
     // Enterprises — Mentor plan module "enterprises"
     Route::get('enterprises', [\App\Http\Controllers\Api\EnterpriseController::class, 'index']);
     Route::get('enterprises/roster', [\App\Http\Controllers\Api\EnterpriseController::class, 'roster']);
+    Route::get('enterprises/registered', [\App\Http\Controllers\Api\EnterpriseController::class, 'registered']);
     Route::get('enterprises/{id}/subscriptions', [ApiSubscriptionController::class, 'forEnterprise'])->whereNumber('id');
     Route::get('enterprises/{id}/profile', [\App\Http\Controllers\Api\EnterpriseController::class, 'profile'])->whereNumber('id');
     Route::get('enterprises/{id}/invoices/{invoice}/pdf', [\App\Http\Controllers\Api\EnterpriseController::class, 'invoicePdf'])->whereNumber(['id', 'invoice']);
