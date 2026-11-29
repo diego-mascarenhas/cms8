@@ -36,6 +36,15 @@
                         <i class="ti ti-git-merge me-1"></i>Fusionar
                     </button>
                 @endcan
+                @can('delete', $client)
+                    <form method="POST" action="{{ route('client.destroy', $client->id) }}" onsubmit="return confirm('¿Archivar esta empresa? Deja de aparecer en el listado. Los proyectos y las facturas se conservan.');">
+                        @csrf
+                        @method('DELETE')
+                        <button type="submit" class="btn btn-label-danger waves-effect waves-light">
+                            <i class="ti ti-trash me-1"></i>Eliminar
+                        </button>
+                    </form>
+                @endcan
                 @can('edit', $client)
                     <a href="{{ route('client.edit', $client->id) }}" class="btn btn-primary waves-effect waves-light">
                         <i class="ti ti-edit me-1"></i>{{ __('Edit') }}
