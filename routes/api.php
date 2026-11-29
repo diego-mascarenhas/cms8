@@ -67,7 +67,9 @@ use App\Http\Controllers\Api\Shop\ProductController as ShopProductController;
 use App\Http\Controllers\Api\Shop\ProductImageController as ShopProductImageController;
 use App\Http\Controllers\Api\Shop\StoreController as ShopStoreController;
 use App\Http\Controllers\Api\Shop\SupplierPriceListController as ShopSupplierPriceListController;
+use App\Http\Controllers\Api\SiteAssistantChatLinkController;
 use App\Http\Controllers\Api\SiteAssistantInboxController;
+use App\Http\Controllers\Api\SiteAssistantProjectPlanController;
 use App\Http\Controllers\Api\SiteAssistantPromptController;
 use App\Http\Controllers\Api\SoftwareController;
 use App\Http\Controllers\Api\SubscriptionController as ApiSubscriptionController;
@@ -313,6 +315,18 @@ Route::middleware('auth.api')->group(function ()
     Route::post('assistant/checkout/complete', [AssistantSubscriptionController::class, 'complete'])->name('api.assistant.checkout.complete');
     Route::post('assistant/payment-method', [AssistantSubscriptionController::class, 'paymentMethod'])->name('api.assistant.payment-method');
     Route::post('assistant/mailer-usage', [AssistantSubscriptionController::class, 'recordMailerUsage'])->name('api.assistant.mailer-usage');
+    Route::post('assistant/chat-link', [SiteAssistantChatLinkController::class, 'store'])
+        ->middleware('throttle:60,1')
+        ->name('api.assistant.chat-link');
+    Route::post('assistant/chat-link/consume', [SiteAssistantChatLinkController::class, 'consume'])
+        ->middleware('throttle:30,1')
+        ->name('api.assistant.chat-link.consume');
+    Route::get('assistant/client-projects', [SiteAssistantProjectPlanController::class, 'index'])
+        ->name('api.assistant.client-projects');
+    Route::post('assistant/client-projects/plan', [SiteAssistantProjectPlanController::class, 'store'])
+        ->name('api.assistant.client-projects.plan');
+    Route::post('assistant/client-projects/agent', [SiteAssistantProjectPlanController::class, 'launch'])
+        ->name('api.assistant.client-projects.agent');
     Route::get('assistant/site-prompt', [SiteAssistantPromptController::class, 'show'])->name('api.assistant.site-prompt.show');
     Route::put('assistant/site-prompt', [SiteAssistantPromptController::class, 'update'])->name('api.assistant.site-prompt.update');
     Route::patch('assistant/site-prompt', [SiteAssistantPromptController::class, 'updateContent'])->name('api.assistant.site-prompt.content');
