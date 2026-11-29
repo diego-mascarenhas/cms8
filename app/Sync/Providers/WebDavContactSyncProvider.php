@@ -71,16 +71,7 @@ class WebDavContactSyncProvider implements ContactSyncProviderInterface
 
             $contact->saveQuietly();
 
-            ContactSyncMapping::query()->updateOrCreate(
-                [
-                    'external_account_id' => $account->id,
-                    'external_id' => $externalId,
-                ],
-                [
-                    'contact_id' => $contact->id,
-                    'last_synced_at' => now(),
-                ],
-            );
+            $this->upsertMapping($account, $externalId, $contact);
 
             $upserted++;
         }
@@ -91,5 +82,60 @@ class WebDavContactSyncProvider implements ContactSyncProviderInterface
             'deleted_count' => 0,
             'resource' => SyncResource::Contacts->value,
         ];
+    }
+
+    /**
+     * Resolve both unique keys: (account, external_id) and (account, contact_id).
+     * Matching a contact by email can hit a row already mapped to another UID.
+     */
+    private function upsertMapping(ExternalAccount $account, string $externalId, Contact $contact): void
+    {
+        $byExternal = ContactSyncMapping::query()
+            ->where('external_account_id', $account->id)
+            ->where('external_id', $externalId)
+            ->first();
+
+        $byContact = ContactSyncMapping::query()
+            ->where('external_account_id', $account->id)
+            ->where('contact_id', $contact->id)
+            ->first();
+
+        if ($byExternal !== null && $byContact !== null && $byExternal->id !== $byContact->id)
+        {
+            $byContact->delete();
+            $byExternal->forceFill([
+                'contact_id' => $contact->id,
+                'last_synced_at' => now(),
+            ])->save();
+
+            return;
+        }
+
+        if ($byExternal !== null)
+        {
+            $byExternal->forceFill([
+                'contact_id' => $contact->id,
+                'last_synced_at' => now(),
+            ])->save();
+
+            return;
+        }
+
+        if ($byContact !== null)
+        {
+            $byContact->forceFill([
+                'external_id' => $externalId,
+                'last_synced_at' => now(),
+            ])->save();
+
+            return;
+        }
+
+        ContactSyncMapping::query()->create([
+            'external_account_id' => $account->id,
+            'external_id' => $externalId,
+            'contact_id' => $contact->id,
+            'last_synced_at' => now(),
+        ]);
     }
 }
