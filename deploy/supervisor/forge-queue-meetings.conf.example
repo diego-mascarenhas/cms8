@@ -6,7 +6,7 @@
 
 [program:humano-queue-meetings]
 directory=/home/forge/staging.humano.app
-command=php8.4 -d memory_limit=1024M /home/forge/staging.humano.app/artisan queue:work redis-meetings --queue=meetings --sleep=3 --tries=1 --timeout=930 --max-time=3600 --memory=1024
+command=php8.5 -d memory_limit=1024M /home/forge/staging.humano.app/artisan queue:work redis-meetings --queue=meetings --sleep=3 --tries=1 --timeout=930 --max-time=3600 --memory=1024
 process_name=%(program_name)s_%(process_num)02d
 autostart=true
 autorestart=true

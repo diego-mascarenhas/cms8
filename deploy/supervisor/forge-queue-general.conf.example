@@ -5,7 +5,7 @@
 
 [program:humano-queue-general]
 directory=/home/forge/staging.humano.app
-command=php8.4 /home/forge/staging.humano.app/artisan queue:work redis --queue=default,domain-info,domain-updates,domain-version,whm-sync,whm-tests,ovh-sync --sleep=3 --tries=3 --timeout=120 --max-time=3600 --memory=256
+command=php8.5 /home/forge/staging.humano.app/artisan queue:work redis --queue=default,domain-info,domain-updates,domain-version,whm-sync,whm-tests,ovh-sync --sleep=3 --tries=3 --timeout=120 --max-time=3600 --memory=256
 process_name=%(program_name)s_%(process_num)02d
 autostart=true
 autorestart=true
