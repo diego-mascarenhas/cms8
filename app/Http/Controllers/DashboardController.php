@@ -124,7 +124,11 @@ class DashboardController extends Controller
         $canShowPerformanceInsight = auth()->user()->hasAnyRole(['admin', 'root'])
             && ($activeTeam->hasModule('performance_insights') || DemoTeam::isDemoTeam($activeTeam));
 
-        $weeklyWorkPlan = null;
+        $weeklyWorkPlan = [
+            'title' => null,
+            'challenge' => null,
+            'items' => [],
+        ];
         if ($canShowPerformanceInsight)
         {
             $dailyPerformanceInsight = app(UserDailyPerformanceInsightService::class)
@@ -246,8 +250,13 @@ class DashboardController extends Controller
      */
     private function cachedTeamAggregates($activeTeam): array
     {
+        $viewer = auth()->user();
+        $cacheKey = $viewer?->actsAsClientOnTeam($activeTeam)
+            ? "dashboard.aggregates.{$activeTeam->id}.client.{$viewer->id}"
+            : "dashboard.aggregates.{$activeTeam->id}";
+
         return Cache::remember(
-            "dashboard.aggregates.{$activeTeam->id}",
+            $cacheKey,
             self::AGGREGATES_CACHE_SECONDS,
             fn () => $this->buildTeamAggregates($activeTeam),
         );

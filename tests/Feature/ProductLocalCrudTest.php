@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Currency;
 use App\Models\Module;
@@ -111,12 +112,23 @@ class ProductLocalCrudTest extends TestCase
         $currencyId = Currency::query()->where('code', 'ARS')->value('id');
         $this->assertNotNull($currencyId);
 
+        $brand = Brand::factory()->create([
+            'team_id' => $team->id,
+            'name' => 'Gremond Summit',
+        ]);
+
         $this->assertDatabaseHas('users', [
             'id' => $user->id,
             'current_team_id' => $team->id,
         ]);
 
-        $this->actingAs($user->fresh())->get(route('product.create'))->assertOk();
+        $this->actingAs($user->fresh())->get(route('product.create'))
+            ->assertOk()
+            ->assertSee('name="brand_id"', false)
+            ->assertSee('Gremond Summit', false)
+            ->assertSee('for="catalog_status" class="form-label mb-0"', false)
+            ->assertSee('style="min-height: 38px;"', false)
+            ->assertSee('id="available_in_all_stores"', false);
 
         $this->assertDatabaseHas('stores', [
             'team_id' => $team->id,
@@ -138,6 +150,7 @@ class ProductLocalCrudTest extends TestCase
             'sale_price' => '10.00',
             'currency_id' => $currencyId,
             'category_id' => $category->id,
+            'brand_id' => $brand->id,
             'catalog_status' => 'publish',
             'stock_status' => 'instock',
             'manage_stock' => '0',
@@ -150,8 +163,13 @@ class ProductLocalCrudTest extends TestCase
         $this->assertSame((int) $mainStoreId, (int) $product->store_id);
         $this->assertSame('7791111222333', $product->barcode);
         $this->assertSame('CAM-OEM-01', $product->oem);
+        $this->assertSame($brand->id, $product->brand_id);
 
-        $this->actingAs(User::query()->findOrFail($user->id))->get(route('product.edit', $product->id))->assertOk();
+        $this->actingAs(User::query()->findOrFail($user->id))
+            ->get(route('product.edit', $product->id))
+            ->assertOk()
+            ->assertSee('name="brand_id"', false)
+            ->assertSee('Gremond Summit', false);
 
         $this->actingAs(User::query()->findOrFail($user->id))->put(route('product.update', $product->id), [
             'name' => 'Camiseta test actualizada',
@@ -164,6 +182,7 @@ class ProductLocalCrudTest extends TestCase
             'sale_price' => '',
             'currency_id' => $currencyId,
             'category_id' => $category->id,
+            'brand_id' => $brand->id,
             'catalog_status' => 'draft',
             'stock_status' => 'outofstock',
             'manage_stock' => '1',
@@ -175,6 +194,7 @@ class ProductLocalCrudTest extends TestCase
         $this->assertSame('Camiseta test actualizada', $product->name);
         $this->assertSame('7791111222444', $product->barcode);
         $this->assertSame('CAM-OEM-02', $product->oem);
+        $this->assertSame($brand->id, $product->brand_id);
         $this->assertFalse($product->whatsapp_enabled);
         $this->assertSame('draft', $product->catalog_status->value);
         $this->assertTrue($product->manage_stock);

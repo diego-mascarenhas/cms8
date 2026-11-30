@@ -9,6 +9,7 @@ use App\Models\ContactEnterprise;
 use App\Models\Enterprise;
 use App\Models\Invoice;
 use App\Models\Team;
+use App\Models\User;
 use App\Services\AssistantWhatsAppUsageByLineService;
 use App\Services\Clients\ClientProfileBuilder;
 use App\Services\Clients\ClientRoster;
@@ -83,7 +84,7 @@ class EnterpriseController extends Controller
                     'id' => $user->id,
                     'name' => $user->name,
                     'email' => $user->email,
-                    'role' => $user->roles->first()->name ?? 'user',
+                    'role' => $user->effectiveRoleName(),
                 ],
                 'access_level' => $user->hasRole('admin') ? 'full' : ($user->hasRole('collaborator') ? 'own_only' : 'permission_based'),
             ]);
@@ -150,6 +151,92 @@ class EnterpriseController extends Controller
                 $request->boolean('brief'),
             ),
         ]);
+    }
+
+    /**
+     * The enterprise the email is registered on, from the enterprises table.
+     */
+    public function registered(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        if (! $user || ! $user->currentTeam)
+        {
+            return response()->json([
+                'success' => false,
+                'error' => 'Usuario no autenticado o sin equipo',
+            ], 401);
+        }
+
+        if (! $user->can('viewAny', Enterprise::class))
+        {
+            return response()->json([
+                'success' => false,
+                'error' => 'No tienes permisos para ver empresas',
+            ], 403);
+        }
+
+        $email = mb_strtolower(trim((string) $request->validate([
+            'email' => ['required', 'email'],
+        ])['email']));
+
+        $contact = Contact::query()
+            ->where('team_id', $user->currentTeam->id)
+            ->whereRaw('LOWER(email) = ?', [$email])
+            ->with('enterprises')
+            ->first();
+
+        if ($contact === null)
+        {
+            $accountId = User::query()->whereRaw('LOWER(email) = ?', [$email])->value('id');
+            if (is_numeric($accountId))
+            {
+                $contact = Contact::query()
+                    ->where('team_id', $user->currentTeam->id)
+                    ->where('user_id', (int) $accountId)
+                    ->with('enterprises')
+                    ->first();
+            }
+        }
+
+        $enterprise = $this->registeredEnterprise($contact);
+        if ($enterprise === null || ! $user->can('view', $enterprise))
+        {
+            return response()->json([
+                'success' => true,
+                'data' => null,
+            ]);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'id' => (int) $enterprise->id,
+                'name' => (string) $enterprise->name,
+            ],
+        ]);
+    }
+
+    private function registeredEnterprise(?Contact $contact): ?Enterprise
+    {
+        if ($contact === null)
+        {
+            return null;
+        }
+
+        $enterprises = $contact->enterprises;
+        if ($contact->current_enterprise_id)
+        {
+            $current = $enterprises->firstWhere('id', (int) $contact->current_enterprise_id);
+            if ($current instanceof Enterprise)
+            {
+                return $current;
+            }
+        }
+
+        $first = $enterprises->first();
+
+        return $first instanceof Enterprise ? $first : null;
     }
 
     /**

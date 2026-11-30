@@ -11,6 +11,7 @@ use App\Jobs\RefreshDomainDataJob;
 use App\Models\Domain;
 use App\Models\Enterprise;
 use App\Models\Server;
+use App\Models\Service;
 use App\Models\ServiceSync;
 use App\Services\ControlPanel\ControlPanelManager;
 use App\Services\Hosting\DomainCpanelPasswordService;
@@ -145,6 +146,13 @@ class DomainController extends Controller
             return null;
         }
 
+        $domain->loadMissing('service.enterprise');
+        $linkedEnterprise = $domain->service?->enterprise;
+        if ($linkedEnterprise instanceof Enterprise && (int) $linkedEnterprise->team_id === (int) $teamId)
+        {
+            return $linkedEnterprise;
+        }
+
         $domainName = strtolower(trim((string) $domain->domain));
         if ($domainName === '')
         {
@@ -205,12 +213,28 @@ class DomainController extends Controller
     public function edit(Domain $domain): View
     {
         $servers = Server::all();
+        $association = $this->hostingAssociation($domain);
 
-        return view('domain.edit', compact('domain', 'servers'));
+        return view('domain.edit', compact('domain', 'servers', 'association'));
     }
 
     public function update(Request $request, Domain $domain): RedirectResponse
     {
+        $teamId = auth()->user()?->currentTeam?->id;
+        $serviceRule = Rule::exists('services', 'id');
+        $enterpriseRule = Rule::exists('enterprises', 'id');
+        $subscriptionRule = Rule::exists('service_syncs', 'id');
+
+        if ($teamId !== null)
+        {
+            $serviceRule = $serviceRule->whereIn(
+                'enterprise_id',
+                fn ($query) => $query->select('id')->from('enterprises')->where('team_id', $teamId),
+            );
+            $enterpriseRule = $enterpriseRule->where('team_id', $teamId);
+            $subscriptionRule = $subscriptionRule->where('team_id', $teamId);
+        }
+
         $validated = $request->validate([
             'domain' => [
                 'required',
@@ -226,16 +250,105 @@ class DomainController extends Controller
             'suspended' => 'boolean',
             'needs_update' => 'boolean',
             'is_working' => 'boolean',
+            'enterprise_id' => ['nullable', 'integer', $enterpriseRule],
+            'service_id' => ['nullable', 'integer', $serviceRule],
+            'subscription_id' => ['nullable', 'integer', $subscriptionRule],
         ]);
 
         $validated['suspended'] = $request->boolean('suspended');
         $validated['needs_update'] = $request->boolean('needs_update');
         $validated['is_working'] = $request->boolean('is_working', true);
 
+        $serviceId = $validated['service_id'] ?? null;
+        $enterpriseId = $validated['enterprise_id'] ?? null;
+        $subscriptionId = $validated['subscription_id'] ?? null;
+        unset($validated['service_id'], $validated['enterprise_id'], $validated['subscription_id']);
+
+        if ($serviceId !== null && $enterpriseId !== null && ! Service::query()->whereKey($serviceId)->where('enterprise_id', $enterpriseId)->exists())
+        {
+            return back()
+                ->withInput()
+                ->withErrors(['service_id' => 'El servicio no pertenece a la empresa elegida.']);
+        }
+
         $domain->update($validated);
+        $this->syncHostingAssociation($domain, $serviceId, $subscriptionId);
 
         return redirect()->route('domain.show', $domain->id)
             ->with('success', 'Domain updated successfully.');
+    }
+
+    /**
+     * @return array{
+     *     enterpriseId: int|string,
+     *     serviceId: int|string,
+     *     subscriptionId: int|string,
+     *     services: \Illuminate\Support\Collection<int, array<string, mixed>>,
+     *     subscriptions: \Illuminate\Support\Collection<int, array<string, mixed>>,
+     *     enterpriseCodes: \Illuminate\Support\Collection<int|string, mixed>
+     * }
+     */
+    private function hostingAssociation(Domain $domain): array
+    {
+        $domain->loadMissing(['service.enterprise', 'service.serviceSync']);
+        $teamId = auth()->user()?->currentTeam?->id;
+
+        $services = Service::query()
+            ->with(['enterprise:id,name,code', 'category:id,name', 'domains:id,domain,service_id'])
+            ->orderBy('description')
+            ->get();
+
+        $subscriptions = $teamId === null
+            ? collect()
+            : ServiceSync::query()
+                ->where('team_id', $teamId)
+                ->with('services:id,enterprise_id,subscription_id')
+                ->orderBy('plan_name')
+                ->get();
+
+        return [
+            'enterpriseId' => old('enterprise_id', $domain->service?->enterprise_id ?? ''),
+            'serviceId' => old('service_id', $domain->service_id ?? ''),
+            'subscriptionId' => old('subscription_id', $domain->service?->subscription_id ?? ''),
+            'services' => $services->map(function (Service $service) use ($domain): array
+            {
+                $linked = $service->relationLoaded('domains') ? $service->domains : collect();
+
+                return [
+                    'id' => (int) $service->id,
+                    'enterprise_id' => (int) $service->enterprise_id,
+                    'subscription_id' => $service->subscription_id ? (int) $service->subscription_id : null,
+                    'label' => (string) ($service->description ?: ($service->category?->name ?? 'Servicio')),
+                    'linked' => $linked
+                        ->filter(fn ($row) => (int) $row->id !== (int) $domain->id)
+                        ->pluck('domain')
+                        ->filter()
+                        ->values()
+                        ->all(),
+                ];
+            })->values(),
+            'subscriptions' => $subscriptions->map(fn (ServiceSync $sync): array => [
+                'id' => (int) $sync->id,
+                'customer_id' => (string) $sync->customer_id,
+                'enterprise_ids' => $sync->services->pluck('enterprise_id')->map(fn ($id) => (int) $id)->values()->all(),
+                'label' => trim($sync->clientFacingName().($sync->status ? ' · '.$sync->status : '')),
+            ])->values(),
+            'enterpriseCodes' => Enterprise::query()->pluck('code', 'id'),
+        ];
+    }
+
+    private function syncHostingAssociation(Domain $domain, mixed $serviceId, mixed $subscriptionId): void
+    {
+        if ($serviceId === null)
+        {
+            $domain->forceFill(['service_id' => null])->save();
+
+            return;
+        }
+
+        $service = Service::query()->findOrFail($serviceId);
+        $service->forceFill(['subscription_id' => $subscriptionId])->save();
+        $domain->forceFill(['service_id' => $service->id])->save();
     }
 
     public function destroy(Domain $domain): RedirectResponse

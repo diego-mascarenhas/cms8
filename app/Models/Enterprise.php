@@ -51,6 +51,29 @@ class Enterprise extends Model
                 $builder->where('team_id', auth()->user()->currentTeam->id);
             }
         });
+
+        static::addGlobalScope('clientOwnership', function (Builder $builder)
+        {
+            if (! auth()->check() || ! auth()->user()->actsAsClientOnTeam(auth()->user()->currentTeam))
+            {
+                return;
+            }
+
+            $contactId = auth()->user()->contact?->id;
+            if (! $contactId)
+            {
+                $builder->whereRaw('1 = 0');
+
+                return;
+            }
+
+            $builder->whereIn('enterprises.id', function ($query) use ($contactId)
+            {
+                $query->select('enterprise_id')
+                    ->from('contact_enterprise')
+                    ->where('contact_id', $contactId);
+            });
+        });
     }
 
     public function scopeClients($query)

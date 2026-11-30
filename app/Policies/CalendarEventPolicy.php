@@ -12,6 +12,11 @@ class CalendarEventPolicy
 
     public function before(User $user, string $ability): ?bool
     {
+        if ($ability !== 'create' && $user->actsAsClientOnTeam($user->currentTeam))
+        {
+            return false;
+        }
+
         if ($user->hasAnyRole(['admin', 'root']))
         {
             return true;

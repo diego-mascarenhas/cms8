@@ -6,6 +6,7 @@ use App\Models\Domain;
 use App\Models\Enterprise;
 use App\Models\Server;
 use App\Models\Service;
+use App\Models\ServiceSync;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\ControlPanel\ControlPanelManager;
@@ -554,6 +555,212 @@ class HostingModuleTest extends TestCase
             'domain' => 'servicio-demo.test',
             'service_id' => $service->id,
         ]);
+    }
+
+    public function test_hosting_edit_chooses_the_enterprise_before_the_service(): void
+    {
+        [$user, $team] = $this->adminWithTeam();
+        $this->actingAs($user);
+        $enterprise = $this->createHostingEnterprise($team);
+        $enterprise->forceFill(['name' => 'Tester INC'])->save();
+        $category = $this->createHostingCategory();
+
+        $service = Service::withoutGlobalScopes()->create([
+            'enterprise_id' => $enterprise->id,
+            'category_id' => $category->id,
+            'operation' => 'sell',
+            'description' => 'Hosting solosquesoyungenio.com',
+            'price' => 1,
+            'discount' => 0,
+            'frequency' => 1,
+            'responsible_id' => $user->id,
+            'status' => 4,
+        ]);
+
+        $server = Server::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => 'Reseller account',
+            'server_url' => 'huginn.test',
+            'username' => 'democpanel',
+            'control_panel' => 'cpanel',
+            'encrypted_token' => 'secret-password',
+            'success' => true,
+            'status_id' => 1,
+            'data' => ['auth_mode' => 'cpanel_user'],
+        ]);
+
+        Domain::query()->create([
+            'domain' => 'solosquesoyungenio.com',
+            'server_id' => $server->id,
+            'service_id' => $service->id,
+            'username' => 'solosque',
+            'plan' => 'revision_beginner',
+            'suspended' => false,
+        ]);
+
+        $editing = Domain::query()->create([
+            'domain' => 'tester-inc.test',
+            'server_id' => $server->id,
+            'service_id' => null,
+            'username' => 'testerinc',
+            'plan' => 'revision_beginner',
+            'suspended' => false,
+        ]);
+
+        $this->get(route('hosting.edit', $editing))
+            ->assertOk()
+            ->assertSee('select2-client-enterprise', false)
+            ->assertSee('Tester INC', false)
+            ->assertSee('Hosting solosquesoyungenio.com', false)
+            ->assertSee('Ya asociado a ', false)
+            ->assertSee('solosquesoyungenio.com', false);
+    }
+
+    public function test_hosting_update_redirects_to_the_same_hosting_detail(): void
+    {
+        [$user, $team] = $this->adminWithTeam();
+        $this->actingAs($user);
+        $enterprise = $this->createHostingEnterprise($team);
+        $category = $this->createHostingCategory();
+
+        $service = Service::withoutGlobalScopes()->create([
+            'enterprise_id' => $enterprise->id,
+            'category_id' => $category->id,
+            'operation' => 'sell',
+            'description' => 'Hosting asociacion.test',
+            'price' => 1,
+            'discount' => 0,
+            'frequency' => 1,
+            'responsible_id' => $user->id,
+            'status' => 4,
+        ]);
+
+        $server = Server::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => 'Heimdall',
+            'server_url' => 'heimdall.test',
+            'username' => 'root',
+            'control_panel' => 'cpanel',
+            'encrypted_token' => 'secret-password',
+            'success' => true,
+            'status_id' => 1,
+            'data' => ['auth_mode' => 'cpanel_user'],
+        ]);
+
+        $hosting = Domain::query()->create([
+            'domain' => 'asociacion.test',
+            'server_id' => $server->id,
+            'service_id' => null,
+            'username' => 'asociacion',
+            'plan' => 'revision_beginner',
+            'suspended' => false,
+        ]);
+
+        $this->put(route('hosting.update', $hosting), [
+            'domain' => 'asociacion.test',
+            'server_id' => $server->id,
+            'username' => 'asociacion',
+            'plan' => 'revision_beginner',
+            'service_id' => $service->id,
+        ])->assertRedirect(route('domain.show', $hosting));
+
+        $this->assertSame($service->id, $hosting->fresh()->service_id);
+    }
+
+    public function test_domain_edit_shows_the_current_association_and_saves_a_change(): void
+    {
+        [$user, $team] = $this->adminWithTeam();
+        $this->actingAs($user);
+        $enterprise = $this->createHostingEnterprise($team);
+        $enterprise->forceFill(['name' => 'Academia Lizama', 'code' => 'cus_lizama'])->save();
+        $category = $this->createHostingCategory();
+
+        $current = Service::withoutGlobalScopes()->create([
+            'enterprise_id' => $enterprise->id,
+            'category_id' => $category->id,
+            'operation' => 'sell',
+            'description' => 'Hosting academializama.cl',
+            'price' => 1,
+            'discount' => 0,
+            'frequency' => 1,
+            'responsible_id' => $user->id,
+            'status' => 4,
+        ]);
+
+        $other = Service::withoutGlobalScopes()->create([
+            'enterprise_id' => $enterprise->id,
+            'category_id' => $category->id,
+            'operation' => 'sell',
+            'description' => 'Hosting otro.cl',
+            'price' => 1,
+            'discount' => 0,
+            'frequency' => 1,
+            'responsible_id' => $user->id,
+            'status' => 4,
+        ]);
+
+        $subscription = ServiceSync::query()->create([
+            'stripe_id' => 'sub_lizama',
+            'team_id' => $team->id,
+            'customer_id' => 'cus_lizama',
+            'status' => 'active',
+            'plan_name' => 'Plan Lizama',
+        ]);
+
+        $server = Server::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => 'Odin',
+            'server_url' => 'odin.test',
+            'username' => 'root',
+            'control_panel' => 'cpanel',
+            'encrypted_token' => 'secret-password',
+            'success' => true,
+            'status_id' => 1,
+            'data' => ['auth_mode' => 'cpanel_user'],
+        ]);
+
+        Domain::query()->create([
+            'domain' => 'otro.cl',
+            'server_id' => $server->id,
+            'service_id' => $other->id,
+            'username' => 'otrocl',
+            'plan' => 'revision_beginner',
+            'suspended' => false,
+        ]);
+
+        $domain = Domain::query()->create([
+            'domain' => 'academializama.cl',
+            'server_id' => $server->id,
+            'service_id' => $current->id,
+            'username' => 'academcl',
+            'plan' => 'revision_explorer',
+            'suspended' => false,
+        ]);
+
+        $this->get(route('domain.edit', $domain))
+            ->assertOk()
+            ->assertSee('name="enterprise_id"', false)
+            ->assertSee('name="service_id"', false)
+            ->assertSee('name="subscription_id"', false)
+            ->assertSee('Academia Lizama', false)
+            ->assertSee('Hosting academializama.cl', false)
+            ->assertSee('Plan Lizama', false)
+            ->assertSee('data-linked="otro.cl"', false)
+            ->assertSee('Ya asociado a ', false);
+
+        $this->put(route('domain.update', $domain), [
+            'domain' => 'academializama.cl',
+            'server_id' => $server->id,
+            'username' => 'academcl',
+            'plan' => 'revision_explorer',
+            'enterprise_id' => $enterprise->id,
+            'service_id' => $other->id,
+            'subscription_id' => $subscription->id,
+        ])->assertRedirect(route('domain.show', $domain));
+
+        $this->assertSame($other->id, $domain->fresh()->service_id);
+        $this->assertSame($subscription->id, $other->fresh()->subscription_id);
+        $this->assertNull($current->fresh()->subscription_id);
     }
 
     public function test_hosting_store_uses_team_business_email_as_contact(): void

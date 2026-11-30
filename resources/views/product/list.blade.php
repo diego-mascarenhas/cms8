@@ -156,6 +156,12 @@
 						<option value="{{ $category->id }}">{{ $category->name }}</option>
 					@endforeach
 				</select>
+				<select id="filter_brand_id" class="form-select form-select-sm" style="width: 170px;">
+					<option value="">{{ __('Brands') }}</option>
+					@foreach(($brands ?? collect()) as $brand)
+						<option value="{{ $brand->id }}">{{ $brand->name }}</option>
+					@endforeach
+				</select>
 			</div>
 		</div>
 		{{ $dataTable->table(['class' => 'table table-hover dt-responsive nowrap w-100']) }}
@@ -189,7 +195,7 @@ document.addEventListener('DOMContentLoaded', function () {
 	attachFiltersToSearch();
 	setTimeout(attachFiltersToSearch, 250);
 
-	$('#filter_store_id, #filter_category_id').on('change', function () {
+	$('#filter_store_id, #filter_category_id, #filter_brand_id').on('change', function () {
 		reloadProductTable();
 	});
 });

@@ -274,16 +274,20 @@
 					value="{{ old('oem', $isEdit ? $product->oem : '') }}" />
 			</div>
 			<div class="col-md-4">
-				<label for="catalog_status" class="form-label">{{ __('Status') }} (*)</label>
-				<select id="catalog_status" name="catalog_status" class="form-select @error('catalog_status') is-invalid @enderror" required>
-					<option value="publish" {{ $catalogStatusOld === 'publish' ? 'selected' : '' }}>{{ __('Published') }}</option>
-					<option value="draft" {{ $catalogStatusOld === 'draft' ? 'selected' : '' }}>{{ __('Draft') }}</option>
-					<option value="pending" {{ $catalogStatusOld === 'pending' ? 'selected' : '' }}>{{ __('Pending') }}</option>
-					<option value="private" {{ $catalogStatusOld === 'private' ? 'selected' : '' }}>{{ __('Private') }}</option>
-				</select>
-				@error('catalog_status')
-					<div class="invalid-feedback">{{ $message }}</div>
-				@enderror
+				<div class="form-group">
+					<div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-1" style="min-height: 2.25rem;">
+						<label for="catalog_status" class="form-label mb-0">{{ __('Status') }} (*)</label>
+					</div>
+					<select id="catalog_status" name="catalog_status" class="form-select @error('catalog_status') is-invalid @enderror" required>
+						<option value="publish" {{ $catalogStatusOld === 'publish' ? 'selected' : '' }}>{{ __('Published') }}</option>
+						<option value="draft" {{ $catalogStatusOld === 'draft' ? 'selected' : '' }}>{{ __('Draft') }}</option>
+						<option value="pending" {{ $catalogStatusOld === 'pending' ? 'selected' : '' }}>{{ __('Pending') }}</option>
+						<option value="private" {{ $catalogStatusOld === 'private' ? 'selected' : '' }}>{{ __('Private') }}</option>
+					</select>
+					@error('catalog_status')
+						<div class="invalid-feedback">{{ $message }}</div>
+					@enderror
+				</div>
 			</div>
 			<div class="col-md-12">
 				<label class="form-label">{{ __('Product image') }}</label>
@@ -396,19 +400,25 @@
 					$availableInAll = (string) old('available_in_all_stores', $isEdit ? ($product->available_in_all_stores ? '1' : '0') : '1') === '1';
 					$selectedStoreIds = collect(old('store_ids', $isEdit ? $product->availableStoreIds() : []))->map(fn ($id) => (int) $id)->all();
 				@endphp
-				<label class="form-label">{{ __('Availability') }}</label>
-				<div class="form-check mb-2">
-					<input type="hidden" name="available_in_all_stores" value="0">
-					<input
-						type="checkbox"
-						class="form-check-input"
-						id="available_in_all_stores"
-						name="available_in_all_stores"
-						value="1"
-						{{ $availableInAll ? 'checked' : '' }}
-						onchange="document.getElementById('store-ids-wrap').classList.toggle('d-none', this.checked)"
-					>
-					<label class="form-check-label" for="available_in_all_stores">{{ __('Available in all stores') }}</label>
+				<div class="form-group">
+					<div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-1" style="min-height: 2.25rem;">
+						<span class="form-label mb-0">{{ __('Availability') }}</span>
+					</div>
+					<div class="d-flex align-items-center" style="min-height: 38px;">
+						<div class="form-check mb-0">
+							<input type="hidden" name="available_in_all_stores" value="0">
+							<input
+								type="checkbox"
+								class="form-check-input"
+								id="available_in_all_stores"
+								name="available_in_all_stores"
+								value="1"
+								{{ $availableInAll ? 'checked' : '' }}
+								onchange="document.getElementById('store-ids-wrap').classList.toggle('d-none', this.checked)"
+							>
+							<label class="form-check-label" for="available_in_all_stores">{{ __('Available in all stores') }}</label>
+						</div>
+					</div>
 				</div>
 				<div id="store-ids-wrap" class="d-flex flex-column gap-2 {{ $availableInAll ? 'd-none' : '' }}">
 					@foreach(($stores ?? collect()) as $store)
@@ -429,6 +439,18 @@
 						<div class="invalid-feedback d-block">{{ $message }}</div>
 					@enderror
 				</div>
+			</div>
+			<div class="col-md-6">
+				@php
+					$brandOptions = ($brands ?? collect())->map(fn ($brand) => ['id' => $brand->id, 'name' => $brand->name])->values()->all();
+				@endphp
+				<x-input-select
+					id="brand_id"
+					label="{{ __('Brand') }}"
+					:options="$brandOptions"
+					:value="old('brand_id', $isEdit ? ($product->brand_id ?? '') : '')"
+					:placeholder="__('No brand')"
+				/>
 			</div>
 			<div class="col-md-6">
 				<x-module-categories-select

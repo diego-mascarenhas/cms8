@@ -2270,7 +2270,8 @@ class ChatController extends Controller
 
     public function whatsAppUnread(WhatsAppInboundUnreadCount $unread): \Illuminate\Http\JsonResponse
     {
-        $team = auth()->user()?->currentTeam;
+        $user = auth()->user();
+        $team = $user?->currentTeam;
         if (! $team)
         {
             return response()->json(['success' => false, 'unread' => false, 'unread_count' => 0], 422);

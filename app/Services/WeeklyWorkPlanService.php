@@ -65,6 +65,16 @@ class WeeklyWorkPlanService
      */
     public function present(User $user, Team $team, ?CarbonInterface $today = null, bool $forceRebuild = false): array
     {
+        if ($user->actsAsClientOnTeam($team))
+        {
+            return [
+                'mode' => 'plan',
+                'title' => (string) __('app.weekly_plan_title'),
+                'challenge' => null,
+                'items' => [],
+            ];
+        }
+
         $today = Carbon::parse($today ?? now())->startOfDay();
         $weekStart = $today->copy()->startOfWeek(Carbon::MONDAY);
         $weekEnd = $weekStart->copy()->endOfWeek(Carbon::SUNDAY);

@@ -18,6 +18,8 @@ return new class extends Migration
             $table->string('recipient_email')->nullable();
             $table->string('recipient_phone', 32)->nullable();
             $table->string('recipient_name')->nullable();
+            $table->string('from_name')->nullable();
+            $table->string('from_address')->nullable();
             $table->string('subject')->nullable();
             $table->text('message');
             $table->string('status', 32)->default('pending');

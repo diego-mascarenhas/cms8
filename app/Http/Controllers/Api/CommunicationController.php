@@ -89,7 +89,7 @@ class CommunicationController extends Controller
         {
             SearchNormalizer::applyColumnsNavbarConditions(
                 $query,
-                ['subject', 'recipient_email', 'recipient_name'],
+                ['subject', 'recipient_email', 'recipient_name', 'from_name', 'from_address'],
                 $search,
                 'recipient_phone',
             );

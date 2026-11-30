@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\EmailFolder;
+use App\Models\Scopes\HideFromActingTeamClients;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -10,6 +11,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class Email extends Model
 {
     use HasFactory;
+
+    protected static function booted(): void
+    {
+        static::addGlobalScope(new HideFromActingTeamClients);
+    }
 
     protected $fillable = [
         'mailbox_id',

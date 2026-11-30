@@ -638,15 +638,20 @@
               </li>
               -->
                 @php
+                    $navUser = Auth::user();
+                    $actingAsClient = Auth::check() && $navUser->actsAsClientOnTeam($navUser->currentTeam);
                     $userCanManageTeams =
-                        (Auth::check() && Laravel\Jetstream\Jetstream::hasTeamFeatures() && config('custom.TeamManager'))
-                        || (Auth::check() && Auth::user()->hasRole('admin'));
+                        (
+                            (Auth::check() && Laravel\Jetstream\Jetstream::hasTeamFeatures() && config('custom.TeamManager'))
+                            || (Auth::check() && $navUser->hasGlobalRole('admin'))
+                        )
+                        && ! $actingAsClient;
 
                     $userCanSwitchTeams =
                         Auth::check()
                         && Laravel\Jetstream\Jetstream::hasTeamFeatures()
-                        && ! Auth::user()->hasRole('client')
-                        && Auth::user()->allTeams()->count() > 1;
+                        && ! $navUser->hasGlobalRole('client')
+                        && $navUser->allTeams()->count() > 1;
                 @endphp
                 @if ($userCanManageTeams)
                     <li>

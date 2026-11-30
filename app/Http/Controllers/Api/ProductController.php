@@ -16,7 +16,7 @@ class ProductController extends Controller
         // Get the authenticated user
         $user = $request->user();
 
-        if (!$user)
+        if (! $user)
         {
             return response()->json([
                 'success' => false,
@@ -25,7 +25,7 @@ class ProductController extends Controller
         }
 
         // Check if user has a current team
-        if (!$user->currentTeam)
+        if (! $user->currentTeam)
         {
             return response()->json([
                 'success' => false,
@@ -70,7 +70,7 @@ class ProductController extends Controller
                     'id' => $user->id,
                     'name' => $user->name,
                     'email' => $user->email,
-                    'role' => $user->roles->first()->name ?? 'user',
+                    'role' => $user->effectiveRoleName(),
                 ],
             ]);
         } catch (\Exception $e)
@@ -96,7 +96,7 @@ class ProductController extends Controller
     {
         $user = $request->user();
 
-        if (!$user || !$user->currentTeam)
+        if (! $user || ! $user->currentTeam)
         {
             return response()->json([
                 'success' => false,

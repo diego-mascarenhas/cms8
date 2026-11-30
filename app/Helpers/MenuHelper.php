@@ -16,6 +16,50 @@ class MenuHelper
      */
     private const ALWAYS_VISIBLE_MODULES = ['dashboard', 'settings'];
 
+    /**
+     * Modules a client membership may see on someone else's team.
+     * CRM, billing and marketing stay with the staff of that team.
+     *
+     * @var list<string>
+     */
+    private const CLIENT_MEMBER_MODULES = [
+        'services',
+        'projects',
+        'tasks',
+    ];
+
+    /**
+     * @return list<string>
+     */
+    public static function clientMemberModuleKeys(): array
+    {
+        return self::CLIENT_MEMBER_MODULES;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function enabledModuleKeys(User $user, ?Team $team): array
+    {
+        if (! $team)
+        {
+            return [];
+        }
+
+        $keys = $team->modules()
+            ->where('module_team.status', 1)
+            ->pluck('key')
+            ->values()
+            ->all();
+
+        if ($user->actsAsClientOnTeam($team))
+        {
+            return array_values(array_intersect($keys, self::CLIENT_MEMBER_MODULES));
+        }
+
+        return $keys;
+    }
+
     public static function menuLabel(?string $key): string
     {
         if ($key === null || $key === '')
@@ -106,6 +150,13 @@ class MenuHelper
 
     public static function userCanSeeModuleMenuItem(User $user, ?Team $team, string $moduleKey): bool
     {
+        if ($user->actsAsClientOnTeam($team))
+        {
+            return $team
+                && in_array($moduleKey, self::CLIENT_MEMBER_MODULES, true)
+                && $team->hasModule($moduleKey);
+        }
+
         if ($team && $team->hasModule($moduleKey))
         {
             return true;

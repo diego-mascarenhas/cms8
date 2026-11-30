@@ -86,7 +86,7 @@ class PaymentController extends Controller
                     'id' => $user->id,
                     'name' => $user->name,
                     'email' => $user->email,
-                    'role' => $user->roles->first()->name ?? 'user',
+                    'role' => $user->effectiveRoleName(),
                 ],
             ]);
         } catch (\Exception $e)

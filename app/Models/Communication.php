@@ -15,6 +15,8 @@ use Spatie\MediaLibrary\InteractsWithMedia;
 /**
  * @property CommunicationChannel $channel
  * @property CommunicationStatus $status
+ * @property string|null $from_name
+ * @property string|null $from_address
  */
 class Communication extends Model implements HasMedia
 {
@@ -29,6 +31,8 @@ class Communication extends Model implements HasMedia
         'recipient_email',
         'recipient_phone',
         'recipient_name',
+        'from_name',
+        'from_address',
         'subject',
         'message',
         'status',

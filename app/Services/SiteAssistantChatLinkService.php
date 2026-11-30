@@ -52,11 +52,12 @@ class SiteAssistantChatLinkService
             'name' => trim((string) ($payload['name'] ?? '')),
             'session_key' => $sessionKey,
             'intent' => $this->intent($payload['intent'] ?? null),
-            'messages' => $this->messages((int) ($payload['automation_id'] ?? 0), $sessionKey),
+            'messages' => $this->visibleMessages($payload['messages'] ?? null)
+                ?: $this->messages((int) ($payload['automation_id'] ?? 0), $sessionKey),
         ];
     }
 
-    public function send(Team $team, string $email, string $sessionKey, ?string $name = null, ?string $intent = null): void
+    public function send(Team $team, string $email, string $sessionKey, ?string $name = null, ?string $intent = null, ?string $visitorMessage = null, ?string $assistantMessage = null, ?array $transcript = null, ?string $appUrl = null): void
     {
         $email = strtolower(trim($email));
         $sessionKey = trim($sessionKey);
@@ -76,11 +77,37 @@ class SiteAssistantChatLinkService
             'intent' => $intent,
             'user_id' => $user->id,
             'automation_id' => $automationId,
+            'messages' => $this->visibleMessages($transcript),
         ], now()->addMinutes(20));
 
-        $url = rtrim((string) config('services.revisionalpha.url'), '/').'/asistente/continuar/'.$token;
+        $base = $this->appUrl($appUrl);
+        $url = $base.'/asistente/continuar/'.$token;
+        $previousUrl = config('services.revisionalpha.url');
+        config(['services.revisionalpha.url' => $base]);
         $mailer = app()->environment('local') ? 'mailpit' : (string) config('mail.default');
-        Mail::mailer($mailer)->to($email)->send(new SiteAssistantChatLinkMail($email, $url));
+
+        try
+        {
+            Mail::mailer($mailer)->to($email)->send(new SiteAssistantChatLinkMail($email, $url));
+        } finally
+        {
+            config(['services.revisionalpha.url' => $previousUrl]);
+        }
+        $this->recordExchange($team, $user, $sessionKey, $visitorMessage, $assistantMessage);
+    }
+
+    private function appUrl(?string $appUrl): string
+    {
+        $appUrl = rtrim(trim((string) $appUrl), '/');
+        $scheme = strtolower((string) parse_url($appUrl, PHP_URL_SCHEME));
+        $host = (string) parse_url($appUrl, PHP_URL_HOST);
+
+        if (! in_array($scheme, ['http', 'https'], true) || $host === '')
+        {
+            return rtrim((string) config('services.revisionalpha.url'), '/');
+        }
+
+        return $appUrl;
     }
 
     private function account(Team $team, string $email, ?string $name): User
@@ -164,6 +191,66 @@ class SiteAssistantChatLinkService
         }
 
         return (int) $automation->id;
+    }
+
+    private function recordExchange(Team $team, User $user, string $sessionKey, ?string $visitorMessage, ?string $assistantMessage): void
+    {
+        $visitorMessage = trim((string) $visitorMessage);
+        $assistantMessage = trim((string) $assistantMessage);
+        if ($visitorMessage === '' || $assistantMessage === '')
+        {
+            return;
+        }
+
+        $automation = Automation::withoutGlobalScope('team')
+            ->where('team_id', $team->id)
+            ->where('slug', TeamSiteAssistantPromptService::EMBED_SLUG)
+            ->first();
+        if ($automation === null)
+        {
+            return;
+        }
+
+        $this->conversations->recordTurn($automation, $sessionKey, $visitorMessage, $assistantMessage, 'web');
+        $session = AutomationFlowSession::query()
+            ->where('automation_id', $automation->id)
+            ->where('external_key', $sessionKey)
+            ->first();
+        if ($session)
+        {
+            $meta = is_array($session->meta) ? $session->meta : [];
+            $meta['portal_user_id'] = $user->id;
+            $session->meta = $meta;
+            $session->save();
+        }
+    }
+
+    /**
+     * @return list<array{role: string, body: string}>
+     */
+    private function visibleMessages(mixed $messages): array
+    {
+        if (! is_array($messages))
+        {
+            return [];
+        }
+
+        $turns = [];
+        foreach ($messages as $turn)
+        {
+            if (! is_array($turn) || ! in_array($turn['role'] ?? '', ['user', 'assistant'], true))
+            {
+                continue;
+            }
+            $body = trim((string) ($turn['body'] ?? ''));
+            if ($body === '')
+            {
+                continue;
+            }
+            $turns[] = ['role' => $turn['role'], 'body' => $body];
+        }
+
+        return array_slice($turns, -40);
     }
 
     /**

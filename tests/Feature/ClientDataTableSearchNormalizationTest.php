@@ -142,6 +142,34 @@ class ClientDataTableSearchNormalizationTest extends TestCase
             ->post(route('client.restore', $archived->id))
             ->assertRedirect(route('empresas.show', $archived->id));
 
+        $this->actingAs($this->user)
+            ->get(route('empresas.show', $keeper->id))
+            ->assertOk()
+            ->assertSeeInOrder([
+                route('client.destroy', $keeper->id),
+                route('client.edit', $keeper->id),
+            ]);
+
+        $this->actingAs($this->user)
+            ->delete(route('client.destroy', $keeper->id), [], ['Accept' => 'text/html'])
+            ->assertRedirect(route('client-list'));
+
+        $this->assertNotNull($keeper->fresh()->deleted_at);
+
+        $jsonTarget = Enterprise::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'type_id' => 1,
+            'status_id' => 2,
+            'name' => 'JSON Co',
+        ]);
+
+        $this->actingAs($this->user)
+            ->deleteJson(route('client.destroy', $jsonTarget->id))
+            ->assertOk()
+            ->assertJsonPath('success', 'The record has been deleted.');
+
+        $this->assertNotNull($jsonTarget->fresh()->deleted_at);
+
         $this->assertNull($archived->fresh()->deleted_at);
     }
 

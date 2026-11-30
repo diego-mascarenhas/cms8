@@ -67,6 +67,10 @@ class ProductDataTable extends DataTable
             {
                 return $product->category ? $product->category->name : '—';
             })
+            ->editColumn('brand.name', function ($product)
+            {
+                return $product->brand ? $product->brand->name : '—';
+            })
             ->filterColumn('name', function ($query, $keyword)
             {
                 $keyword = trim((string) $keyword);
@@ -129,7 +133,21 @@ class ProductDataTable extends DataTable
                     SearchNormalizer::applyCollaboratorNameCondition($categoryQuery, $keyword);
                 });
             })
-            ->rawColumns(['name', 'status', 'price', 'store.name', 'category.name', 'action'])
+            ->filterColumn('brand.name', function ($query, $keyword)
+            {
+                $keyword = trim((string) $keyword);
+
+                if ($keyword === '')
+                {
+                    return;
+                }
+
+                $query->whereHas('brand', function ($brandQuery) use ($keyword)
+                {
+                    SearchNormalizer::applyCollaboratorNameCondition($brandQuery, $keyword);
+                });
+            })
+            ->rawColumns(['name', 'status', 'price', 'store.name', 'category.name', 'brand.name', 'action'])
             ->addColumn('action', function ($product)
             {
                 $user = auth()->user();
@@ -160,7 +178,7 @@ class ProductDataTable extends DataTable
 
     public function query(Product $model): QueryBuilder
     {
-        $query = $model->newQuery()->with(['category', 'currency', 'store', 'stores']);
+        $query = $model->newQuery()->with(['category', 'brand', 'currency', 'store', 'stores']);
 
         $storeId = request()->get('store_id');
         if (is_numeric($storeId) && (int) $storeId > 0)
@@ -174,6 +192,12 @@ class ProductDataTable extends DataTable
             $query->where('category_id', (int) $categoryId);
         }
 
+        $brandId = request()->get('brand_id');
+        if (is_numeric($brandId) && (int) $brandId > 0)
+        {
+            $query->where('brand_id', (int) $brandId);
+        }
+
         return $query;
     }
 
@@ -184,7 +208,7 @@ class ProductDataTable extends DataTable
             ->columns($this->getColumns())
             ->minifiedAjax(
                 '',
-                "data.store_id = $('#filter_store_id').val(); data.category_id = $('#filter_category_id').val();",
+                "data.store_id = $('#filter_store_id').val(); data.category_id = $('#filter_category_id').val(); data.brand_id = $('#filter_brand_id').val();",
             )
             ->dom('frtip')
             ->orderBy(1, direction: 'asc')
@@ -220,6 +244,12 @@ class ProductDataTable extends DataTable
                 ->searchable(true),
             Column::make('category.name')
                 ->title(__('Category'))
+                ->className('text-center')
+                ->addClass('min-phone')
+                ->orderable(true)
+                ->searchable(true),
+            Column::make('brand.name')
+                ->title(__('Brand'))
                 ->className('text-center')
                 ->addClass('min-phone')
                 ->orderable(true)

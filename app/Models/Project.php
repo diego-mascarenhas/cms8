@@ -65,6 +65,13 @@ class Project extends Model
                 return;
             }
 
+            if ($user->actsAsClientOnTeam($user->currentTeam))
+            {
+                $builder->whereClientIs($user);
+
+                return;
+            }
+
             if ($user->hasRole('collaborator'))
             {
                 static::constrainCollaboratorVisibility($builder, $user);

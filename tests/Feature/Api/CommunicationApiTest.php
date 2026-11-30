@@ -96,6 +96,37 @@ class CommunicationApiTest extends TestCase
         Queue::assertPushedOn('communications', SendCommunicationJob::class);
     }
 
+    public function test_queue_stores_the_team_sender_for_history(): void
+    {
+        Queue::fake();
+        [, $team, $token] = $this->adminWithToken();
+        $team->setSetting('mail_from_address', 'info@diazwilliams.com.ar');
+        $team->setSetting('mail_from_name', 'Diaz Williams S.R.L.');
+
+        $response = $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/communications', [
+                'channel' => 'email',
+                'recipient_email' => 'jukigraf@gmail.com',
+                'recipient_name' => 'Comprobante',
+                'subject' => 'Informe Tecnico',
+                'message' => 'Se adjunta el informe.',
+            ]);
+
+        $response->assertCreated()
+            ->assertJsonPath('data.from_address', 'info@diazwilliams.com.ar')
+            ->assertJsonPath('data.from_name', 'Diaz Williams S.R.L.');
+
+        $team->setSetting('mail_from_address', 'info@invigilando.com');
+        $team->setSetting('mail_from_name', 'Invigilando');
+
+        $this->assertDatabaseHas('communications', [
+            'id' => $response->json('data.id'),
+            'team_id' => $team->id,
+            'from_address' => 'info@diazwilliams.com.ar',
+            'from_name' => 'Diaz Williams S.R.L.',
+        ]);
+    }
+
     public function test_email_requires_recipient_and_subject(): void
     {
         [, , $token] = $this->adminWithToken();
@@ -188,6 +219,10 @@ class CommunicationApiTest extends TestCase
         Communication::factory()->forTeamAndUser($team, $user)->email()->sent()->create();
         $failed = Communication::factory()->forTeamAndUser($team, $user)->email()->failed()->create([
             'subject' => 'Retry me',
+            'metadata' => [
+                'email_provider' => 'mailbaby',
+                'provider_message_id' => '1a22d1eeeeb00082b8',
+            ],
         ]);
         Communication::factory()->forTeamAndUser($team, $user)->email()->create();
 
@@ -212,6 +247,7 @@ class CommunicationApiTest extends TestCase
             ->postJson('/api/communications/'.$failed->id.'/retry')
             ->assertOk()
             ->assertJsonPath('data.status', 'pending')
+            ->assertJsonPath('data.tracking.mail_id', null)
             ->assertJsonPath('data.events.0.type', 'queued')
             ->assertJsonPath('data.events.1.type', 'retried');
 
@@ -586,7 +622,7 @@ class CommunicationApiTest extends TestCase
                     'delivered' => true,
                     'code' => 250,
                     'response' => '250 OK',
-                    'created' => '2026-10-15 08:28:00',
+                    'created' => now()->toIso8601String(),
                     'from' => 'Avisos <avisos@example.test>',
                     'to' => 'ada@example.test',
                 ]);
@@ -601,7 +637,42 @@ class CommunicationApiTest extends TestCase
             ->assertJsonPath('data.code', 250)
             ->assertJsonPath('data.response', '250 OK')
             ->assertJsonPath('data.email_provider', 'mailbaby')
+            ->assertJsonPath('data.from', 'Avisos <avisos@example.test>')
             ->assertJsonPath('data.to', 'ada@example.test');
+    }
+
+    public function test_email_log_shows_the_provider_from_for_a_pending_send(): void
+    {
+        [, $team, $token] = $this->adminWithToken();
+        config(['services.mailbaby.api_key' => 'test-key']);
+        $communication = Communication::factory()->forTeamAndUser($team)->email()->create([
+            'recipient_email' => 'diego@revisionalpha.com',
+            'subject' => 'Prueba de sistemas',
+            'status' => CommunicationStatus::Pending,
+        ]);
+
+        $this->mock(MailBabyService::class, function ($mock): void
+        {
+            $mock->shouldReceive('findDeliveryRecord')
+                ->once()
+                ->andReturn([
+                    'found' => true,
+                    'id' => '1xXivR-00000002Say-0IIm',
+                    'delivered' => true,
+                    'code' => 250,
+                    'response' => '250 OK',
+                    'created' => '2026-11-29T18:42:00+00:00',
+                    'from' => 'administracion@revisionalpha.com',
+                    'to' => 'diego@revisionalpha.com',
+                ]);
+        });
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/communications/'.$communication->id.'/log')
+            ->assertOk()
+            ->assertJsonPath('data.found', true)
+            ->assertJsonPath('data.from', 'administracion@revisionalpha.com')
+            ->assertJsonPath('data.to', 'diego@revisionalpha.com');
     }
 
     public function test_communication_sender_requires_authentication(): void

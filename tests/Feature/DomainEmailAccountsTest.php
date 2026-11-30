@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\Category;
 use App\Models\Domain;
 use App\Models\Enterprise;
 use App\Models\Server;
+use App\Models\Service;
 use App\Models\ServiceSync;
 use App\Models\User;
 use Database\Seeders\EnterpriseStatusSeeder;
@@ -277,6 +279,61 @@ class DomainEmailAccountsTest extends TestCase
             false,
         );
         $response->assertSee('Empresa');
+    }
+
+    public function test_domain_show_links_to_enterprise_from_associated_service(): void
+    {
+        Http::fake();
+        $this->seed([
+            EnterpriseTypeSeeder::class,
+            EnterpriseStatusSeeder::class,
+        ]);
+
+        [$user, $domain] = $this->createDomainWithServer([
+            'domain' => 'asociado.test',
+        ]);
+
+        $enterprise = Enterprise::withoutGlobalScopes()->create([
+            'team_id' => $user->currentTeam->id,
+            'name' => 'Cliente Asociado',
+            'code' => 'cus_asociado',
+            'type_id' => 1,
+            'status_id' => 1,
+        ]);
+
+        $category = Category::query()->firstOrCreate(
+            ['name' => 'Hosting'],
+            ['description' => 'Hosting', 'status' => 1],
+        );
+
+        $service = Service::withoutGlobalScopes()->create([
+            'enterprise_id' => $enterprise->id,
+            'category_id' => $category->id,
+            'operation' => 'sell',
+            'description' => 'Hosting asociado.test',
+            'price' => 1,
+            'discount' => 0,
+            'frequency' => 1,
+            'responsible_id' => $user->id,
+            'status' => 4,
+        ]);
+
+        $domain->forceFill(['service_id' => $service->id])->save();
+
+        $response = $this->actingAs($user)->get(route('domain.show', $domain->id));
+
+        $response->assertOk();
+        $response->assertSee(route('client.show', $enterprise->id), false);
+        $response->assertSee('Empresa');
+        $response->assertSee('Plan de hosting');
+        $response->assertSee('Suspender');
+        $response->assertSee(route('domain.refresh', $domain->id), false);
+        $response->assertSee(route('domain.toggle-suspension', $domain->id), false);
+        $response->assertDontSee(
+            '<div class="d-flex align-content-center flex-wrap gap-2 mt-3 mt-md-0">'."\n".
+            '        <form action="'.route('domain.refresh', $domain->id).'"',
+            false,
+        );
     }
 
     /**

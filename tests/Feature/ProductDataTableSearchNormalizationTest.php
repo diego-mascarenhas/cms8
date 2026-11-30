@@ -112,14 +112,14 @@ class ProductDataTableSearchNormalizationTest extends TestCase
 
     private function productDataTableUrl(string $searchValue): string
     {
-        $columnKeys = ['id', 'name', 'code', 'store.name', 'category.name', 'price', 'status', 'action'];
+        $columnKeys = ['id', 'name', 'code', 'store.name', 'category.name', 'brand.name', 'price', 'status', 'action'];
         $columns = [];
         foreach ($columnKeys as $data)
         {
             $columns[] = [
                 'data' => $data,
                 'name' => $data,
-                'searchable' => in_array($data, ['name', 'code', 'store.name', 'category.name'], true) ? 'true' : 'false',
+                'searchable' => in_array($data, ['name', 'code', 'store.name', 'category.name', 'brand.name'], true) ? 'true' : 'false',
                 'orderable' => 'true',
                 'search' => ['value' => '', 'regex' => 'false'],
             ];

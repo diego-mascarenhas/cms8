@@ -470,13 +470,22 @@ class ClientController extends Controller
     /**
      * Remove the specified resource from storage.
      */
-    public function destroy(string $id)
+    public function destroy(Request $request, string $id)
     {
-        $model = Enterprise::findOrFail($id);
+        $model = Enterprise::query()->findOrFail($id);
+
+        $this->authorize('delete', $model);
 
         $model->delete();
 
-        return response()->json(['success' => 'The record has been deleted.'], 200);
+        if ($request->expectsJson() || $request->isJson())
+        {
+            return response()->json(['success' => 'The record has been deleted.'], 200);
+        }
+
+        return redirect()
+            ->route('client-list')
+            ->with('success', 'Empresa archivada.');
     }
 
     public function restore(string $id): \Illuminate\Http\RedirectResponse

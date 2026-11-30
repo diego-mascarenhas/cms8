@@ -31,6 +31,7 @@ use App\Services\Finance\VatHaciendaCsvExportService;
 use App\Services\Mail\CampaignMessageApiService;
 use App\Services\Mail\MailInboxService;
 use App\Services\UserDailyPerformanceInsightService;
+use App\Services\WhatsApp\WhatsAppInboundUnreadCount;
 use App\Support\ApplicationDateTime;
 use App\Support\DemoTeam;
 use Carbon\Carbon;
@@ -64,7 +65,8 @@ class DashboardController extends Controller
 
         if ($scope === 'crm')
         {
-            $cacheKey = sprintf('api.dashboard.crm.%d.%d', $team->id, $user->id);
+            $viewerScope = $user->actsAsClientOnTeam($team) ? 'client' : 'staff';
+            $cacheKey = sprintf('api.dashboard.crm.%d.%d.%s', $team->id, $user->id, $viewerScope);
 
             return response()->json(Cache::remember(
                 $cacheKey,
@@ -216,12 +218,10 @@ class DashboardController extends Controller
 
         if ($team->hasModule('chat'))
         {
-            $cachedUnread = \Illuminate\Support\Facades\Cache::get(
-                'inbound_received_count_team_'.$team->id,
-            );
-            if (is_numeric($cachedUnread))
+            $cachedUnread = app(WhatsAppInboundUnreadCount::class)->cachedCount($team);
+            if ($cachedUnread !== null)
             {
-                $payload['chat'] = ['unread_messages' => (int) $cachedUnread];
+                $payload['chat'] = ['unread_messages' => $cachedUnread];
             }
         }
 
@@ -486,7 +486,7 @@ class DashboardController extends Controller
     private function mailerWidget(Team $team): array
     {
         $empty = $this->emptyWeek();
-        if (! $team->hasModule('mailer'))
+        if (auth()->user()?->actsAsClientOnTeam($team) || ! $team->hasModule('mailer'))
         {
             return $empty;
         }
@@ -628,6 +628,11 @@ class DashboardController extends Controller
      */
     private function incomeWidget(Team $team): array
     {
+        if (auth()->user()?->actsAsClientOnTeam($team))
+        {
+            return $this->emptyIncomeWidget($team);
+        }
+
         $currency = app(PaymentReportingCurrencyService::class)->reportingCurrencyForTeam($team);
         $year = (int) now()->year;
         $from = Carbon::create($year, 1, 1)->startOfDay();
@@ -698,6 +703,62 @@ class DashboardController extends Controller
     }
 
     /**
+     * @return array{
+     *     labels: list<string>,
+     *     amounts: list<float>,
+     *     expenses: list<float>,
+     *     total: float,
+     *     expense_total: float,
+     *     currency: string,
+     *     period_label: string,
+     *     metrics: array{
+     *         mbr: float,
+     *         monthly_expense: float,
+     *         monthly_profit: float,
+     *         margin_percent: float,
+     *         ytd_profit: float,
+     *         avg_monthly_income: float,
+     *         avg_monthly_expense: float,
+     *         avg_monthly_profit: float
+     *     }
+     * }
+     */
+    private function emptyIncomeWidget(Team $team): array
+    {
+        $labels = [];
+        $amounts = [];
+        $expenses = [];
+        $year = (int) now()->year;
+
+        for ($month = 1; $month <= 12; $month++)
+        {
+            $labels[] = $this->monthLabel(Carbon::create($year, $month, 1));
+            $amounts[] = 0.0;
+            $expenses[] = 0.0;
+        }
+
+        return [
+            'labels' => $labels,
+            'amounts' => $amounts,
+            'expenses' => $expenses,
+            'total' => 0.0,
+            'expense_total' => 0.0,
+            'currency' => app(PaymentReportingCurrencyService::class)->reportingCurrencyForTeam($team),
+            'period_label' => (string) $year,
+            'metrics' => [
+                'mbr' => 0.0,
+                'monthly_expense' => 0.0,
+                'monthly_profit' => 0.0,
+                'margin_percent' => 0.0,
+                'ytd_profit' => 0.0,
+                'avg_monthly_income' => 0.0,
+                'avg_monthly_expense' => 0.0,
+                'avg_monthly_profit' => 0.0,
+            ],
+        ];
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function adsWidget(Team $team): array
@@ -719,7 +780,7 @@ class DashboardController extends Controller
             ['title' => 'Gasto', 'value' => '0,00 €', 'trend' => 'up', 'trend_number' => '0%'],
         ];
 
-        if (! $team->hasModule('paid_ads'))
+        if (auth()->user()?->actsAsClientOnTeam($team) || ! $team->hasModule('paid_ads'))
         {
             return compact('labels', 'clicks', 'spend', 'rows');
         }
@@ -878,6 +939,7 @@ class DashboardController extends Controller
             })
             ->join('contacts', 'contacts.id', '=', 'contact_sentiment_histories.contact_id')
             ->where('contacts.team_id', $team->id)
+            ->whereIn('contacts.id', Contact::query()->select('contacts.id'))
             ->whereNotNull('contact_sentiment_histories.intent_id')
             ->selectRaw('contact_sentiment_histories.intent_id as intent_id, COUNT(*) as aggregate')
             ->groupBy('contact_sentiment_histories.intent_id')
@@ -905,6 +967,11 @@ class DashboardController extends Controller
      */
     private function expiringWidgets(Team $team): array
     {
+        if (auth()->user()?->actsAsClientOnTeam($team))
+        {
+            return [];
+        }
+
         $from = now()->startOfDay();
         $until = now()->addDays(60)->endOfDay();
         $latestByCustomer = [];
@@ -985,6 +1052,11 @@ class DashboardController extends Controller
      */
     private function paymentWidgets(Team $team): array
     {
+        if (auth()->user()?->actsAsClientOnTeam($team))
+        {
+            return [];
+        }
+
         $charges = $this->latestCardCharges($team)
             ->filter(function ($charge): bool
             {

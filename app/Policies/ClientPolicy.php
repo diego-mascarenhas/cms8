@@ -110,6 +110,11 @@ class ClientPolicy
         return false;
     }
 
+    public function delete(User $user, Enterprise $client): bool
+    {
+        return $this->update($user, $client);
+    }
+
     /**
      * Get query filter for role-based access
      */

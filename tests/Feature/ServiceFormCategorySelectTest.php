@@ -3,8 +3,10 @@
 namespace Tests\Feature;
 
 use App\Models\Category;
+use App\Models\Domain;
 use App\Models\Enterprise;
 use App\Models\Module;
+use App\Models\Server;
 use App\Models\Service;
 use App\Models\User;
 use Database\Seeders\CurrencySeeder;
@@ -256,5 +258,59 @@ class ServiceFormCategorySelectTest extends TestCase
             ->assertDontSee('View Responsible')
             ->assertDontSee('Overview')
             ->assertDontSee('social-label.png', false);
+    }
+
+    public function test_service_show_links_to_associated_cpanel_hosting_detail(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create();
+        $team = $user->ownedTeams()->first();
+        $user->forceFill(['current_team_id' => $team->id])->save();
+        $user->assignRole('admin');
+
+        $enterprise = Enterprise::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => 'Cliente Hosting',
+            'type_id' => 1,
+            'status_id' => 1,
+        ]);
+
+        $service = Service::withoutGlobalScopes()->create([
+            'enterprise_id' => $enterprise->id,
+            'operation' => 'sell',
+            'description' => 'Hosting cliente.test',
+            'data' => [],
+            'currency_id' => 1,
+            'price' => 10,
+            'discount' => 0,
+            'frequency' => 1,
+            'responsible_id' => $user->id,
+            'status' => 4,
+        ]);
+
+        $server = Server::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => 'cPanel',
+            'server_url' => 'cpanel.test',
+            'username' => 'root',
+            'control_panel' => 'cpanel',
+            'encrypted_token' => 'secret',
+            'success' => true,
+            'status_id' => 1,
+        ]);
+
+        $domain = Domain::query()->create([
+            'domain' => 'cliente.test',
+            'server_id' => $server->id,
+            'service_id' => $service->id,
+            'username' => 'cliente',
+            'plan' => 'default',
+            'suspended' => false,
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('service.show', $service->id))
+            ->assertOk()
+            ->assertSee('Hosting')
+            ->assertSee(route('domain.show', $domain->id), false);
     }
 }

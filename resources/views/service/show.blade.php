@@ -42,6 +42,11 @@
                 <i class="ti ti-file-invoice me-1"></i>Editar proforma
             </a>
         @endif
+        @if (! empty($cpanelHosting) && auth()->user()?->can('access-infrastructure-modules'))
+            <a href="{{ route('domain.show', $cpanelHosting->id) }}" class="btn btn-outline-info waves-effect waves-light">
+                <i class="ti ti-server me-1"></i>Hosting
+            </a>
+        @endif
         @if($service->client)
             <a href="{{ route('client.show', $service->client->id) }}" class="btn btn-outline-primary waves-effect waves-light">
                 <i class="ti ti-building me-1"></i>Empresa

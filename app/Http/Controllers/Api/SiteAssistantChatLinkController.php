@@ -24,6 +24,12 @@ class SiteAssistantChatLinkController extends Controller
             'session_key' => ['required', 'string', 'max:191'],
             'name' => ['nullable', 'string', 'max:255'],
             'intent' => ['nullable', 'string', 'max:40'],
+            'visitor_message' => ['nullable', 'string', 'max:2000'],
+            'assistant_message' => ['nullable', 'string', 'max:2000'],
+            'messages' => ['nullable', 'array', 'max:40'],
+            'messages.*.role' => ['required', 'string', 'in:user,assistant'],
+            'messages.*.body' => ['required', 'string', 'max:4000'],
+            'app_url' => ['nullable', 'string', 'max:200'],
         ]);
 
         try
@@ -34,6 +40,10 @@ class SiteAssistantChatLinkController extends Controller
                 $validated['session_key'],
                 $validated['name'] ?? null,
                 $validated['intent'] ?? null,
+                $validated['visitor_message'] ?? null,
+                $validated['assistant_message'] ?? null,
+                $validated['messages'] ?? null,
+                $validated['app_url'] ?? null,
             );
         } catch (\Throwable $exception)
         {
