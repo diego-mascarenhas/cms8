@@ -24,6 +24,50 @@
         @method('PUT')
 
         <div class="row g-3">
+            <div class="col-md-4">
+                <x-client-select
+                    id="enterprise_id"
+                    label="Empresa"
+                    :selected="$association['enterpriseId']"
+                    :allowNull="true"
+                />
+            </div>
+            <div class="col-md-4">
+                <label for="service_id" class="form-label">Servicio</label>
+                <select class="select2 form-select @error('service_id') is-invalid @enderror" id="service_id" name="service_id">
+                    <option value="">Sin servicio vinculado</option>
+                    @foreach ($association['services'] as $service)
+                        @continue((string) $service['enterprise_id'] !== (string) $association['enterpriseId'])
+                        <option value="{{ $service['id'] }}" @selected((string) $association['serviceId'] === (string) $service['id']) @if ($service['linked'] !== []) data-linked="{{ implode(', ', $service['linked']) }}" @endif>
+                            {{ $service['label'] }}@if ($service['linked'] !== []) — Ya asociado a {{ implode(', ', $service['linked']) }}@endif
+                        </option>
+                    @endforeach
+                </select>
+                @error('service_id')
+                    <div class="invalid-feedback d-block">{{ $message }}</div>
+                @enderror
+            </div>
+            <div class="col-md-4">
+                <label for="subscription_id" class="form-label">Suscripción</label>
+                <select class="select2 form-select @error('subscription_id') is-invalid @enderror" id="subscription_id" name="subscription_id">
+                    <option value="">Sin suscripción vinculada</option>
+                    @foreach ($association['subscriptions'] as $subscription)
+                        @php
+                            $code = (string) ($association['enterpriseCodes'][$association['enterpriseId']] ?? '');
+                            $matchesCompany = $code !== '' && $subscription['customer_id'] === $code;
+                            $matchesService = in_array((int) $association['enterpriseId'], $subscription['enterprise_ids'], true);
+                            $isCurrent = (string) $association['subscriptionId'] === (string) $subscription['id'];
+                        @endphp
+                        @continue(! $matchesCompany && ! $matchesService && ! $isCurrent)
+                        <option value="{{ $subscription['id'] }}" @selected($isCurrent)>{{ $subscription['label'] }}</option>
+                    @endforeach
+                </select>
+                @error('subscription_id')
+                    <div class="invalid-feedback d-block">{{ $message }}</div>
+                @enderror
+                <div class="form-text">La suscripción queda en el servicio elegido.</div>
+            </div>
+
             <div class="col-md-6">
                 <label for="domain" class="form-label">Nombre del dominio (*)</label>
                 <input type="text" class="form-control @error('domain') is-invalid @enderror" id="domain" name="domain" value="{{ old('domain', $domain->domain) }}" required placeholder="ejemplo.com">
@@ -129,3 +173,155 @@
     </form>
 </div>
 @endsection
+
+@push('scripts')
+<script>
+(function () {
+    const serviceChoices = @json($association['services']);
+    const subscriptionChoices = @json($association['subscriptions']);
+    const enterpriseCodes = @json($association['enterpriseCodes']);
+    let preferredServiceId = @json((string) $association['serviceId']);
+    let preferredSubscriptionId = @json((string) $association['subscriptionId']);
+    let lastEnterpriseId = String(jQuery('#enterprise_id').val() || '');
+    const serviceSelect = document.getElementById('service_id');
+    const subscriptionSelect = document.getElementById('subscription_id');
+
+    function escapeHtml(value) {
+        return String(value || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function formatServiceOption(data) {
+        if (! data.id || ! data.element) {
+            return data.text;
+        }
+
+        const linked = data.element.getAttribute('data-linked') || '';
+        const row = document.createElement('span');
+        row.className = 'd-flex align-items-center justify-content-between gap-3';
+        const name = document.createElement('span');
+        name.textContent = data.text;
+        row.appendChild(name);
+
+        if (linked) {
+            const badge = document.createElement('span');
+            badge.className = 'badge bg-label-warning';
+            badge.textContent = 'Ya asociado a ' + linked;
+            row.appendChild(badge);
+        }
+
+        return row;
+    }
+
+    function rebuild(select, html, placeholder) {
+        if (! select || ! window.jQuery || ! jQuery.fn.select2) {
+            return;
+        }
+
+        const $select = jQuery(select);
+        if ($select.hasClass('select2-hidden-accessible')) {
+            $select.select2('destroy');
+        }
+
+        select.innerHTML = html;
+        $select.select2({
+            width: '100%',
+            placeholder: placeholder,
+            allowClear: true,
+            dropdownParent: jQuery(document.body),
+            templateResult: select === serviceSelect ? formatServiceOption : undefined,
+            templateSelection: function (data) {
+                return data.text;
+            }
+        });
+    }
+
+    function renderServices() {
+        const enterpriseId = String(jQuery('#enterprise_id').val() || '');
+        const current = String(preferredServiceId || '');
+        let html = '<option value="">Sin servicio vinculado</option>';
+
+        serviceChoices.forEach(function (service) {
+            if (enterpriseId === '' || String(service.enterprise_id) !== enterpriseId) {
+                return;
+            }
+
+            const linked = (service.linked || []).join(', ');
+            const selected = String(service.id) === current ? ' selected' : '';
+            html += '<option value="' + service.id + '"'
+                + (linked ? ' data-linked="' + escapeHtml(linked) + '"' : '')
+                + selected + '>'
+                + escapeHtml(service.label)
+                + '</option>';
+        });
+
+        rebuild(serviceSelect, html, enterpriseId === '' ? 'Elige una empresa primero' : 'Sin servicio vinculado');
+    }
+
+    function subscriptionMatches(subscription, enterpriseId) {
+        if (String(subscription.id) === String(preferredSubscriptionId || '')) {
+            return true;
+        }
+
+        const code = String(enterpriseCodes[enterpriseId] || '');
+        if (code !== '' && String(subscription.customer_id || '') === code) {
+            return true;
+        }
+
+        return (subscription.enterprise_ids || []).map(String).indexOf(String(enterpriseId)) !== -1;
+    }
+
+    function renderSubscriptions() {
+        const enterpriseId = String(jQuery('#enterprise_id').val() || '');
+        const current = String(preferredSubscriptionId || '');
+        let html = '<option value="">Sin suscripción vinculada</option>';
+
+        subscriptionChoices.forEach(function (subscription) {
+            if (enterpriseId === '' || ! subscriptionMatches(subscription, enterpriseId)) {
+                return;
+            }
+
+            const selected = String(subscription.id) === current ? ' selected' : '';
+            html += '<option value="' + subscription.id + '"' + selected + '>'
+                + escapeHtml(subscription.label)
+                + '</option>';
+        });
+
+        rebuild(subscriptionSelect, html, 'Sin suscripción vinculada');
+    }
+
+    jQuery('#enterprise_id').on('change', function () {
+        const next = String(jQuery(this).val() || '');
+        if (next === lastEnterpriseId) {
+            return;
+        }
+
+        lastEnterpriseId = next;
+        preferredServiceId = '';
+        preferredSubscriptionId = '';
+        renderServices();
+        renderSubscriptions();
+    });
+
+    jQuery(serviceSelect).on('change', function () {
+        const next = String(jQuery(this).val() || '');
+        if (next === String(preferredServiceId || '')) {
+            return;
+        }
+
+        preferredServiceId = next;
+        const chosen = serviceChoices.find(function (service) {
+            return String(service.id) === preferredServiceId;
+        });
+        preferredSubscriptionId = chosen && chosen.subscription_id ? String(chosen.subscription_id) : '';
+        renderSubscriptions();
+    });
+
+    renderServices();
+    renderSubscriptions();
+})();
+</script>
+@endpush
