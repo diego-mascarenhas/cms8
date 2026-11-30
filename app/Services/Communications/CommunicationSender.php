@@ -11,6 +11,7 @@ use App\Services\MailBabyService;
 use App\Services\WhatsApp\LocalWhatsAppGateway;
 use App\Services\WhatsApp\WhatsAppMessageService;
 use App\Traits\ConfiguresTeamMail;
+use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use RuntimeException;
@@ -67,6 +68,9 @@ class CommunicationSender
         }
 
         $this->configureMailForTeam($team, false);
+        Config::set('mail.from.address', $sender['from_address']);
+        Config::set('mail.from.name', $sender['from_name']);
+        Mail::purge('smtp');
 
         Mail::to($communication->recipient_email, $communication->recipient_name)
             ->send(new CommunicationMail($communication));

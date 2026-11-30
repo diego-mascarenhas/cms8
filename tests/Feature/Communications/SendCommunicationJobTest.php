@@ -8,6 +8,7 @@ use App\Mail\CommunicationMail;
 use App\Models\Communication;
 use App\Models\Conversation;
 use App\Models\MailerUsageLog;
+use App\Models\Team;
 use App\Models\User;
 use App\Services\Communications\CommunicationSender;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -48,6 +49,7 @@ class SendCommunicationJobTest extends TestCase
         Mail::assertSent(CommunicationMail::class, function (CommunicationMail $mail) use ($communication)
         {
             return $mail->hasTo('ada@example.test')
+                && $mail->hasFrom('billing@example.test')
                 && $mail->communication->is($communication);
         });
 
@@ -71,6 +73,10 @@ class SendCommunicationJobTest extends TestCase
         }
 
         Mail::fake();
+        config([
+            'mail.from.address' => 'info@invigilando.com',
+            'mail.from.name' => 'Invigilando',
+        ]);
 
         $user = User::factory()->withPersonalTeam()->create();
         $team = $user->ownedTeams()->first();
@@ -86,6 +92,50 @@ class SendCommunicationJobTest extends TestCase
         }
 
         Mail::assertNothingSent();
+    }
+
+    public function test_email_uses_this_teams_sender_after_another_team_sent(): void
+    {
+        if (! Features::hasTeamFeatures())
+        {
+            $this->markTestSkipped('Jetstream team features disabled.');
+        }
+
+        Mail::fake();
+        config([
+            'mail.from.address' => 'info@invigilando.com',
+            'mail.from.name' => 'Invigilando',
+        ]);
+
+        $owner = User::factory()->withPersonalTeam()->create();
+        $other = $owner->ownedTeams()->first();
+        $other->setSetting('mail_from_address', 'info@invigilando.com');
+        $other->setSetting('mail_from_name', 'Invigilando');
+
+        $diaz = Team::factory()->create(['user_id' => $owner->id]);
+        $diaz->setSetting('mail_from_address', 'info@diazwilliams.com.ar');
+        $diaz->setSetting('mail_from_name', 'Diaz Williams S.R.L.');
+
+        $otherCommunication = Communication::factory()->forTeamAndUser($other, $owner)->email()->create([
+            'recipient_email' => 'other@example.test',
+            'subject' => 'Other',
+            'message' => 'Other team',
+        ]);
+        $diazCommunication = Communication::factory()->forTeamAndUser($diaz, $owner)->email()->create([
+            'recipient_email' => 'gabriel_meoli@hotmail.com',
+            'subject' => 'Aviso de nuevas facturas',
+            'message' => 'Facturas',
+        ]);
+
+        $sender = app(CommunicationSender::class);
+        (new SendCommunicationJob($otherCommunication->id))->handle($sender);
+        (new SendCommunicationJob($diazCommunication->id))->handle($sender);
+
+        Mail::assertSent(CommunicationMail::class, function (CommunicationMail $mail) use ($diazCommunication): bool
+        {
+            return $mail->communication->is($diazCommunication)
+                && $mail->hasFrom('info@diazwilliams.com.ar', 'Diaz Williams S.R.L.');
+        });
     }
 
     public function test_email_job_uses_mailbaby_when_enabled(): void

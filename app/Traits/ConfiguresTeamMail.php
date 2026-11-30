@@ -8,11 +8,21 @@ use Illuminate\Support\Facades\Config;
 trait ConfiguresTeamMail
 {
     /**
+     * SMTP and From captured before the first team overwrites them.
+     * A queue worker must not keep the previous team's sender.
+     *
+     * @var array{host: mixed, port: mixed, username: mixed, password: mixed, encryption: mixed, from_address: mixed, from_name: mixed}|null
+     */
+    private static ?array $systemMailConfig = null;
+
+    /**
      * Configure mail settings for a specific team.
      * If team has custom SMTP, use it. Otherwise, use system SMTP with advertising.
      */
     protected function configureMailForTeam(Team $team, bool $forMailerCampaigns = false)
     {
+        $this->rememberSystemMailConfig();
+
         $emailProvider = config('services.email.provider', 'smtp');
 
         \Log::info('🔧 ConfiguresTeamMail: Starting SMTP configuration', [
@@ -90,6 +100,16 @@ trait ConfiguresTeamMail
             ]);
         } else
         {
+            $this->restoreSystemSmtp();
+            if ($sender['from_address'] !== '')
+            {
+                Config::set('mail.from.address', $sender['from_address']);
+            }
+            if ($sender['from_name'] !== '')
+            {
+                Config::set('mail.from.name', $sender['from_name']);
+            }
+
             // Use system SMTP configuration with advertising footer
             \Log::info('📧 Using SYSTEM SMTP with advertising footer', [
                 'team_id' => $team->id,
@@ -111,6 +131,38 @@ trait ConfiguresTeamMail
                 'advertising_footer_length' => strlen($advertisingFooter),
             ]);
         }
+    }
+
+    private function rememberSystemMailConfig(): void
+    {
+        if (self::$systemMailConfig !== null)
+        {
+            return;
+        }
+
+        self::$systemMailConfig = [
+            'host' => config('mail.mailers.smtp.host'),
+            'port' => config('mail.mailers.smtp.port'),
+            'username' => config('mail.mailers.smtp.username'),
+            'password' => config('mail.mailers.smtp.password'),
+            'encryption' => config('mail.mailers.smtp.encryption'),
+            'from_address' => config('mail.from.address'),
+            'from_name' => config('mail.from.name'),
+        ];
+    }
+
+    private function restoreSystemSmtp(): void
+    {
+        $this->rememberSystemMailConfig();
+        $system = self::$systemMailConfig;
+
+        Config::set('mail.mailers.smtp.host', $system['host']);
+        Config::set('mail.mailers.smtp.port', $system['port']);
+        Config::set('mail.mailers.smtp.username', $system['username']);
+        Config::set('mail.mailers.smtp.password', $system['password']);
+        Config::set('mail.mailers.smtp.encryption', $system['encryption']);
+        Config::set('mail.from.address', $system['from_address']);
+        Config::set('mail.from.name', $system['from_name']);
     }
 
     /**
