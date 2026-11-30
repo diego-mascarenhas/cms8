@@ -126,7 +126,9 @@ class ProductLocalCrudTest extends TestCase
             ->assertOk()
             ->assertSee('name="brand_id"', false)
             ->assertSee('Gremond Summit', false)
-            ->assertSee('for="catalog_status" class="form-label mb-0"', false);
+            ->assertSee('for="catalog_status" class="form-label mb-0"', false)
+            ->assertSee('style="min-height: 38px;"', false)
+            ->assertSee('id="available_in_all_stores"', false);
 
         $this->assertDatabaseHas('stores', [
             'team_id' => $team->id,

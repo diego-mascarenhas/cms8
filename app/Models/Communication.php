@@ -9,7 +9,6 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Support\Carbon;
 use Spatie\MediaLibrary\HasMedia;
 use Spatie\MediaLibrary\InteractsWithMedia;
 
@@ -258,34 +257,6 @@ class Communication extends Model implements HasMedia
         $events = is_array($this->metadata) ? ($this->metadata['events'] ?? []) : [];
 
         return is_array($events) ? array_values($events) : [];
-    }
-
-    public function latestEventAt(string $type): ?Carbon
-    {
-        $latest = null;
-
-        foreach ($this->events() as $event)
-        {
-            if (($event['type'] ?? '') !== $type || ! isset($event['at']))
-            {
-                continue;
-            }
-
-            try
-            {
-                $at = Carbon::parse((string) $event['at']);
-            } catch (\Throwable)
-            {
-                continue;
-            }
-
-            if ($latest === null || $at->greaterThan($latest))
-            {
-                $latest = $at;
-            }
-        }
-
-        return $latest;
     }
 
     private function recordMailerUsageIfEmail(): void

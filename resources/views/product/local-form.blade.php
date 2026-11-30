@@ -400,19 +400,25 @@
 					$availableInAll = (string) old('available_in_all_stores', $isEdit ? ($product->available_in_all_stores ? '1' : '0') : '1') === '1';
 					$selectedStoreIds = collect(old('store_ids', $isEdit ? $product->availableStoreIds() : []))->map(fn ($id) => (int) $id)->all();
 				@endphp
-				<label class="form-label">{{ __('Availability') }}</label>
-				<div class="form-check mb-2">
-					<input type="hidden" name="available_in_all_stores" value="0">
-					<input
-						type="checkbox"
-						class="form-check-input"
-						id="available_in_all_stores"
-						name="available_in_all_stores"
-						value="1"
-						{{ $availableInAll ? 'checked' : '' }}
-						onchange="document.getElementById('store-ids-wrap').classList.toggle('d-none', this.checked)"
-					>
-					<label class="form-check-label" for="available_in_all_stores">{{ __('Available in all stores') }}</label>
+				<div class="form-group">
+					<div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-1" style="min-height: 2.25rem;">
+						<span class="form-label mb-0">{{ __('Availability') }}</span>
+					</div>
+					<div class="d-flex align-items-center" style="min-height: 38px;">
+						<div class="form-check mb-0">
+							<input type="hidden" name="available_in_all_stores" value="0">
+							<input
+								type="checkbox"
+								class="form-check-input"
+								id="available_in_all_stores"
+								name="available_in_all_stores"
+								value="1"
+								{{ $availableInAll ? 'checked' : '' }}
+								onchange="document.getElementById('store-ids-wrap').classList.toggle('d-none', this.checked)"
+							>
+							<label class="form-check-label" for="available_in_all_stores">{{ __('Available in all stores') }}</label>
+						</div>
+					</div>
 				</div>
 				<div id="store-ids-wrap" class="d-flex flex-column gap-2 {{ $availableInAll ? 'd-none' : '' }}">
 					@foreach(($stores ?? collect()) as $store)
