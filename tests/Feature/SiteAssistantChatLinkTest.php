@@ -126,6 +126,25 @@ class SiteAssistantChatLinkTest extends TestCase
         Mail::assertSent(SiteAssistantChatLinkMail::class);
     }
 
+    public function test_the_link_uses_the_site_app_url(): void
+    {
+        Mail::fake();
+        config(['services.revisionalpha.url' => 'https://revisionalpha.test']);
+        [$owner] = $this->assistantTeam();
+        Sanctum::actingAs($owner);
+
+        $this->postJson(route('api.assistant.chat-link'), [
+            'email' => 'ana@example.com',
+            'session_key' => 'fresh-session',
+            'app_url' => 'https://staging.revisionalpha.com',
+        ])->assertOk();
+
+        Mail::assertSent(SiteAssistantChatLinkMail::class, function (SiteAssistantChatLinkMail $mail)
+        {
+            return str_starts_with($mail->url, 'https://staging.revisionalpha.com/asistente/continuar/');
+        });
+    }
+
     public function test_the_access_exchange_is_kept_with_the_link(): void
     {
         Mail::fake();

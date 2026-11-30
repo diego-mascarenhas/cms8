@@ -57,7 +57,7 @@ class SiteAssistantChatLinkService
         ];
     }
 
-    public function send(Team $team, string $email, string $sessionKey, ?string $name = null, ?string $intent = null, ?string $visitorMessage = null, ?string $assistantMessage = null, ?array $transcript = null): void
+    public function send(Team $team, string $email, string $sessionKey, ?string $name = null, ?string $intent = null, ?string $visitorMessage = null, ?string $assistantMessage = null, ?array $transcript = null, ?string $appUrl = null): void
     {
         $email = strtolower(trim($email));
         $sessionKey = trim($sessionKey);
@@ -80,10 +80,34 @@ class SiteAssistantChatLinkService
             'messages' => $this->visibleMessages($transcript),
         ], now()->addMinutes(20));
 
-        $url = rtrim((string) config('services.revisionalpha.url'), '/').'/asistente/continuar/'.$token;
+        $base = $this->appUrl($appUrl);
+        $url = $base.'/asistente/continuar/'.$token;
+        $previousUrl = config('services.revisionalpha.url');
+        config(['services.revisionalpha.url' => $base]);
         $mailer = app()->environment('local') ? 'mailpit' : (string) config('mail.default');
-        Mail::mailer($mailer)->to($email)->send(new SiteAssistantChatLinkMail($email, $url));
+
+        try
+        {
+            Mail::mailer($mailer)->to($email)->send(new SiteAssistantChatLinkMail($email, $url));
+        } finally
+        {
+            config(['services.revisionalpha.url' => $previousUrl]);
+        }
         $this->recordExchange($team, $user, $sessionKey, $visitorMessage, $assistantMessage);
+    }
+
+    private function appUrl(?string $appUrl): string
+    {
+        $appUrl = rtrim(trim((string) $appUrl), '/');
+        $scheme = strtolower((string) parse_url($appUrl, PHP_URL_SCHEME));
+        $host = (string) parse_url($appUrl, PHP_URL_HOST);
+
+        if (! in_array($scheme, ['http', 'https'], true) || $host === '')
+        {
+            return rtrim((string) config('services.revisionalpha.url'), '/');
+        }
+
+        return $appUrl;
     }
 
     private function account(Team $team, string $email, ?string $name): User

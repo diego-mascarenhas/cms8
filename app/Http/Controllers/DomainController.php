@@ -146,6 +146,13 @@ class DomainController extends Controller
             return null;
         }
 
+        $domain->loadMissing('service.enterprise');
+        $linkedEnterprise = $domain->service?->enterprise;
+        if ($linkedEnterprise instanceof Enterprise && (int) $linkedEnterprise->team_id === (int) $teamId)
+        {
+            return $linkedEnterprise;
+        }
+
         $domainName = strtolower(trim((string) $domain->domain));
         if ($domainName === '')
         {

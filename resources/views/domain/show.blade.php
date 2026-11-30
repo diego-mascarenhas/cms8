@@ -11,27 +11,14 @@
         <p class="text-muted mb-0">Administra la cuenta de hosting, correo electrónico y registros DNS.</p>
     </div>
     <div class="d-flex align-content-center flex-wrap gap-2 mt-3 mt-md-0">
-        <form action="{{ route('domain.refresh', $domain->id) }}" method="POST" class="d-inline">
-            @csrf
-            <button type="submit" class="btn btn-label-primary waves-effect waves-light">
-                <i class="ti ti-refresh me-1"></i> Actualizar
-            </button>
-        </form>
-        <form action="{{ route('domain.toggle-suspension', $domain->id) }}" method="POST" class="d-inline">
-            @csrf
-            <button type="submit" class="btn {{ $domain->suspended ? 'btn-outline-success' : 'btn-outline-danger' }} waves-effect waves-light">
-                <i class="ti ti-{{ $domain->suspended ? 'player-play' : 'player-pause' }} me-1"></i>
-                {{ $domain->suspended ? 'Activar' : 'Suspender' }}
-            </button>
-        </form>
-        <a href="{{ route('domain.edit', $domain->id) }}" class="btn btn-primary waves-effect waves-light">
-            <i class="ti ti-edit me-1"></i> Editar
-        </a>
         @if($enterprise)
             <a href="{{ route('client.show', $enterprise->id) }}" class="btn btn-outline-primary waves-effect waves-light">
                 <i class="ti ti-building me-1"></i> Empresa
             </a>
         @endif
+        <a href="{{ route('domain.edit', $domain->id) }}" class="btn btn-primary waves-effect waves-light">
+            <i class="ti ti-edit me-1"></i> Editar
+        </a>
         <a href="{{ route('hosting.index') }}" class="btn btn-label-secondary waves-effect waves-light">
             <i class="ti ti-arrow-left me-1"></i> Volver
         </a>
@@ -159,8 +146,16 @@
 
     <div class="col-md-3 mb-3 mb-md-0">
         <div class="card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center py-2">
+                <h5 class="card-title mb-0">Capacidad</h5>
+                <form action="{{ route('domain.refresh', $domain->id) }}" method="POST" class="d-inline">
+                    @csrf
+                    <button type="submit" class="btn btn-sm btn-label-primary waves-effect waves-light">
+                        <i class="ti ti-refresh me-1"></i> Actualizar
+                    </button>
+                </form>
+            </div>
             <div class="card-body">
-                <h5 class="card-title">Capacidad</h5>
                 @if($accountDisk)
                     @if($accountDisk['unlimited'] ?? false)
                         <div class="d-flex justify-content-between small mb-1">
@@ -395,17 +390,26 @@
             </div>
         @endif
 
-        @if(($controlPanelType ?? null) === 'cpanel' && !($accountIsSuspended ?? false))
+        @if(($controlPanelType ?? null) === 'cpanel')
         <div class="card mb-4">
-            <div class="card-header">
+            <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <h5 class="card-title mb-0">Plan de hosting</h5>
+                <form action="{{ route('domain.toggle-suspension', $domain->id) }}" method="POST" class="d-inline">
+                    @csrf
+                    <button type="submit" class="btn btn-sm {{ $domain->suspended ? 'btn-outline-success' : 'btn-outline-danger' }} waves-effect waves-light">
+                        <i class="ti ti-{{ $domain->suspended ? 'player-play' : 'player-pause' }} me-1"></i>
+                        {{ $domain->suspended ? 'Activar' : 'Suspender' }}
+                    </button>
+                </form>
             </div>
             <div class="card-body">
                 <p class="mb-2">
                     <span class="text-muted">Plan actual:</span>
                     <span class="fw-medium">{{ $domain->plan ?? 'N/D' }}</span>
                 </p>
-                @if($domain->server?->hasToken())
+                @if($accountIsSuspended ?? false)
+                    <p class="text-muted mb-0">La cuenta está suspendida. Actívala para cambiar el plan.</p>
+                @elseif($domain->server?->hasToken())
                 <form action="{{ route('domain.change-plan', $domain->id) }}" method="POST">
                     @csrf
                     <div class="mb-3">
@@ -427,7 +431,9 @@
                 @endif
             </div>
         </div>
+        @endif
 
+        @if(($controlPanelType ?? null) === 'cpanel' && !($accountIsSuspended ?? false))
         <div class="card mb-4">
             <div class="card-header d-flex justify-content-between align-items-center">
                 <h5 class="card-title mb-0">Registros MX</h5>

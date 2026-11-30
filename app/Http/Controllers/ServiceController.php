@@ -208,7 +208,7 @@ class ServiceController extends Controller
      */
     public function show(string $id)
     {
-        $service = Service::with(['category', 'client', 'currency'])->findOrFail($id);
+        $service = Service::with(['category', 'client', 'currency', 'domains.server'])->findOrFail($id);
         $this->authorize('view', $service);
 
         $currentUser = auth()->user();
@@ -225,7 +225,10 @@ class ServiceController extends Controller
             ->orderByDesc('date')
             ->first();
 
-        return view('service.show', compact('service', 'proforma'));
+        $cpanelHosting = $service->domains
+            ->first(fn ($domain) => $domain->server?->control_panel === 'cpanel');
+
+        return view('service.show', compact('service', 'proforma', 'cpanelHosting'));
     }
 
     public function createProforma(string $id)

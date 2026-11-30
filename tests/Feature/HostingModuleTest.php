@@ -616,6 +616,57 @@ class HostingModuleTest extends TestCase
             ->assertSee('solosquesoyungenio.com', false);
     }
 
+    public function test_hosting_update_redirects_to_the_same_hosting_detail(): void
+    {
+        [$user, $team] = $this->adminWithTeam();
+        $this->actingAs($user);
+        $enterprise = $this->createHostingEnterprise($team);
+        $category = $this->createHostingCategory();
+
+        $service = Service::withoutGlobalScopes()->create([
+            'enterprise_id' => $enterprise->id,
+            'category_id' => $category->id,
+            'operation' => 'sell',
+            'description' => 'Hosting asociacion.test',
+            'price' => 1,
+            'discount' => 0,
+            'frequency' => 1,
+            'responsible_id' => $user->id,
+            'status' => 4,
+        ]);
+
+        $server = Server::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => 'Heimdall',
+            'server_url' => 'heimdall.test',
+            'username' => 'root',
+            'control_panel' => 'cpanel',
+            'encrypted_token' => 'secret-password',
+            'success' => true,
+            'status_id' => 1,
+            'data' => ['auth_mode' => 'cpanel_user'],
+        ]);
+
+        $hosting = Domain::query()->create([
+            'domain' => 'asociacion.test',
+            'server_id' => $server->id,
+            'service_id' => null,
+            'username' => 'asociacion',
+            'plan' => 'revision_beginner',
+            'suspended' => false,
+        ]);
+
+        $this->put(route('hosting.update', $hosting), [
+            'domain' => 'asociacion.test',
+            'server_id' => $server->id,
+            'username' => 'asociacion',
+            'plan' => 'revision_beginner',
+            'service_id' => $service->id,
+        ])->assertRedirect(route('domain.show', $hosting));
+
+        $this->assertSame($service->id, $hosting->fresh()->service_id);
+    }
+
     public function test_domain_edit_shows_the_current_association_and_saves_a_change(): void
     {
         [$user, $team] = $this->adminWithTeam();

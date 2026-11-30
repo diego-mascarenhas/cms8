@@ -164,7 +164,7 @@ class HostingController extends Controller
 
         $hosting->update($validated);
 
-        return redirect()->route('hosting.index')
+        return redirect()->route('domain.show', $hosting->id)
             ->with('success', 'Hosting actualizado exitosamente.');
     }
 
