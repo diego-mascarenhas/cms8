@@ -311,7 +311,7 @@ class TeamSiteAssistantPromptService
     }
 
     /**
-     * @return array{api_base: string, script_url: string, welcome_message: string|null, name: string}|null
+     * @return array{api_base: string, script_url: string, welcome_message: string|null, name: string, logo: string|null}|null
      */
     public function publicEmbedForSlug(string $slug): ?array
     {
@@ -330,7 +330,7 @@ class TeamSiteAssistantPromptService
     }
 
     /**
-     * @return array{api_base: string, script_url: string, welcome_message: string|null, name: string}|null
+     * @return array{api_base: string, script_url: string, welcome_message: string|null, name: string, logo: string|null}|null
      */
     public function publicEmbedForTeam(Team $team): ?array
     {
@@ -343,7 +343,7 @@ class TeamSiteAssistantPromptService
     }
 
     /**
-     * @return array{api_base: string, script_url: string, welcome_message: string|null, name: string}|null
+     * @return array{api_base: string, script_url: string, welcome_message: string|null, name: string, logo: string|null}|null
      */
     private function publicEmbedPayload(Team $team, ?Automation $automation): ?array
     {
@@ -360,7 +360,8 @@ class TeamSiteAssistantPromptService
         $welcome = is_array($automation->settings)
             ? ($automation->settings['welcome_message'] ?? null)
             : null;
-        $businessName = $team->getDecodedBusinessConfig()['business_name'] ?? null;
+        $config = $team->getDecodedBusinessConfig();
+        $businessName = $config['business_name'] ?? null;
         $name = trim((string) ((is_string($businessName) && trim($businessName) !== '') ? $businessName : $team->name));
 
         return [
@@ -368,7 +369,37 @@ class TeamSiteAssistantPromptService
             'script_url' => $this->embedScriptUrl(),
             'welcome_message' => is_string($welcome) && trim($welcome) !== '' ? trim($welcome) : null,
             'name' => $name !== '' ? $name : $team->name,
+            'logo' => $this->publicBusinessLogoUrl($config),
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $config
+     */
+    private function publicBusinessLogoUrl(array $config): ?string
+    {
+        $image = data_get($config, '_logo.url')
+            ?? data_get($config, '_logo.path')
+            ?? ($config['business_logo'] ?? null)
+            ?? ($config['logo'] ?? null);
+        $image = trim((string) $image);
+        if ($image === '')
+        {
+            return null;
+        }
+
+        if (preg_match('#^https?://#i', $image) === 1)
+        {
+            return $image;
+        }
+
+        $path = ltrim($image, '/');
+        if (str_starts_with($path, 'storage/'))
+        {
+            return url($path);
+        }
+
+        return url('storage/'.$path);
     }
 
     public function findTeamByPublicSlug(string $slug): ?Team

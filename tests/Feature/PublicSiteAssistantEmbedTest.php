@@ -16,6 +16,13 @@ class PublicSiteAssistantEmbedTest extends TestCase
     public function test_public_embed_resolves_team_slug_without_auth(): void
     {
         $team = Team::factory()->create(['name' => "Humano's Team"]);
+        $team->setSetting('business_config', [
+            'business_name' => "Humano's Team",
+            '_logo' => ['path' => 'business/logos/humano.png'],
+        ], [
+            'type' => 'json',
+            'group' => 'business-config',
+        ]);
         $automation = Automation::factory()->create([
             'team_id' => $team->id,
             'slug' => TeamSiteAssistantPromptService::EMBED_SLUG,
@@ -33,6 +40,9 @@ class PublicSiteAssistantEmbedTest extends TestCase
         $apiBase = $response->json('data.embed.api_base');
         $this->assertIsString($apiBase);
         $this->assertStringContainsString('/api/embed/automation/'.$automation->public_token, $apiBase);
+        $logo = $response->json('data.embed.logo');
+        $this->assertIsString($logo);
+        $this->assertStringContainsString('storage/business/logos/humano.png', $logo);
     }
 
     public function test_unknown_slug_returns_not_found(): void
