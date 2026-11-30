@@ -479,6 +479,7 @@ Route::middleware('auth.api')->group(function ()
     Route::get('communications', [CommunicationController::class, 'index']);
     Route::post('communications', [CommunicationController::class, 'store']);
     Route::get('communications/{id}', [CommunicationController::class, 'show'])->whereNumber('id');
+    Route::get('communications/{id}/attachments/{media}', [CommunicationController::class, 'downloadAttachment'])->whereNumber('id')->whereNumber('media')->name('api.communications.attachments.download');
     Route::get('communications/{id}/log', [CommunicationController::class, 'log'])->whereNumber('id');
     Route::post('communications/{id}/retry', [CommunicationController::class, 'retry'])->whereNumber('id');
 
@@ -862,6 +863,7 @@ Route::middleware('team.token')->prefix('team')->group(function ()
     Route::get('communications', [CommunicationController::class, 'index'])->name('api.team.communications.index');
     Route::post('communications', [CommunicationController::class, 'store'])->name('api.team.communications.store');
     Route::get('communications/{id}', [CommunicationController::class, 'show'])->whereNumber('id')->name('api.team.communications.show');
+    Route::get('communications/{id}/attachments/{media}', [CommunicationController::class, 'downloadAttachment'])->whereNumber('id')->whereNumber('media')->name('api.team.communications.attachments.download');
     Route::get('/settings', [TeamController::class, 'settings']);
     Route::get('voices', [\App\Http\Controllers\Api\VoiceRecognitionController::class, 'index'])->name('api.team.voices.index');
     Route::get('voices/usage', [\App\Http\Controllers\Api\VoiceRecognitionController::class, 'usage'])->name('api.team.voices.usage');

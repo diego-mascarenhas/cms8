@@ -16,6 +16,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class CommunicationController extends Controller
 {
@@ -198,6 +199,38 @@ class CommunicationController extends Controller
         return response()->json([
             'success' => true,
             'data' => $this->communications->format($communication),
+        ]);
+    }
+
+    public function downloadAttachment(Request $request, int $id, int $media): BinaryFileResponse|JsonResponse
+    {
+        $team = $this->resolveTeam($request);
+        if ($team instanceof JsonResponse)
+        {
+            return $team;
+        }
+
+        $communication = $this->findForTeam($team, $id);
+        if (! $communication)
+        {
+            return response()->json([
+                'success' => false,
+                'message' => __('Communication not found'),
+            ], 404);
+        }
+
+        $file = $communication->getMedia('attachments')->firstWhere('id', $media);
+        $path = $file?->getPath();
+        if (! $file || ! is_string($path) || ! is_file($path))
+        {
+            return response()->json([
+                'success' => false,
+                'message' => __('File not found'),
+            ], 404);
+        }
+
+        return response()->download($path, $file->file_name, [
+            'Content-Type' => $file->mime_type ?: 'application/octet-stream',
         ]);
     }
 
