@@ -150,8 +150,8 @@
                 <h5 class="card-title mb-0">Capacidad</h5>
                 <form action="{{ route('domain.refresh', $domain->id) }}" method="POST" class="d-inline">
                     @csrf
-                    <button type="submit" class="btn btn-sm btn-label-primary waves-effect waves-light">
-                        <i class="ti ti-refresh me-1"></i> Actualizar
+                    <button type="submit" class="btn btn-sm btn-icon btn-label-primary waves-effect waves-light" title="Actualizar">
+                        <i class="ti ti-refresh"></i>
                     </button>
                 </form>
             </div>
@@ -396,7 +396,7 @@
                 <h5 class="card-title mb-0">Plan de hosting</h5>
                 <form action="{{ route('domain.toggle-suspension', $domain->id) }}" method="POST" class="d-inline">
                     @csrf
-                    <button type="submit" class="btn btn-sm {{ $domain->suspended ? 'btn-outline-success' : 'btn-outline-danger' }} waves-effect waves-light">
+                    <button type="submit" class="btn btn-xs {{ $domain->suspended ? 'btn-outline-success' : 'btn-outline-danger' }} waves-effect waves-light" title="{{ $domain->suspended ? 'Activar' : 'Suspender' }}">
                         <i class="ti ti-{{ $domain->suspended ? 'player-play' : 'player-pause' }} me-1"></i>
                         {{ $domain->suspended ? 'Activar' : 'Suspender' }}
                     </button>
