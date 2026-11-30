@@ -287,6 +287,12 @@ class UserController extends Controller
      */
     private function teamUsers(Team $team, Request $request): Collection
     {
+        $actor = $request->user();
+        if ($actor instanceof User && $actor->actsAsClientOnTeam($team))
+        {
+            return collect([$actor->loadMissing('roles')]);
+        }
+
         if ($request->boolean('assignable'))
         {
             return AssignableTeamUsers::forTeam($team);
@@ -432,12 +438,17 @@ class UserController extends Controller
     private function presentUser(User $user, Team $team, ?bool $working = null): array
     {
         $roleNames = $user->roles->pluck('name')->values()->all();
+        $membershipRole = $this->roleOnTeam($user, $team);
+        if ($membershipRole === 'client')
+        {
+            $roleNames = ['client'];
+        }
 
         $payload = [
             'id' => $user->id,
             'name' => $user->name,
             'email' => $user->email,
-            'role' => $this->roleOnTeam($user, $team),
+            'role' => $membershipRole,
             'roles' => $roleNames,
             'is_owner' => (int) $team->user_id === (int) $user->id,
         ];

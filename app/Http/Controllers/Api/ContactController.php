@@ -279,7 +279,7 @@ class ContactController extends Controller
                     'id' => $user->id,
                     'name' => $user->name,
                     'email' => $user->email,
-                    'role' => $user->roles->first()->name ?? 'user',
+                    'role' => $user->effectiveRoleName(),
                 ],
                 'access_level' => $user->hasRole('admin') ? 'full' : ($user->hasRole('collaborator') ? 'team' : 'permission_based'),
             ]);

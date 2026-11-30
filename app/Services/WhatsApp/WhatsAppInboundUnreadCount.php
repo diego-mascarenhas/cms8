@@ -8,8 +8,25 @@ use Illuminate\Support\Facades\Cache;
 
 class WhatsAppInboundUnreadCount
 {
+    public function cachedCount(?Team $team): ?int
+    {
+        if ($this->viewerIsClient($team))
+        {
+            return null;
+        }
+
+        $value = Cache::get('inbound_received_count_team_'.($team ? (int) $team->id : 0));
+
+        return is_numeric($value) ? (int) $value : null;
+    }
+
     public function forTeam(?Team $team): int
     {
+        if ($this->viewerIsClient($team))
+        {
+            return 0;
+        }
+
         $teamId = $team ? (int) $team->id : 0;
         $teamNumber = $team ? preg_replace('/[^0-9]/', '', (string) $team->getWhatsAppFrom()) : '';
 
@@ -52,5 +69,12 @@ class WhatsAppInboundUnreadCount
                     ->count();
             },
         );
+    }
+
+    private function viewerIsClient(?Team $team): bool
+    {
+        $user = auth()->user();
+
+        return $user && $team && $user->actsAsClientOnTeam($team);
     }
 }

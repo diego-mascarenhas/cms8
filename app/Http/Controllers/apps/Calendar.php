@@ -56,6 +56,7 @@ class Calendar extends Controller
         }
 
         $team = $request->user()?->currentTeam;
+
         if ($team)
         {
             app(MeetingCalendarSync::class)->syncTeam((int) $team->id);

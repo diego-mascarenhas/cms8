@@ -31,6 +31,12 @@ class DashboardAnalyticsService
             return null;
         }
 
+        $viewer = auth()->user();
+        if ($viewer && $viewer->actsAsClientOnTeam($team))
+        {
+            return null;
+        }
+
         $propertyId = $team->getSetting('analytics_property_id');
         $credentialsJson = $team->getSetting('analytics_credentials_json');
 

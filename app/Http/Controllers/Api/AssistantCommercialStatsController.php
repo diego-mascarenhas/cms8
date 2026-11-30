@@ -15,7 +15,8 @@ class AssistantCommercialStatsController extends Controller
 
     public function show(Request $request): JsonResponse
     {
-        $team = $request->user()?->currentTeam;
+        $user = $request->user();
+        $team = $user?->currentTeam;
         if (! $team)
         {
             return response()->json([

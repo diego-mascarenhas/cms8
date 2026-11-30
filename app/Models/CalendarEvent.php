@@ -2,7 +2,7 @@
 
 namespace App\Models;
 
-use App\Models\Contact;
+use App\Models\Scopes\HideFromActingTeamClients;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -42,6 +42,8 @@ class CalendarEvent extends Model
                 $builder->where('team_id', auth()->user()->currentTeam->id);
             }
         });
+
+        static::addGlobalScope(new HideFromActingTeamClients);
     }
 
     public function guests(): BelongsToMany

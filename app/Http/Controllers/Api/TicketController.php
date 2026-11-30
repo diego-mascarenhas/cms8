@@ -128,7 +128,7 @@ class TicketController extends Controller
         return response()->json([
             'success' => true,
             'data' => [
-                'scope' => $user->actsAsClientOnTeam($team) ? 'own' : 'team',
+                'scope' => $user->can('viewAny', Ticket::class) ? 'team' : 'own',
                 'total' => (int) $counts->sum(),
                 'open' => (int) ($counts['open'] ?? 0),
                 'in_progress' => (int) ($counts['in_progress'] ?? 0),
@@ -450,7 +450,7 @@ class TicketController extends Controller
             return $query->where('user_id', $user->id);
         }
 
-        if (! $user->can('viewAny', Ticket::class) || $user->actsAsClientOnTeam($team))
+        if (! $user->can('viewAny', Ticket::class))
         {
             $query->where(function (Builder $builder) use ($user)
             {

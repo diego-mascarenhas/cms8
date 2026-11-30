@@ -31,13 +31,46 @@ class Service extends Model
             }
         });
 
-        // Ownership for non-admins
+        // Ownership for non-admins. A client of this team only sees services of their enterprises.
         static::addGlobalScope('ownership', function (Builder $builder)
         {
-            if (auth()->check() && ! auth()->user()->hasRole('admin') && ! auth()->user()->hasRole('client'))
+            if (! auth()->check())
             {
-                $builder->where('responsible_id', auth()->id());
+                return;
             }
+
+            $user = auth()->user();
+            if ($user->hasRole('admin') || $user->hasRole('root'))
+            {
+                return;
+            }
+
+            if ($user->actsAsClientOnTeam($user->currentTeam))
+            {
+                $contactId = $user->contact?->id;
+                if (! $contactId)
+                {
+                    $builder->whereRaw('1 = 0');
+
+                    return;
+                }
+
+                $builder->whereIn('enterprise_id', function ($query) use ($contactId)
+                {
+                    $query->select('enterprise_id')
+                        ->from('contact_enterprise')
+                        ->where('contact_id', $contactId);
+                });
+
+                return;
+            }
+
+            if ($user->hasRole('client'))
+            {
+                return;
+            }
+
+            $builder->where('responsible_id', $user->id);
         });
     }
 

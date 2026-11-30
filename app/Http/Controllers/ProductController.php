@@ -7,6 +7,7 @@ use App\Http\Requests\Api\StoreShopProductImageRequest;
 use App\Http\Requests\ImportProductCsvRequest;
 use App\Http\Requests\StoreLocalProductRequest;
 use App\Http\Requests\UpdateLocalProductRequest;
+use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Currency;
 use App\Models\Module;
@@ -19,6 +20,7 @@ use App\Services\WordPressService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -69,7 +71,9 @@ class ProductController extends Controller
                 ->get(['id', 'name']);
         }
 
-        return $dataTable->render('product.list', compact('wordpressConfigured', 'lastSyncedAt', 'stores', 'categories'));
+        $brands = $this->activeBrands();
+
+        return $dataTable->render('product.list', compact('wordpressConfigured', 'lastSyncedAt', 'stores', 'categories', 'brands'));
     }
 
     /**
@@ -96,6 +100,7 @@ class ProductController extends Controller
             'product' => null,
             'currencies' => $currencies,
             'stores' => $stores,
+            'brands' => $this->activeBrands(),
             'defaultCurrencyId' => $defaultCurrencyId,
             'defaultStoreId' => $defaultStoreId,
         ]);
@@ -208,6 +213,7 @@ class ProductController extends Controller
             'product' => $product,
             'currencies' => $currencies,
             'stores' => $stores,
+            'brands' => $this->activeBrands(),
             'defaultCurrencyId' => $defaultCurrencyId,
             'defaultStoreId' => $defaultStoreId,
         ]);
@@ -305,6 +311,17 @@ class ProductController extends Controller
                 $validated['name'] ?? $request->input('name'),
             ),
         ], 201);
+    }
+
+    /**
+     * @return Collection<int, Brand>
+     */
+    private function activeBrands(): Collection
+    {
+        return Brand::query()
+            ->where('status', true)
+            ->orderBy('name')
+            ->get(['id', 'name']);
     }
 
     /**

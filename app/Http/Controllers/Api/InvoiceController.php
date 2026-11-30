@@ -61,7 +61,7 @@ class InvoiceController extends Controller
                 'id' => $user->id,
                 'name' => $user->name,
                 'email' => $user->email,
-                'role' => $user->roles->first()->name ?? 'No role',
+                'role' => $user->effectiveRoleName('No role'),
             ],
         ]);
     }
@@ -109,7 +109,7 @@ class InvoiceController extends Controller
                     'id' => $user->id,
                     'name' => $user->name,
                     'email' => $user->email,
-                    'role' => $user->roles->first()->name ?? 'No role',
+                    'role' => $user->effectiveRoleName('No role'),
                 ],
             ], 201);
         } catch (\Exception $e)
@@ -153,7 +153,7 @@ class InvoiceController extends Controller
                 'id' => $user->id,
                 'name' => $user->name,
                 'email' => $user->email,
-                'role' => $user->roles->first()->name ?? 'No role',
+                'role' => $user->effectiveRoleName('No role'),
             ],
         ]);
     }
@@ -210,7 +210,7 @@ class InvoiceController extends Controller
                     'id' => $user->id,
                     'name' => $user->name,
                     'email' => $user->email,
-                    'role' => $user->roles->first()->name ?? 'No role',
+                    'role' => $user->effectiveRoleName('No role'),
                 ],
             ]);
         } catch (\Exception $e)
@@ -257,7 +257,7 @@ class InvoiceController extends Controller
                     'id' => $user->id,
                     'name' => $user->name,
                     'email' => $user->email,
-                    'role' => $user->roles->first()->name ?? 'No role',
+                    'role' => $user->effectiveRoleName('No role'),
                 ],
             ]);
         } catch (ValidationException $e)

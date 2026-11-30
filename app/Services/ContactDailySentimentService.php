@@ -96,9 +96,13 @@ class ContactDailySentimentService
      */
     public function chartDataForTeam(Team $team): array
     {
+        $contacts = auth()->user()?->actsAsClientOnTeam($team)
+            ? Contact::query()
+            : Contact::withoutGlobalScopes();
+
         $latestSentimentIds = ContactSentimentHistory::query()
             ->selectRaw('MAX(id) as id')
-            ->whereIn('contact_id', Contact::withoutGlobalScopes()->where('team_id', $team->id)->select('id'))
+            ->whereIn('contact_id', $contacts->where('team_id', $team->id)->select('id'))
             ->groupBy('contact_id');
 
         $sentimentCounts = ContactSentimentHistory::query()

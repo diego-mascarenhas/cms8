@@ -15,6 +15,9 @@ use Laravel\Jetstream\HasTeams;
 use Laravel\Sanctum\HasApiTokens;
 use Spatie\Image\Enums\Fit;
 use Spatie\Image\Image;
+use Spatie\Permission\Exceptions\PermissionDoesNotExist;
+use Spatie\Permission\Exceptions\RoleDoesNotExist;
+use Spatie\Permission\Models\Role;
 use Spatie\Permission\Traits\HasRoles;
 
 class User extends Authenticatable
@@ -22,7 +25,10 @@ class User extends Authenticatable
     use HasApiTokens;
     use HasFactory;
     use HasProfilePhoto;
-    use HasRoles;
+    use HasRoles {
+        hasRole as spatieHasRole;
+        hasPermissionTo as spatieHasPermissionTo;
+    }
     use HasTeams;
     use Notifiable;
     use SoftDeletes;
@@ -157,14 +163,14 @@ class User extends Authenticatable
      */
     public function actsAsClientOnTeam(?Team $team): bool
     {
-        if ($this->hasRole('root'))
+        if ($this->spatieHasRole('root'))
         {
             return false;
         }
 
         if (! $team instanceof Team)
         {
-            return $this->hasRole('client');
+            return $this->spatieHasRole('client');
         }
 
         if ($this->ownsTeam($team))
@@ -173,6 +179,121 @@ class User extends Authenticatable
         }
 
         return $this->hasTeamRole($team, 'client');
+    }
+
+    /**
+     * Spatie role, ignoring the client membership of the current team.
+     * The team switcher uses this so a workspace admin can leave a client team.
+     *
+     * @param  string|int|array|\Spatie\Permission\Contracts\Role|\Illuminate\Support\Collection|\BackedEnum  $roles
+     */
+    public function hasGlobalRole(mixed $roles, ?string $guard = null): bool
+    {
+        return $this->spatieHasRole($roles, $guard);
+    }
+
+    /**
+     * Role name the API should report for the current team.
+     * A workspace admin who is only a client here is reported as client.
+     */
+    public function effectiveRoleName(string $fallback = 'user'): string
+    {
+        if ($this->actsAsClientOnTeam($this->currentTeam))
+        {
+            return 'client';
+        }
+
+        $name = $this->roles->first()->name ?? null;
+
+        return is_string($name) && $name !== '' ? $name : $fallback;
+    }
+
+    /**
+     * A workspace admin who is only a client of the current team must not keep
+     * that workspace's staff role. Spatie roles are global; membership is not.
+     *
+     * @param  string|int|array|\Spatie\Permission\Contracts\Role|\Illuminate\Support\Collection|\BackedEnum  $roles
+     */
+    public function hasRole($roles, ?string $guard = null): bool
+    {
+        if ($this->constrainsAuthorizationToClientMembership())
+        {
+            return $this->hasRoleWhileActingAsClient($roles);
+        }
+
+        return $this->spatieHasRole($roles, $guard);
+    }
+
+    /**
+     * @param  string|int|\Spatie\Permission\Contracts\Permission|\BackedEnum  $permission
+     */
+    public function hasPermissionTo($permission, $guardName = null): bool
+    {
+        if (! $this->constrainsAuthorizationToClientMembership())
+        {
+            return $this->spatieHasPermissionTo($permission, $guardName);
+        }
+
+        try
+        {
+            $resolved = $this->filterPermission($permission, $guardName);
+            $guard = $resolved->guard_name ?? $guardName ?? $this->getDefaultGuardName();
+            $clientRole = Role::findByName('client', $guard);
+        } catch (PermissionDoesNotExist|RoleDoesNotExist)
+        {
+            return false;
+        }
+
+        return $clientRole->hasPermissionTo($resolved);
+    }
+
+    private function constrainsAuthorizationToClientMembership(): bool
+    {
+        return $this->actsAsClientOnTeam($this->currentTeam);
+    }
+
+    /**
+     * @param  string|int|array|\Spatie\Permission\Contracts\Role|\Illuminate\Support\Collection|\BackedEnum  $roles
+     */
+    private function hasRoleWhileActingAsClient(mixed $roles): bool
+    {
+        if ($roles instanceof \BackedEnum)
+        {
+            $roles = $roles->value;
+        }
+
+        if (is_string($roles) && str_contains($roles, '|'))
+        {
+            $roles = explode('|', $roles);
+        }
+
+        if (is_string($roles))
+        {
+            return $roles === 'client';
+        }
+
+        if ($roles instanceof Role)
+        {
+            return $roles->name === 'client';
+        }
+
+        if ($roles instanceof \Illuminate\Support\Collection)
+        {
+            return $roles->contains(fn ($role): bool => ($role->name ?? null) === 'client');
+        }
+
+        if (is_array($roles))
+        {
+            foreach ($roles as $role)
+            {
+                if ($this->hasRoleWhileActingAsClient($role))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**

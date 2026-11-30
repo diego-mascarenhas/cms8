@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Services\WhatsApp\WhatsAppProfilePhotoStore;
 use App\Services\WhatsApp\WhatsAppThreadCategoryService;
 use Carbon\Carbon;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Collection;
 
 class AssistantCommercialStatsService
@@ -52,6 +53,12 @@ class AssistantCommercialStatsService
      */
     public function forTeam(Team $team): array
     {
+        $viewer = auth()->user();
+        if ($viewer && $viewer->actsAsClientOnTeam($team))
+        {
+            throw new AuthorizationException(__('No tenés permiso para ver las estadísticas del equipo.'));
+        }
+
         $since = now()->subDays(self::PERIOD_DAYS)->startOfDay();
         $contacts = Contact::withoutGlobalScopes()
             ->where('team_id', $team->id)

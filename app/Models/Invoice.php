@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Policies\InvoicePolicy;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -45,6 +46,24 @@ class Invoice extends Model
                     auth()->user()->currentTeam->id,
                 );
             }
+        });
+
+        static::addGlobalScope('clientOwnership', function (Builder $builder)
+        {
+            if (! auth()->check() || ! auth()->user()->actsAsClientOnTeam(auth()->user()->currentTeam))
+            {
+                return;
+            }
+
+            $enterpriseIds = InvoicePolicy::clientEnterpriseIds(auth()->user());
+            if ($enterpriseIds === [])
+            {
+                $builder->whereRaw('1 = 0');
+
+                return;
+            }
+
+            $builder->whereIn($builder->qualifyColumn('enterprise_id'), $enterpriseIds);
         });
     }
 
