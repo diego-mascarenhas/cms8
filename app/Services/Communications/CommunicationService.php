@@ -64,11 +64,14 @@ class CommunicationService
 
     public function retry(Communication $communication): Communication
     {
+        $metadata = $communication->withEvent('retried');
+        unset($metadata['provider_message_id'], $metadata['email_provider']);
+
         $communication->forceFill([
             'status' => CommunicationStatus::Pending,
             'error_message' => null,
             'sent_at' => null,
-            'metadata' => $communication->withEvent('retried'),
+            'metadata' => $metadata,
         ])->save();
 
         SendCommunicationJob::dispatch($communication->id);

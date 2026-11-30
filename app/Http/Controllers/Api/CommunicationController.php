@@ -15,6 +15,7 @@ use App\Support\SearchNormalizer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 
 class CommunicationController extends Controller
@@ -284,15 +285,16 @@ class CommunicationController extends Controller
         $provider = is_string($metadata['email_provider'] ?? null) ? $metadata['email_provider'] : null;
         $record = null;
 
-        if ($communication->channel === CommunicationChannel::Email && config('services.mailbaby.api_key'))
+        if ($mailId !== null && $communication->channel === CommunicationChannel::Email && config('services.mailbaby.api_key'))
         {
-            $sentAt = $communication->sent_at ?? $communication->created_at;
-            $record = app(MailBabyService::class)->findDeliveryRecord(
-                $mailId,
-                $communication->recipient_email,
-                $communication->subject,
-                $sentAt?->copy()->subDay()->format('Y-m-d'),
-            );
+            $record = app(MailBabyService::class)->findDeliveryRecord($mailId, null, null, null);
+
+            if (is_array($record) && $this->deliveryLogBelongsToAnEarlierMessage($communication, $record))
+            {
+                $record = null;
+                $mailId = null;
+                $provider = null;
+            }
         }
 
         return [
@@ -309,6 +311,37 @@ class CommunicationController extends Controller
             'email_provider' => $provider,
             'error_message' => $communication->error_message,
         ];
+    }
+
+    /**
+     * A recipient search can return an older MailBaby message to the same inbox.
+     *
+     * @param  array<string, mixed>  $record
+     */
+    private function deliveryLogBelongsToAnEarlierMessage(Communication $communication, array $record): bool
+    {
+        $created = $record['created'] ?? null;
+        if (! is_string($created) || $created === '')
+        {
+            return false;
+        }
+
+        $since = $communication->latestEventAt('retried')
+            ?? $communication->latestEventAt('queued')
+            ?? $communication->created_at;
+
+        if ($since === null)
+        {
+            return false;
+        }
+
+        try
+        {
+            return Carbon::parse($created)->lt($since);
+        } catch (\Throwable)
+        {
+            return false;
+        }
     }
 
     private function findForTeam(Team $team, int $id): ?Communication
