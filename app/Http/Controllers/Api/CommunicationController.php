@@ -280,24 +280,18 @@ class CommunicationController extends Controller
     private function deliveryLogPayload(Communication $communication): array
     {
         $metadata = is_array($communication->metadata) ? $communication->metadata : [];
-        $mailId = is_string($metadata['provider_message_id'] ?? null) ? $metadata['provider_message_id'] : null;
+        $mailId = is_string($metadata['provider_message_id'] ?? null) ? trim($metadata['provider_message_id']) : '';
         $provider = is_string($metadata['email_provider'] ?? null) ? $metadata['email_provider'] : null;
         $record = null;
 
-        if ($communication->channel === CommunicationChannel::Email && config('services.mailbaby.api_key'))
+        if ($communication->channel === CommunicationChannel::Email && $mailId !== '' && config('services.mailbaby.api_key'))
         {
-            $sentAt = $communication->sent_at ?? $communication->created_at;
-            $record = app(MailBabyService::class)->findDeliveryRecord(
-                $mailId,
-                $communication->recipient_email,
-                $communication->subject,
-                $sentAt?->copy()->subDay()->format('Y-m-d'),
-            );
+            $record = app(MailBabyService::class)->findDeliveryRecord($mailId, null, null, null);
         }
 
         return [
             'found' => (bool) ($record['found'] ?? false),
-            'id' => $record['id'] ?? $mailId,
+            'id' => $record['id'] ?? ($mailId !== '' ? $mailId : null),
             'delivered' => $record['delivered'] ?? null,
             'code' => $record['code'] ?? null,
             'response' => $record['response'] ?? null,
@@ -305,7 +299,7 @@ class CommunicationController extends Controller
             'user' => $record['user'] ?? null,
             'subject' => $record['subject'] ?? null,
             'from' => $record['from'] ?? null,
-            'to' => $record['to'] ?? $communication->recipient_email,
+            'to' => $record['to'] ?? null,
             'email_provider' => $provider,
             'error_message' => $communication->error_message,
         ];
