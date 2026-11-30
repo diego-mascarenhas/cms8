@@ -30,6 +30,9 @@ class CommunicationService
 
         $metadata = is_array($data['metadata'] ?? null) ? $data['metadata'] : [];
         $attachmentCount = count($attachments);
+        $sender = $channel === CommunicationChannel::Email
+            ? $team->getCommunicationEmailSender()
+            : ['from_name' => '', 'from_address' => ''];
         $metadata['events'] = [[
             'type' => 'queued',
             'at' => now()->toIso8601String(),
@@ -46,6 +49,8 @@ class CommunicationService
             'recipient_email' => $email,
             'recipient_phone' => $phone,
             'recipient_name' => $this->nullableString($data['recipient_name'] ?? $contact?->name),
+            'from_name' => $sender['from_name'] !== '' ? $sender['from_name'] : null,
+            'from_address' => $sender['from_address'] !== '' ? $sender['from_address'] : null,
             'subject' => $this->nullableString($data['subject'] ?? null),
             'message' => (string) $data['message'],
             'status' => CommunicationStatus::Pending,
@@ -206,6 +211,8 @@ class CommunicationService
             'recipient_email' => $communication->recipient_email,
             'recipient_phone' => $communication->recipient_phone,
             'recipient_name' => $communication->recipient_name,
+            'from_name' => $communication->from_name,
+            'from_address' => $communication->from_address,
             'subject' => $communication->subject,
             'error_message' => $communication->error_message,
             'metadata' => $communication->metadata,

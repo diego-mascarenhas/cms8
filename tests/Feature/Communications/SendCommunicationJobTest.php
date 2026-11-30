@@ -136,6 +136,49 @@ class SendCommunicationJobTest extends TestCase
             return $mail->communication->is($diazCommunication)
                 && $mail->hasFrom('info@diazwilliams.com.ar', 'Diaz Williams S.R.L.');
         });
+
+        $diazCommunication->refresh();
+        $this->assertSame('info@diazwilliams.com.ar', $diazCommunication->from_address);
+        $this->assertSame('Diaz Williams S.R.L.', $diazCommunication->from_name);
+    }
+
+    public function test_email_sends_the_from_stored_on_the_communication(): void
+    {
+        if (! Features::hasTeamFeatures())
+        {
+            $this->markTestSkipped('Jetstream team features disabled.');
+        }
+
+        Mail::fake();
+        config([
+            'mail.from.address' => 'info@invigilando.com',
+            'mail.from.name' => 'Invigilando',
+        ]);
+
+        $user = User::factory()->withPersonalTeam()->create();
+        $team = $user->ownedTeams()->first();
+        $team->setSetting('mail_from_address', 'info@invigilando.com');
+        $team->setSetting('mail_from_name', 'Invigilando');
+
+        $communication = Communication::factory()->forTeamAndUser($team, $user)->email()->create([
+            'recipient_email' => 'jukigraf@gmail.com',
+            'subject' => 'Informe Tecnico',
+            'message' => 'Informe',
+            'from_name' => 'Diaz Williams S.R.L.',
+            'from_address' => 'info@diazwilliams.com.ar',
+        ]);
+
+        (new SendCommunicationJob($communication->id))->handle(app(CommunicationSender::class));
+
+        Mail::assertSent(CommunicationMail::class, function (CommunicationMail $mail) use ($communication): bool
+        {
+            return $mail->communication->is($communication)
+                && $mail->hasFrom('info@diazwilliams.com.ar', 'Diaz Williams S.R.L.');
+        });
+
+        $communication->refresh();
+        $this->assertSame('info@diazwilliams.com.ar', $communication->from_address);
+        $this->assertSame('Diaz Williams S.R.L.', $communication->from_name);
     }
 
     public function test_email_job_uses_mailbaby_when_enabled(): void

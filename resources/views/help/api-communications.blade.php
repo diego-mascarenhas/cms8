@@ -56,7 +56,7 @@
                     </div>
                     <div class="card-body">
                         <code class="d-block mb-3">{{ url('/') }}/api/team/communications</code>
-                        <p>{{ __('Queue one message to one recipient. Email requires recipient_email and subject. WhatsApp and SMS require recipient_phone (10–15 digits). Attachments are allowed on email and WhatsApp (max 50 files, 10 MB each). SMS returns 422 if files are sent. JSON cannot carry files: send attachments as multipart with attachments[].') }}</p>
+                        <p>{{ __('Queue one message to one recipient. Email requires recipient_email and subject. WhatsApp and SMS require recipient_phone (10–15 digits). Attachments are allowed on email and WhatsApp (max 50 files, 10 MB each). SMS returns 422 if files are sent. JSON cannot carry files: send attachments as multipart with attachments[]. Email stores from_name and from_address from the team sender at queue time, and delivery uses those values.') }}</p>
 
                         <h6>{{ __('Request body') }}</h6>
                         <table class="table table-sm">
@@ -198,6 +198,8 @@
     "recipient_email": "ada@example.com",
     "recipient_phone": null,
     "recipient_name": "Tester",
+    "from_name": "Avisos",
+    "from_address": "avisos@idoneo.dev",
     "subject": "Tu factura",
     "message": "Adjuntamos la factura y el recibo de pago. https://idoneo.dev",
     "error_message": null,
@@ -354,6 +356,8 @@
     "status": "sent",
     "status_label": "Enviado",
     "recipient_email": "ada@example.com",
+    "from_name": "Avisos",
+    "from_address": "avisos@idoneo.dev",
     "subject": "Tu factura",
     "message": "Adjuntamos la factura y el recibo de pago. https://idoneo.dev",
     "error_message": null,

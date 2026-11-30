@@ -44,7 +44,8 @@ class CommunicationSender
             throw new RuntimeException('Recipient email is required for email communications.');
         }
 
-        $sender = $this->resolveEmailSender($team);
+        $this->rememberStoredSender($communication, $team);
+        $sender = $this->resolveEmailSender($communication);
 
         if (config('services.mailbaby.enabled') && config('services.mailbaby.api_key'))
         {
@@ -77,11 +78,38 @@ class CommunicationSender
     }
 
     /**
+     * Keep the From captured when the row was queued. Older rows without it
+     * take the team sender once and store it, so a later send cannot pick up
+     * another team's address from the worker.
+     */
+    private function rememberStoredSender(Communication $communication, Team $team): void
+    {
+        if (trim((string) $communication->from_address) !== '')
+        {
+            return;
+        }
+
+        $sender = $team->getCommunicationEmailSender();
+        if ($sender['from_address'] === '')
+        {
+            return;
+        }
+
+        $communication->forceFill([
+            'from_name' => $sender['from_name'] !== '' ? $sender['from_name'] : null,
+            'from_address' => $sender['from_address'],
+        ])->save();
+    }
+
+    /**
      * @return array{from_name: string, from_address: string}
      */
-    private function resolveEmailSender(Team $team): array
+    private function resolveEmailSender(Communication $communication): array
     {
-        $sender = $team->getCommunicationEmailSender();
+        $sender = [
+            'from_name' => trim((string) $communication->from_name),
+            'from_address' => trim((string) $communication->from_address),
+        ];
 
         if ($sender['from_address'] === '')
         {

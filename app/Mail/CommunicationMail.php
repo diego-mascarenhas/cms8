@@ -3,7 +3,6 @@
 namespace App\Mail;
 
 use App\Models\Communication;
-use App\Models\Team;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Address;
 use Illuminate\Mail\Mailables\Attachment;
@@ -20,7 +19,7 @@ class CommunicationMail extends Mailable
 
     public function envelope(): Envelope
     {
-        $sender = $this->teamSender();
+        $sender = $this->storedSender();
 
         return new Envelope(
             from: new Address($sender['from_address'], $sender['from_name'] !== '' ? $sender['from_name'] : null),
@@ -31,12 +30,12 @@ class CommunicationMail extends Mailable
     /**
      * @return array{from_name: string, from_address: string}
      */
-    private function teamSender(): array
+    private function storedSender(): array
     {
-        $team = $this->communication->team;
-        $sender = $team instanceof Team
-            ? $team->getCommunicationEmailSender()
-            : ['from_name' => '', 'from_address' => ''];
+        $sender = [
+            'from_name' => trim((string) $this->communication->from_name),
+            'from_address' => trim((string) $this->communication->from_address),
+        ];
 
         if ($sender['from_address'] === '')
         {

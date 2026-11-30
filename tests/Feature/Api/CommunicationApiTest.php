@@ -96,6 +96,37 @@ class CommunicationApiTest extends TestCase
         Queue::assertPushedOn('communications', SendCommunicationJob::class);
     }
 
+    public function test_queue_stores_the_team_sender_for_history(): void
+    {
+        Queue::fake();
+        [, $team, $token] = $this->adminWithToken();
+        $team->setSetting('mail_from_address', 'info@diazwilliams.com.ar');
+        $team->setSetting('mail_from_name', 'Diaz Williams S.R.L.');
+
+        $response = $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/communications', [
+                'channel' => 'email',
+                'recipient_email' => 'jukigraf@gmail.com',
+                'recipient_name' => 'Comprobante',
+                'subject' => 'Informe Tecnico',
+                'message' => 'Se adjunta el informe.',
+            ]);
+
+        $response->assertCreated()
+            ->assertJsonPath('data.from_address', 'info@diazwilliams.com.ar')
+            ->assertJsonPath('data.from_name', 'Diaz Williams S.R.L.');
+
+        $team->setSetting('mail_from_address', 'info@invigilando.com');
+        $team->setSetting('mail_from_name', 'Invigilando');
+
+        $this->assertDatabaseHas('communications', [
+            'id' => $response->json('data.id'),
+            'team_id' => $team->id,
+            'from_address' => 'info@diazwilliams.com.ar',
+            'from_name' => 'Diaz Williams S.R.L.',
+        ]);
+    }
+
     public function test_email_requires_recipient_and_subject(): void
     {
         [, , $token] = $this->adminWithToken();
