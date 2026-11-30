@@ -641,38 +641,31 @@ class CommunicationApiTest extends TestCase
             ->assertJsonPath('data.to', 'ada@example.test');
     }
 
-    public function test_email_log_shows_the_provider_from_for_a_pending_send(): void
+    public function test_email_log_without_a_send_id_does_not_borrow_another_delivery(): void
     {
         [, $team, $token] = $this->adminWithToken();
         config(['services.mailbaby.api_key' => 'test-key']);
         $communication = Communication::factory()->forTeamAndUser($team)->email()->create([
             'recipient_email' => 'diego@revisionalpha.com',
-            'subject' => 'Prueba de sistemas',
+            'subject' => 'Tu factura',
             'status' => CommunicationStatus::Pending,
+            'from_name' => 'Diaz Williams S.R.L.',
+            'from_address' => 'info@diazwilliams.com.ar',
         ]);
 
         $this->mock(MailBabyService::class, function ($mock): void
         {
-            $mock->shouldReceive('findDeliveryRecord')
-                ->once()
-                ->andReturn([
-                    'found' => true,
-                    'id' => '1xXivR-00000002Say-0IIm',
-                    'delivered' => true,
-                    'code' => 250,
-                    'response' => '250 OK',
-                    'created' => '2026-11-29T18:42:00+00:00',
-                    'from' => 'administracion@revisionalpha.com',
-                    'to' => 'diego@revisionalpha.com',
-                ]);
+            $mock->shouldNotReceive('findDeliveryRecord');
         });
 
         $this->withHeader('Authorization', 'Bearer '.$token)
             ->getJson('/api/communications/'.$communication->id.'/log')
             ->assertOk()
-            ->assertJsonPath('data.found', true)
-            ->assertJsonPath('data.from', 'administracion@revisionalpha.com')
-            ->assertJsonPath('data.to', 'diego@revisionalpha.com');
+            ->assertJsonPath('data.found', false)
+            ->assertJsonPath('data.delivered', null)
+            ->assertJsonPath('data.from', null)
+            ->assertJsonPath('data.to', null)
+            ->assertJsonPath('data.id', null);
     }
 
     public function test_communication_sender_requires_authentication(): void
