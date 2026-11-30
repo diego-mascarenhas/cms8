@@ -227,6 +227,17 @@ class ShopApiTest extends TestCase
             ->assertJsonPath('pagination.total', 1);
 
         $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/shop/products?category=Ropa')
+            ->assertOk()
+            ->assertJsonPath('pagination.total', 1)
+            ->assertJsonPath('data.0.name', 'Camiseta shop updated');
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/shop/products?category=Aceites')
+            ->assertOk()
+            ->assertJsonPath('pagination.total', 0);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
             ->deleteJson('/api/shop/products/'.$id)
             ->assertOk()
             ->assertJsonPath('success', true);

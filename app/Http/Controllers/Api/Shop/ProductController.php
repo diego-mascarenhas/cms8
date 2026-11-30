@@ -36,6 +36,7 @@ class ProductController extends Controller
             'search' => 'nullable|string|max:255',
             'store_id' => 'nullable|integer',
             'category_id' => 'nullable|integer',
+            'category' => 'nullable|string|max:255',
             'brand_id' => 'nullable|integer',
             'catalog_status' => 'nullable|string|max:32',
             'stock_status' => 'nullable|string|max:32',
@@ -59,6 +60,21 @@ class ProductController extends Controller
         if (! empty($validated['category_id']))
         {
             $query->where('category_id', $validated['category_id']);
+        }
+
+        $categoryName = trim((string) ($validated['category'] ?? ''));
+        if ($categoryName !== '')
+        {
+            $needle = mb_strtolower($categoryName);
+            $singular = str_ends_with($needle, 's') ? mb_substr($needle, 0, -1) : $needle;
+            $query->whereHas('category', function ($category) use ($needle, $singular)
+            {
+                $category->where(function ($names) use ($needle, $singular)
+                {
+                    $names->whereRaw('LOWER(name) LIKE ?', ['%'.addcslashes($needle, '%_').'%'])
+                        ->orWhereRaw('LOWER(name) LIKE ?', ['%'.addcslashes($singular, '%_').'%']);
+                });
+            });
         }
 
         if (! empty($validated['brand_id']))
