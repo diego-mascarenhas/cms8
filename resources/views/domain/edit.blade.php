@@ -39,7 +39,7 @@
                     @foreach ($association['services'] as $service)
                         @continue((string) $service['enterprise_id'] !== (string) $association['enterpriseId'])
                         <option value="{{ $service['id'] }}" @selected((string) $association['serviceId'] === (string) $service['id']) @if ($service['linked'] !== []) data-linked="{{ implode(', ', $service['linked']) }}" @endif>
-                            {{ $service['label'] }}@if ($service['linked'] !== []) — Ya asociado a {{ implode(', ', $service['linked']) }}@endif
+                            {{ $service['label'] }}
                         </option>
                     @endforeach
                 </select>
@@ -200,18 +200,21 @@
         }
 
         const linked = data.element.getAttribute('data-linked') || '';
+        if (! linked) {
+            return data.text;
+        }
+
         const row = document.createElement('span');
-        row.className = 'd-flex align-items-center justify-content-between gap-3';
+        row.className = 'd-flex align-items-center justify-content-between gap-2';
         const name = document.createElement('span');
         name.textContent = data.text;
         row.appendChild(name);
 
-        if (linked) {
-            const badge = document.createElement('span');
-            badge.className = 'badge bg-label-warning';
-            badge.textContent = 'Ya asociado a ' + linked;
-            row.appendChild(badge);
-        }
+        const mark = document.createElement('i');
+        mark.className = 'ti ti-check text-warning flex-shrink-0';
+        mark.title = 'Ya asociado a ' + linked;
+        mark.setAttribute('aria-label', 'Ya asociado a ' + linked);
+        row.appendChild(mark);
 
         return row;
     }

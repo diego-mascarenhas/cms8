@@ -694,7 +694,8 @@ class HostingModuleTest extends TestCase
             ->assertSee('Academia Lizama', false)
             ->assertSee('Hosting academializama.cl', false)
             ->assertSee('Plan Lizama', false)
-            ->assertSee('Ya asociado a otro.cl', false);
+            ->assertSee('data-linked="otro.cl"', false)
+            ->assertSee('Ya asociado a ', false);
 
         $this->put(route('domain.update', $domain), [
             'domain' => 'academializama.cl',
