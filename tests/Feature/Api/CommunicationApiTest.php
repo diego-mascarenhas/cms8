@@ -428,6 +428,42 @@ class CommunicationApiTest extends TestCase
         $this->assertSame(1, $communication->getMedia('attachments')->count());
     }
 
+    public function test_attachment_downloads_through_the_api(): void
+    {
+        Queue::fake();
+        Storage::fake('public');
+        [, , $token] = $this->adminWithToken();
+
+        $file = UploadedFile::fake()->create('invoice.pdf', 120, 'application/pdf');
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->post('/api/communications', [
+                'channel' => CommunicationChannel::Email->value,
+                'recipient_email' => 'ada@example.test',
+                'subject' => 'With file',
+                'message' => 'See attachment',
+                'attachments' => [$file],
+            ], [
+                'Authorization' => 'Bearer '.$token,
+                'Accept' => 'application/json',
+            ])
+            ->assertCreated();
+
+        $communication = Communication::query()->first();
+        $media = $communication?->getMedia('attachments')->first();
+        $this->assertNotNull($communication);
+        $this->assertNotNull($media);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->get('/api/communications/'.$communication->id.'/attachments/'.$media->id)
+            ->assertOk()
+            ->assertDownload('invoice.pdf');
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/communications/'.$communication->id.'/attachments/999999')
+            ->assertNotFound();
+    }
+
     public function test_whatsapp_attachments_are_stored(): void
     {
         Queue::fake();

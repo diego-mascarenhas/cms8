@@ -229,7 +229,10 @@ class CommunicationService
                 'file_name' => $media->file_name,
                 'mime_type' => $media->mime_type,
                 'size' => $media->size,
-                'url' => $media->getUrl(),
+                'url' => route('api.communications.attachments.download', [
+                    'id' => $communication->id,
+                    'media' => $media->id,
+                ]),
             ])->values()->all(),
             'tracking' => [
                 'opened' => $communication->hasOpened(),
