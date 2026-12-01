@@ -39,21 +39,11 @@ class AssistantConversationGuideService
      */
     private function rootGuide(?int $teamId, string $teamName): array
     {
-        $items = $this->promptSuggestions($teamId, null, 6);
-        if ($items === [])
-        {
-            $items = [
-                ['label' => 'Pedí tu estado de cuenta', 'message' => 'Quiero ver el estado de cuenta'],
-                ['label' => 'Gestioná tus servicios', 'message' => 'Quiero gestionar mis servicios'],
-                ['label' => 'Consultá la audiencia', 'message' => 'Quiero consultar la audiencia'],
-                ['label' => 'Hacé un seguimiento', 'message' => 'Quiero hacer un seguimiento'],
-                ['label' => 'Consultanos lo que necesites', 'message' => 'Necesito ayuda'],
-            ];
-        }
+        $items = $this->dailyWorkItems();
 
         return [
             'title' => $teamName,
-            'copy' => 'Podés decirlo con tus palabras.',
+            'copy' => 'La operativa del día, en una frase.',
             'flow_routing_key' => null,
             'items' => $items,
             'placeholders' => $this->placeholdersFor(null),
@@ -185,17 +175,39 @@ class AssistantConversationGuideService
                 'Ej.: pedí confirmación de la reunión',
             ],
             default => [
-                'Ej.: ¿cuánto nos deben en facturas impagas?',
-                'Ej.: listá las campañas activas del equipo',
-                'Ej.: ¿qué tickets tengo abiertos?',
-                'Ej.: ¿qué hosting tiene el cliente Acme?',
-                'Ej.: resumen de sentimiento del equipo',
-                'Ej.: ¿quiénes quieren comprar?',
-                'Ej.: ¿a quiénes no contactamos en 30 días?',
-                'Ej.: necesito ayuda con el cliente Toro Logística',
-                'Ej.: ¿cómo viene la facturación de este año?',
+                'Ej.: cargá esta factura del proveedor',
+                'Ej.: mandale un email a Ana por el saldo',
+                'Ej.: resumí la charla con el cliente',
+                'Ej.: agendá una cita con Ana mañana a las 15',
+                'Ej.: abrí un pedido para Ana con la remera roja talle M',
+                'Ej.: hacé un presupuesto para Ana',
+                'Ej.: armá el newsletter de este mes',
+                'Ej.: mostrame las métricas de Google Ads',
+                'Ej.: mostrame los productos del catálogo',
+                'Ej.: pasame el informe de finanzas del mes',
+                'Ej.: mostrame los leads y los que están en seguimiento',
             ],
         };
+    }
+
+    /**
+     * @return list<array{label: string, message: string}>
+     */
+    private function dailyWorkItems(): array
+    {
+        return [
+            ['label' => 'Cargar una factura', 'message' => 'Quiero cargar una factura de un proveedor'],
+            ['label' => 'Mostrar productos', 'message' => 'Mostrame los productos del catálogo'],
+            ['label' => 'Informe de finanzas', 'message' => 'Pasame el informe de finanzas: facturas impagas, vencidas y cómo cierra el mes'],
+            ['label' => 'Leads y seguimiento', 'message' => 'Mostrame los leads y los que están en seguimiento, con su estado emocional y su intención'],
+            ['label' => 'Escribirle a un cliente', 'message' => 'Quiero mandarle un email o un WhatsApp a un cliente'],
+            ['label' => 'Resumir una charla', 'message' => 'Resumí la charla con un cliente'],
+            ['label' => 'Agendar cita o actividad', 'message' => 'Agendá una cita y registrá la actividad con un cliente'],
+            ['label' => 'Abrir un pedido', 'message' => 'Abrí un pedido para un cliente y sumale un producto con su variante'],
+            ['label' => 'Hacer un presupuesto', 'message' => 'Quiero hacer un presupuesto para un cliente'],
+            ['label' => 'Armar un newsletter', 'message' => 'Quiero crear un newsletter'],
+            ['label' => 'Publicidad y métricas', 'message' => 'Quiero crear una publicidad en Google Ads y ver las métricas'],
+        ];
     }
 
     /**

@@ -744,6 +744,18 @@ class ExpenseController extends Controller
             $teamId,
         );
 
+        if ($documentFile instanceof UploadedFile)
+        {
+            $detectedData = array_merge(
+                $detectedData,
+                ExpenseDocumentDetectionService::documentKind(
+                    $detectedData,
+                    $documentFile->getClientOriginalName(),
+                    $documentFile->getMimeType(),
+                ),
+            );
+        }
+
         return response()->json([
             'success' => true,
             'data' => $detectedData,

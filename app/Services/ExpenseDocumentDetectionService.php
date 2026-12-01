@@ -54,6 +54,55 @@ Rules:
 - Do not include markdown or explanations.
 PROMPT;
 
+    /**
+     * @param  array<string, mixed>  $detected
+     * @return array{document_kind: string, document_label: string}
+     */
+    public static function documentKind(array $detected, string $fileName, ?string $mimeType = null): array
+    {
+        $name = Str::lower($fileName);
+        $mime = Str::lower((string) $mimeType);
+        $hasNumber = filled($detected['document_number'] ?? null);
+        $hasSupplier = filled($detected['enterprise_name'] ?? null);
+        $amount = $detected['payment_amount'] ?? null;
+        $hasAmount = is_numeric($amount) && (float) $amount > 0;
+        $hasLines = is_array($detected['lines'] ?? null) && $detected['lines'] !== [];
+        $nameSaysInvoice = str_contains($name, 'factura')
+            || str_contains($name, 'invoice')
+            || str_contains($name, 'comprobante');
+
+        if ($hasNumber || ($hasAmount && ($hasSupplier || $hasLines)) || ($nameSaysInvoice && ($hasAmount || $hasNumber || $hasSupplier)))
+        {
+            $supplier = trim((string) ($detected['enterprise_name'] ?? ''));
+
+            return [
+                'document_kind' => 'expense_invoice',
+                'document_label' => $supplier !== '' ? 'Factura de '.$supplier : 'Factura de proveedor',
+            ];
+        }
+
+        if (str_starts_with($mime, 'image/'))
+        {
+            return [
+                'document_kind' => 'image',
+                'document_label' => 'Imagen',
+            ];
+        }
+
+        if ($mime === 'application/pdf' || str_ends_with($name, '.pdf'))
+        {
+            return [
+                'document_kind' => 'pdf',
+                'document_label' => 'PDF',
+            ];
+        }
+
+        return [
+            'document_kind' => 'file',
+            'document_label' => 'Archivo',
+        ];
+    }
+
     public function __construct(
         private readonly DocumentOcrService $ocrService,
         private readonly DocumentAiOcrService $aiOcrService,

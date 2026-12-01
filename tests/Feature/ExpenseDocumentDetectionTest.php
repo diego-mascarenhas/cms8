@@ -61,7 +61,9 @@ class ExpenseDocumentDetectionTest extends TestCase
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.enterprise_id', 88)
             ->assertJsonPath('data.document_number', 'FAC-2026-001')
-            ->assertJsonPath('data.lines.0.concept', 'Servicio mensual');
+            ->assertJsonPath('data.lines.0.concept', 'Servicio mensual')
+            ->assertJsonPath('data.document_kind', 'expense_invoice')
+            ->assertJsonPath('data.document_label', 'Factura de Proveedor Demo');
 
         $token = $response->json('pending_document_token');
         $this->assertIsString($token);

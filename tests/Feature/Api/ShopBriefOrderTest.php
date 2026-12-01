@@ -8,6 +8,7 @@ use App\Models\ContactStatus;
 use App\Models\Module;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Models\User;
 use App\Services\AssistantToolsService;
 use App\Services\EstimatorProductQuoteService;
@@ -154,6 +155,64 @@ class ShopBriefOrderTest extends TestCase
         $this->assertSame('whatsapp', $order->metadata['source'] ?? null);
         $this->assertSame('5491112345678', $order->metadata['phone'] ?? null);
         $this->assertSame(10976.0, (float) $order->total_amount);
+    }
+
+    public function test_assistant_opens_a_client_order_with_a_variant(): void
+    {
+        [$user, $team] = $this->adminWithShopModules();
+        $contact = $this->contactFor($user, $team);
+        $product = Product::factory()->create([
+            'team_id' => $team->id,
+            'name' => 'Remera',
+            'price' => 1000,
+        ]);
+        ProductVariant::factory()->create([
+            'team_id' => $team->id,
+            'product_id' => $product->id,
+            'sku' => 'ROJO-M',
+            'price' => 1500,
+            'is_default' => false,
+        ]);
+        ProductVariant::factory()->create([
+            'team_id' => $team->id,
+            'product_id' => $product->id,
+            'sku' => 'AZUL-L',
+            'price' => 1800,
+            'is_default' => false,
+        ]);
+
+        $tools = app(AssistantToolsService::class);
+        $tools->setRequestContext($user->id, (int) $team->id, null);
+
+        $pending = $tools->execute('create_shop_order', [
+            'client' => 'Ana García',
+            'products' => [
+                ['name' => 'Remera', 'quantity' => 2],
+            ],
+        ]);
+        $this->assertStringContainsString('tiene variantes', $pending);
+        $this->assertStringContainsString('ROJO-M', $pending);
+        $this->assertNull(Order::withoutGlobalScopes()->where('team_id', $team->id)->first());
+
+        $out = $tools->execute('create_shop_order', [
+            'client' => 'Ana García',
+            'quote' => true,
+            'products' => [
+                ['name' => 'Remera', 'quantity' => 2, 'variant' => 'ROJO-M'],
+            ],
+        ]);
+
+        $this->assertStringContainsString('Presupuesto armado para Ana García', $out);
+        $this->assertStringContainsString('PED-', $out);
+        $this->assertStringContainsString('Remera · ROJO-M', $out);
+        $this->assertStringContainsString('2 x 1500', $out);
+
+        $order = Order::withoutGlobalScopes()->where('team_id', $team->id)->first();
+        $this->assertNotNull($order);
+        $this->assertSame($contact->id, $order->contact_id);
+        $this->assertSame(3000.0, (float) $order->total_amount);
+        $this->assertSame('ROJO-M', $order->metadata['items'][0]['variant_label'] ?? null);
+        $this->assertSame('Presupuesto armado desde el asistente.', $order->notes);
     }
 
     public function test_a_blank_order_opens_so_products_can_be_added(): void

@@ -94,6 +94,19 @@ class AssistantSentimentToolsTest extends TestCase
         $this->assertStringContainsString('buy', $intentSummary);
         $this->assertStringContainsString('cancel', $intentSummary);
 
+        $leadStatusId = (int) \App\Models\ContactStatus::query()->where('name', 'Lead')->value('id');
+        $followStatusId = (int) \App\Models\ContactStatus::query()->where('name', 'En seguimiento')->value('id');
+        $positive->forceFill(['status_id' => $leadStatusId])->save();
+        $negative->forceFill(['status_id' => $followStatusId])->save();
+
+        $pipeline = $tools->execute('list_pipeline_contacts', []);
+        $this->assertStringContainsString('Ana Positiva', $pipeline);
+        $this->assertStringContainsString('Lead', $pipeline);
+        $this->assertStringContainsString('Bruno Negativo', $pipeline);
+        $this->assertStringContainsString('En seguimiento', $pipeline);
+        $this->assertStringContainsString('Comprar', $pipeline);
+        $this->assertStringContainsString('Cancelar', $pipeline);
+
         $buyers = $tools->execute('list_contacts_by_intent', ['intent' => 'Comprar']);
         $this->assertStringContainsString('Ana Positiva', $buyers);
         $this->assertStringNotContainsString('Bruno Negativo', $buyers);

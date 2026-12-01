@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\ProductVariant;
 
 class ShopOrderItemsService
 {
@@ -31,9 +32,26 @@ class ShopOrderItemsService
                     ->with('category')
                     ->find($productId)
                 : null;
+            $variantId = isset($row['variant_id']) ? (int) $row['variant_id'] : 0;
+            $variant = $variantId > 0
+                ? ProductVariant::query()
+                    ->where('team_id', $order->team_id)
+                    ->when($product !== null, fn ($query) => $query->where('product_id', $product->id))
+                    ->find($variantId)
+                : null;
+
+            $variantLabel = $variant?->optionLabel() ?: '';
+            if ($variantLabel === '' && filled($variant?->sku))
+            {
+                $variantLabel = (string) $variant->sku;
+            }
 
             $name = trim((string) ($row['name'] ?? ''));
-            if ($name === '')
+            if ($variant !== null)
+            {
+                $base = $product?->name ?: '';
+                $name = $variantLabel !== '' ? trim($base.' · '.$variantLabel) : ($base !== '' ? $base : $name);
+            } elseif ($name === '')
             {
                 $name = $product?->name ?: 'Producto';
             }
@@ -41,6 +59,9 @@ class ShopOrderItemsService
             if (array_key_exists('unit_price', $row) && $row['unit_price'] !== null && $row['unit_price'] !== '')
             {
                 $unitPrice = (float) $row['unit_price'];
+            } elseif ($variant !== null)
+            {
+                $unitPrice = $variant->currentSellingPrice();
             } else
             {
                 $unitPrice = $product ? (float) $product->currentSellingPrice() : 0.0;
@@ -48,6 +69,8 @@ class ShopOrderItemsService
 
             $normalized[] = [
                 'product_id' => $product?->id ?? ($productId > 0 ? $productId : null),
+                'variant_id' => $variant?->id,
+                'variant_label' => $variantLabel !== '' ? $variantLabel : null,
                 'name' => $name,
                 'quantity' => $quantity,
                 'unit_price' => round($unitPrice, 2),

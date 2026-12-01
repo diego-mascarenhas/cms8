@@ -91,6 +91,25 @@ class AssistantPromptCopyTest extends TestCase
         $this->assertStringContainsString('no está cancelando la cita', $instruction);
     }
 
+    public function test_staff_prompt_sends_email_and_whatsapp_in_the_same_turn(): void
+    {
+        $source = file_get_contents(dirname(__DIR__, 2).'/app/Services/ChatAssistantReplyService.php');
+
+        $this->assertIsString($source);
+        $this->assertStringContainsString('send_contact_outreach', $source);
+        $this->assertStringContainsString('No contestes solo con el texto del mensaje', $source);
+        $this->assertStringContainsString('send_whatsapp_message', $source);
+        $this->assertStringContainsString('nunca create_message', $source);
+        $this->assertStringContainsString('summarize_client_conversation', $source);
+        $this->assertStringContainsString('No digas que no podés leer el historial', $source);
+        $this->assertStringContainsString('agendá la actividad con el mismo', $source);
+        $this->assertStringContainsString('create_contact_interaction', $source);
+        $this->assertStringContainsString('create_assisted_newsletter', $source);
+        $this->assertStringContainsString('El envío queda pausado', $source);
+        $this->assertStringContainsString('create_paid_ad', $source);
+        $this->assertStringContainsString('get_paid_ad_metrics', $source);
+    }
+
     public function test_task_flow_requires_a_successful_tool_call_before_confirming(): void
     {
         $instruction = $this->flowInstruction('assistant_tareas');

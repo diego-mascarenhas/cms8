@@ -30,6 +30,66 @@ class AgentConversationContextService
         return $key !== null && $key !== '' ? $key : null;
     }
 
+    /**
+     * Contact from the latest chat summary or scheduled activity in this assistant thread.
+     */
+    public function latestSummarizedContactId(int $userId, int $teamId): ?int
+    {
+        $conversation = $this->getAssistantConversationForUser($userId, $teamId);
+        if ($conversation === null)
+        {
+            return null;
+        }
+
+        $messages = $conversation->messages()
+            ->where('agent', self::AGENT_NAME)
+            ->where('role', 'assistant')
+            ->orderByDesc('created_at')
+            ->limit(8)
+            ->get(['tool_results']);
+
+        foreach ($messages as $message)
+        {
+            $results = $message->tool_results;
+            if (! is_array($results))
+            {
+                continue;
+            }
+
+            foreach ($results as $result)
+            {
+                if (! is_array($result))
+                {
+                    continue;
+                }
+
+                $name = (string) ($result['name'] ?? '');
+                if (! in_array($name, ['summarize_client_conversation', 'create_contact_interaction'], true))
+                {
+                    continue;
+                }
+
+                $fromArguments = (int) ($result['arguments']['contact_id'] ?? 0);
+                if ($fromArguments > 0)
+                {
+                    return $fromArguments;
+                }
+
+                $text = is_string($result['result'] ?? null) ? $result['result'] : '';
+                if (preg_match('/contact id (\d+)|\(id:\s*(\d+)\)/i', $text, $match) === 1)
+                {
+                    $id = (int) (($match[1] ?? '') !== '' ? $match[1] : ($match[2] ?? 0));
+                    if ($id > 0)
+                    {
+                        return $id;
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
     public function clearAssistantToolFlowRoutingKey(int $userId, int $teamId): void
     {
         $conversation = $this->getAssistantConversationForUser($userId, $teamId);

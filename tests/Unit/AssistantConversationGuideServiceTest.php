@@ -12,9 +12,16 @@ class AssistantConversationGuideServiceTest extends TestCase
         $guide = app(AssistantConversationGuideService::class)->forTeam(null, null, 'Acme');
 
         $this->assertSame('Acme', $guide['title']);
+        $this->assertSame('La operativa del día, en una frase.', $guide['copy']);
         $this->assertNull($guide['flow_routing_key']);
+        $labels = array_column($guide['items'], 'label');
+        $this->assertSame('Cargar una factura', $labels[0]);
+        $this->assertContains('Mostrar productos', $labels);
+        $this->assertContains('Informe de finanzas', $labels);
+        $this->assertContains('Leads y seguimiento', $labels);
+        $this->assertContains('Hacer un presupuesto', $labels);
         $this->assertNotEmpty($guide['placeholders']);
-        $this->assertStringStartsWith('Ej.:', $guide['placeholders'][0]);
+        $this->assertStringContainsString('factura', mb_strtolower($guide['placeholders'][0]));
     }
 
     public function test_flow_guide_rotates_placeholders_by_routing_key_without_ai(): void
