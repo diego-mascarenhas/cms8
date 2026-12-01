@@ -5,6 +5,7 @@ namespace App\Services\Hosting;
 use App\Helpers\DnsHelper;
 use App\Models\Contact;
 use App\Models\Domain;
+use App\Models\Enterprise;
 use App\Models\Invoice;
 use App\Models\ServiceSync;
 use App\Models\Team;
@@ -12,6 +13,7 @@ use App\Models\User;
 use App\Services\Billing\SubscriptionCatalogText;
 use App\Services\CollectionAssistantContextService;
 use App\Services\ControlPanel\CpanelConnector;
+use App\Support\SearchNormalizer;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
@@ -509,6 +511,265 @@ class HostingCustomerAssistantService
         }
 
         return $this->planSwitch->apply($resolved['team'], $resolved['domain'], $resolved['subscription'], $plan);
+    }
+
+    /**
+     * Staff Agent: list hosting subscriptions for a client (enterprise / contact / domain).
+     */
+    public function listClientHosting(
+        int $teamId,
+        ?string $clientQuery = null,
+        ?string $domainName = null,
+        ?int $enterpriseId = null,
+        ?int $contactId = null,
+    ): string {
+        $subscriptions = $this->resolveClientHostingSubscriptions($teamId, $clientQuery, $domainName, $enterpriseId, $contactId);
+        if (is_string($subscriptions))
+        {
+            return $subscriptions;
+        }
+
+        $hosting = $subscriptions
+            ->filter(fn (ServiceSync $sync): bool => $sync->isClientHosting())
+            ->values();
+
+        if ($hosting->isEmpty())
+        {
+            return 'No encontré suscripciones de hosting para ese cliente o dominio.';
+        }
+
+        $catalog = app(SubscriptionCatalogText::class);
+        $lines = [
+            'Hosting del cliente:',
+            '',
+            $catalog->grouped($hosting, fn (ServiceSync $sync): string => $this->hostingAccountNote($sync)),
+        ];
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * Staff Agent: available upgrade/downgrade plans for a domain.
+     */
+    public function listHostingPlansForDomain(int $teamId, string $domainName): string
+    {
+        $resolved = $this->resolveStaffHostingByDomain($teamId, $domainName);
+        if (is_string($resolved))
+        {
+            return $resolved;
+        }
+
+        return $this->planSwitch->preview(
+            $resolved['team'],
+            $resolved['domain'],
+            $resolved['subscription'],
+            null,
+        );
+    }
+
+    /**
+     * Staff Agent: switch hosting plan for a domain (or preview when $preview is true).
+     */
+    public function switchClientHostingPlan(int $teamId, string $domainName, ?string $plan, bool $preview = false): string
+    {
+        $resolved = $this->resolveStaffHostingByDomain($teamId, $domainName);
+        if (is_string($resolved))
+        {
+            return $resolved;
+        }
+
+        if ($preview || trim((string) $plan) === '')
+        {
+            return $this->planSwitch->preview(
+                $resolved['team'],
+                $resolved['domain'],
+                $resolved['subscription'],
+                $plan,
+            );
+        }
+
+        return $this->planSwitch->apply(
+            $resolved['team'],
+            $resolved['domain'],
+            $resolved['subscription'],
+            $plan,
+        );
+    }
+
+    /**
+     * @return Collection<int, ServiceSync>|string
+     */
+    private function resolveClientHostingSubscriptions(
+        int $teamId,
+        ?string $clientQuery,
+        ?string $domainName,
+        ?int $enterpriseId,
+        ?int $contactId,
+    ): Collection|string {
+        $domainName = strtolower(trim((string) $domainName));
+        if ($domainName !== '')
+        {
+            $byDomain = $this->hostingSubscriptionsForDomain($teamId, $domainName);
+            if (is_string($byDomain))
+            {
+                return $byDomain;
+            }
+
+            return $byDomain;
+        }
+
+        if ($contactId !== null && $contactId > 0)
+        {
+            return $this->customerSubscriptions($teamId, $contactId);
+        }
+
+        if ($enterpriseId !== null && $enterpriseId > 0)
+        {
+            $enterprise = Enterprise::withoutGlobalScopes()
+                ->where('team_id', $teamId)
+                ->whereKey($enterpriseId)
+                ->first(['id', 'name', 'code']);
+            if (! $enterprise instanceof Enterprise)
+            {
+                return 'No encontré ese cliente (enterprise_id) en el equipo.';
+            }
+
+            $code = trim((string) $enterprise->code);
+            if ($code === '')
+            {
+                return 'Ese cliente no tiene código Stripe (cus_…) para vincular hosting.';
+            }
+
+            return ServiceSync::query()
+                ->where('team_id', $teamId)
+                ->where('customer_id', $code)
+                ->orderBy('plan_name')
+                ->get();
+        }
+
+        $query = trim((string) $clientQuery);
+        if ($query === '')
+        {
+            return 'Indicá client_query (nombre o cus_), enterprise_id, contact_id o domain.';
+        }
+
+        $clientsQuery = Enterprise::query()
+            ->where('team_id', $teamId)
+            ->select(['id', 'name', 'code']);
+        SearchNormalizer::applyEnterpriseNavbarConditions($clientsQuery, $query);
+        $matches = $clientsQuery->limit(5)->get();
+
+        if ($matches->isEmpty())
+        {
+            $contacts = Contact::withoutGlobalScopes()
+                ->where('team_id', $teamId)
+                ->where(function ($q) use ($query): void
+                {
+                    $q->where('name', 'like', '%'.$query.'%')
+                        ->orWhere('surname', 'like', '%'.$query.'%')
+                        ->orWhere('email', 'like', '%'.$query.'%');
+                })
+                ->limit(3)
+                ->get(['id', 'name', 'surname']);
+
+            if ($contacts->count() === 1)
+            {
+                return $this->customerSubscriptions($teamId, (int) $contacts->first()->id);
+            }
+
+            return 'No encontré cliente «'.$query.'». Probá el dominio o el código cus_.';
+        }
+
+        if ($matches->count() > 1)
+        {
+            $lines = $matches->map(fn (Enterprise $e) => '- id '.$e->id.': '.$e->name.' ('.($e->code ?: 'sin code').')')->implode("\n");
+
+            return "Varios clientes coinciden con «{$query}». Usá enterprise_id:\n".$lines;
+        }
+
+        $enterprise = $matches->first();
+        $code = trim((string) $enterprise->code);
+        if ($code === '')
+        {
+            return 'El cliente «'.$enterprise->name.'» no tiene código Stripe para vincular hosting.';
+        }
+
+        return ServiceSync::query()
+            ->where('team_id', $teamId)
+            ->where('customer_id', $code)
+            ->orderBy('plan_name')
+            ->get();
+    }
+
+    /**
+     * @return Collection<int, ServiceSync>|string
+     */
+    private function hostingSubscriptionsForDomain(int $teamId, string $domainName): Collection|string
+    {
+        $needle = strtolower(trim($domainName));
+        $subscriptions = ServiceSync::query()
+            ->where('team_id', $teamId)
+            ->orderBy('plan_name')
+            ->get()
+            ->filter(fn (ServiceSync $sync): bool => $sync->isClientHosting()
+                && $sync->hostingDomainCandidate() === $needle)
+            ->values();
+
+        if ($subscriptions->isEmpty())
+        {
+            return 'No encontré hosting para el dominio '.$domainName.' en este equipo.';
+        }
+
+        return $subscriptions;
+    }
+
+    /**
+     * @return array{team: Team, domain: Domain, subscription: ServiceSync}|string
+     */
+    private function resolveStaffHostingByDomain(int $teamId, string $domainName): array|string
+    {
+        $needle = strtolower(trim($domainName));
+        if ($needle === '')
+        {
+            return 'Indicá el dominio (ej. acme.com).';
+        }
+
+        $subscriptions = $this->hostingSubscriptionsForDomain($teamId, $needle);
+        if (is_string($subscriptions))
+        {
+            return $subscriptions;
+        }
+
+        $subscription = $subscriptions
+            ->filter(fn (ServiceSync $sync): bool => $this->subscriptionGrantsHosting($sync))
+            ->first() ?? $subscriptions->first();
+
+        if (! $subscription instanceof ServiceSync)
+        {
+            return 'No encontré una suscripción de hosting usable para '.$domainName.'.';
+        }
+
+        $domain = Domain::query()
+            ->with('server')
+            ->whereRaw('LOWER(domain) = ?', [$needle])
+            ->first();
+
+        if (! $domain instanceof Domain)
+        {
+            return 'Hay suscripción de hosting para '.$domainName.', pero no encontré la cuenta en el servidor.';
+        }
+
+        $team = Team::withoutGlobalScopes()->find($teamId);
+        if (! $team instanceof Team)
+        {
+            return 'No encontré el equipo.';
+        }
+
+        return [
+            'team' => $team,
+            'domain' => $domain,
+            'subscription' => $subscription,
+        ];
     }
 
     /**

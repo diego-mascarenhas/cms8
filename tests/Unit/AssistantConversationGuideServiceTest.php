@@ -30,4 +30,33 @@ class AssistantConversationGuideServiceTest extends TestCase
         $this->assertTrue(collect($citas)->contains(fn (string $line): bool => str_contains(mb_strtolower($line), 'cita')));
         $this->assertTrue(collect($tareas)->contains(fn (string $line): bool => str_contains(mb_strtolower($line), 'tarea')));
     }
+
+    public function test_admin_and_marketing_placeholders_cover_operations(): void
+    {
+        $service = app(AssistantConversationGuideService::class);
+
+        $admin = collect($service->placeholdersFor('chat:assistant_administracion'))
+            ->map(fn (string $line): string => mb_strtolower($line))
+            ->implode(' ');
+        $marketing = collect($service->placeholdersFor('chat:assistant_campanas'))
+            ->map(fn (string $line): string => mb_strtolower($line))
+            ->implode(' ');
+        $hosting = collect($service->placeholdersFor('chat:assistant_hosting'))
+            ->map(fn (string $line): string => mb_strtolower($line))
+            ->implode(' ');
+        $tickets = collect($service->placeholdersFor('chat:assistant_tickets'))
+            ->map(fn (string $line): string => mb_strtolower($line))
+            ->implode(' ');
+
+        $this->assertStringContainsString('factura', $admin);
+        $this->assertStringContainsString('ticket', $admin);
+        $this->assertStringContainsString('email', $admin);
+        $this->assertStringContainsString('acceso', $admin);
+        $this->assertStringContainsString('cotización', $admin);
+        $this->assertStringContainsString('campaña', $marketing);
+        $this->assertStringContainsString('plantilla', $marketing);
+        $this->assertStringContainsString('hosting', $hosting);
+        $this->assertStringContainsString('plan', $hosting);
+        $this->assertStringContainsString('ticket', $tickets);
+    }
 }

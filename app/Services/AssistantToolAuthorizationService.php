@@ -127,6 +127,9 @@ class AssistantToolAuthorizationService
         'list_calendar_events' => ['viewAny', CalendarEvent::class],
         'update_calendar_event' => ['update', CalendarEvent::class],
         'create_ticket' => ['create', Ticket::class],
+        'list_tickets' => ['viewAny', Ticket::class],
+        'search_tickets' => ['viewAny', Ticket::class],
+        'get_ticket' => ['viewAny', Ticket::class],
         'list_opportunity_stages' => ['viewAny', Opportunity::class],
         'create_opportunity' => ['create', Opportunity::class],
         'list_templates' => ['viewAny', Prompt::class],
@@ -162,6 +165,14 @@ class AssistantToolAuthorizationService
         'list_task_statuses',
         'update_task_status',
         'add_ticket_response',
+        'update_ticket_status',
+        'assign_ticket',
+        'list_client_hosting',
+        'list_hosting_plans',
+        'switch_client_hosting_plan',
+        'send_contact_outreach',
+        'send_client_access_link',
+        'send_order_whatsapp_quote',
     ];
 
     public function prepareTeamContext(User $user, int $teamId): void

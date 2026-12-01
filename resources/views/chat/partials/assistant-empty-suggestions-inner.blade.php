@@ -54,6 +54,8 @@
             <div class="border rounded p-2 h-100 bg-label-secondary bg-opacity-10">
                 <strong class="d-block mb-1"><i class="ti ti-ticket me-1"></i>Tickets</strong>
                 <div class="d-flex flex-wrap gap-1">
+                    <button type="button" class="btn btn-sm btn-label-secondary py-0 px-2 assistant-suggestion-example" data-prompt="¿Qué tickets tengo abiertos?">Abiertos</button>
+                    <button type="button" class="btn btn-sm btn-label-secondary py-0 px-2 assistant-suggestion-example" data-prompt="Mostrame los tickets sin asignar">Sin asignar</button>
                     <button type="button" class="btn btn-sm btn-label-secondary py-0 px-2 assistant-suggestion-example" data-prompt="Abre un ticket: no puedo enviar la campaña de hoy">Abrir ticket</button>
                 </div>
             </div>
@@ -65,6 +67,7 @@
                 <strong class="d-block mb-1"><i class="ti ti-template me-1"></i>Plantillas email</strong>
                 <div class="d-flex flex-wrap gap-1">
                     <button type="button" class="btn btn-sm btn-label-secondary py-0 px-2 assistant-suggestion-example" data-prompt="Lista las plantillas de email del equipo">Listar plantillas</button>
+                    <button type="button" class="btn btn-sm btn-label-secondary py-0 px-2 assistant-suggestion-example" data-prompt="Activá la plantilla de bienvenida">Activar</button>
                 </div>
             </div>
         </div>
@@ -72,10 +75,24 @@
         @if ($hasCampaignsModule)
         <div class="col-12 col-md-6">
             <div class="border rounded p-2 h-100 bg-label-secondary bg-opacity-10">
-                <strong class="d-block mb-1"><i class="ti ti-broadcast me-1"></i>Campañas</strong>
+                <strong class="d-block mb-1"><i class="ti ti-broadcast me-1"></i>Campañas / Marketing</strong>
                 <div class="d-flex flex-wrap gap-1">
-                    <button type="button" class="btn btn-sm btn-label-secondary py-0 px-2 assistant-suggestion-example" data-prompt="Lista las campañas o mensajes de News">Listar campañas</button>
+                    <button type="button" class="btn btn-sm btn-label-secondary py-0 px-2 assistant-suggestion-example" data-prompt="Lista las campañas activas del equipo">Listar campañas</button>
+                    <button type="button" class="btn btn-sm btn-label-secondary py-0 px-2 assistant-suggestion-example" data-prompt="Pausá el envío de la campaña de reactivación">Pausar</button>
                     <button type="button" class="btn btn-sm btn-label-secondary py-0 px-2 assistant-suggestion-example" data-prompt="Quiero crear un newsletter o mensaje de campaña por email">Crear newsletter</button>
+                </div>
+            </div>
+        </div>
+        @endif
+        @if ($hasInvoicesModule)
+        <div class="col-12 col-md-6">
+            <div class="border rounded p-2 h-100 bg-label-secondary bg-opacity-10">
+                <strong class="d-block mb-1"><i class="ti ti-report-money me-1"></i>Administración</strong>
+                <div class="d-flex flex-wrap gap-1">
+                    <button type="button" class="btn btn-sm btn-label-secondary py-0 px-2 assistant-suggestion-example" data-prompt="¿Cuánto nos deben en facturas impagas?">Impagas</button>
+                    <button type="button" class="btn btn-sm btn-label-secondary py-0 px-2 assistant-suggestion-example" data-prompt="Resumen de sentimiento del equipo">Sentimiento</button>
+                    <button type="button" class="btn btn-sm btn-label-secondary py-0 px-2 assistant-suggestion-example" data-prompt="¿A quiénes no contactamos en 30 días?">Sin contacto</button>
+                    <button type="button" class="btn btn-sm btn-label-secondary py-0 px-2 assistant-suggestion-example" data-prompt="¿Qué hosting tiene el cliente Acme?">Hosting cliente</button>
                 </div>
             </div>
         </div>

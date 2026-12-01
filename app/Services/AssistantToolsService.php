@@ -7,6 +7,7 @@ use App\Enums\ContactInteractionType;
 use App\Enums\ProductCatalogStatus;
 use App\Helpers\Helpers;
 use App\Helpers\ShopCustomerPrices;
+use App\Helpers\TokenHelper;
 use App\Helpers\WhatsAppCartSessionKey;
 use App\Helpers\WhatsAppLastOfferedProduct;
 use App\Helpers\WhatsAppOutboundText;
@@ -26,6 +27,7 @@ use App\Models\Message;
 use App\Models\Module;
 use App\Models\Opportunity;
 use App\Models\OpportunityStage;
+use App\Models\Order;
 use App\Models\Post;
 use App\Models\Product;
 use App\Models\Prompt;
@@ -323,6 +325,9 @@ class AssistantToolsService
             'add_to_whatsapp_cart',
             'send_whatsapp_message',
             'send_product_image',
+            'send_contact_outreach',
+            'send_client_access_link',
+            'send_order_whatsapp_quote',
         ], true))
         {
             return 'Ensayo. No cambié Stripe ni el servidor.';
@@ -839,6 +844,57 @@ class AssistantToolsService
                         'message' => ['type' => 'string', 'description' => 'Message text to send'],
                     ],
                     'required' => ['message'],
+                ],
+            ],
+            [
+                'name' => 'send_contact_outreach',
+                'description' => 'Staff 1:1 outreach: send email or WhatsApp to a CRM contact and log the interaction. Use for «mandale un mail», «avisale por WhatsApp», not bulk campaigns (those use create_message). Requires contact_id or query; channel email|whatsapp; message; subject required for email.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'contact_id' => ['type' => 'integer'],
+                        'query' => ['type' => 'string', 'description' => 'Name/email/phone when contact_id unknown'],
+                        'channel' => [
+                            'type' => 'string',
+                            'enum' => ['email', 'whatsapp'],
+                        ],
+                        'message' => ['type' => 'string'],
+                        'subject' => ['type' => 'string', 'description' => 'Email subject (required for email)'],
+                    ],
+                    'required' => ['channel', 'message'],
+                ],
+            ],
+            [
+                'name' => 'send_client_access_link',
+                'description' => 'Create/link a client portal user for a contact and send a signed login token link (email or WhatsApp). Use for «enviá acceso al cliente», «mandale el link de login», «acceso vía token». Never invent the URL — the tool generates it. Contact needs a real email for user creation; WhatsApp channel still needs phone.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'contact_id' => ['type' => 'integer'],
+                        'query' => ['type' => 'string'],
+                        'channel' => [
+                            'type' => 'string',
+                            'enum' => ['email', 'whatsapp'],
+                            'description' => 'Default email',
+                        ],
+                        'hours_valid' => ['type' => 'integer', 'description' => 'Token lifetime in hours (default 72, max 720)'],
+                        'also_send_welcome_email' => [
+                            'type' => 'boolean',
+                            'description' => 'Also queue the password/welcome email (default false)',
+                        ],
+                    ],
+                    'required' => [],
+                ],
+            ],
+            [
+                'name' => 'send_order_whatsapp_quote',
+                'description' => 'Send a shop order quote/summary to the customer WhatsApp from an existing order_id. Use when they ask to send a pedido/cotización/orden by WhatsApp.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'order_id' => ['type' => 'integer', 'description' => 'Shop order id'],
+                    ],
+                    'required' => ['order_id'],
                 ],
             ],
             [
@@ -1453,6 +1509,120 @@ class AssistantToolsService
                     'required' => [],
                 ],
             ],
+            [
+                'name' => 'list_client_hosting',
+                'description' => 'Staff: list hosting subscriptions for a billing client by name/cus_ code, enterprise_id, contact_id, or domain. Use in admin Agent when there is no WhatsApp contact thread. Prefer this over list_my_hosting for operators.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'client_query' => ['type' => 'string', 'description' => 'Client/enterprise name or Stripe cus_ code'],
+                        'enterprise_id' => ['type' => 'integer', 'description' => 'Enterprise id from search_clients'],
+                        'contact_id' => ['type' => 'integer', 'description' => 'CRM contact id linked to the client'],
+                        'domain' => ['type' => 'string', 'description' => 'Hosting domain, e.g. acme.com'],
+                    ],
+                    'required' => [],
+                ],
+            ],
+            [
+                'name' => 'list_hosting_plans',
+                'description' => 'Staff: list available hosting upgrade/downgrade plans for a domain (Stripe + server packages). Does not change anything. Pass domain.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'domain' => ['type' => 'string', 'description' => 'Hosting domain, e.g. acme.com'],
+                    ],
+                    'required' => ['domain'],
+                ],
+            ],
+            [
+                'name' => 'switch_client_hosting_plan',
+                'description' => 'Staff: change hosting plan for a domain on Stripe and the server. Call list_hosting_plans first. Pass domain and plan name. Set preview true to simulate without changes.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'domain' => ['type' => 'string', 'description' => 'Hosting domain'],
+                        'plan' => ['type' => 'string', 'description' => 'Plan name from list_hosting_plans'],
+                        'preview' => ['type' => 'boolean', 'description' => 'If true, only preview (default false)'],
+                    ],
+                    'required' => ['domain'],
+                ],
+            ],
+            [
+                'name' => 'list_tickets',
+                'description' => 'Staff: list team support tickets. Filter by status (open, in_progress, waiting_client, closed), priority, assigned (me|unassigned|all). Use for «tickets abiertos», «sin asignar».',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'status' => [
+                            'type' => 'string',
+                            'enum' => ['open', 'in_progress', 'waiting_client', 'closed'],
+                        ],
+                        'priority' => [
+                            'type' => 'string',
+                            'enum' => ['low', 'medium', 'high', 'urgent'],
+                        ],
+                        'assigned' => [
+                            'type' => 'string',
+                            'description' => 'me, unassigned, or all (default all)',
+                            'enum' => ['me', 'unassigned', 'all'],
+                        ],
+                        'limit' => ['type' => 'integer', 'description' => 'Max rows (default 15, max 40)'],
+                    ],
+                    'required' => [],
+                ],
+            ],
+            [
+                'name' => 'search_tickets',
+                'description' => 'Staff: search tickets by subject/description text.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'query' => ['type' => 'string', 'description' => 'Words to find in subject or description'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max rows (default 15, max 40)'],
+                    ],
+                    'required' => ['query'],
+                ],
+            ],
+            [
+                'name' => 'get_ticket',
+                'description' => 'Staff: ticket detail plus recent replies. Pass ticket_id.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'ticket_id' => ['type' => 'integer', 'description' => 'Ticket id'],
+                    ],
+                    'required' => ['ticket_id'],
+                ],
+            ],
+            [
+                'name' => 'update_ticket_status',
+                'description' => 'Staff: set ticket status to open, in_progress, waiting_client, or closed.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'ticket_id' => ['type' => 'integer'],
+                        'status' => [
+                            'type' => 'string',
+                            'enum' => ['open', 'in_progress', 'waiting_client', 'closed'],
+                        ],
+                    ],
+                    'required' => ['ticket_id', 'status'],
+                ],
+            ],
+            [
+                'name' => 'assign_ticket',
+                'description' => 'Staff: assign a ticket to a team member (user_id from list_team_users, or assignee_email). Pass assigned_to null / omit with clear=true to unassign.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'ticket_id' => ['type' => 'integer'],
+                        'user_id' => ['type' => 'integer', 'description' => 'Assignee user id'],
+                        'assignee_email' => ['type' => 'string', 'description' => 'Assignee email if user_id unknown'],
+                        'clear' => ['type' => 'boolean', 'description' => 'If true, unassign the ticket'],
+                    ],
+                    'required' => ['ticket_id'],
+                ],
+            ],
         ];
     }
 
@@ -1521,6 +1691,9 @@ class AssistantToolsService
                 'get_invoice_summary' => $this->getInvoiceSummary($teamId, $user),
                 'list_invoices' => $this->listInvoices($teamId, $user, $input),
                 'send_whatsapp_message' => $this->sendWhatsAppMessage($user, $input),
+                'send_contact_outreach' => $this->sendContactOutreach($teamId, $user, $input),
+                'send_client_access_link' => $this->sendClientAccessLink($teamId, $user, $input),
+                'send_order_whatsapp_quote' => $this->sendOrderWhatsAppQuote($teamId, $user, $input),
                 'create_task' => $this->createTask($teamId, $user->id, $input),
                 'search_tasks' => $this->searchTasks($teamId, $input),
                 'list_task_statuses' => $this->listTaskStatuses(),
@@ -1563,6 +1736,25 @@ class AssistantToolsService
                 'hosting_google_mail' => app(\App\Services\Hosting\HostingCustomerAssistantService::class)->googleMailSetup($teamId, $this->contextContactId, isset($input['domain']) ? (string) $input['domain'] : null),
                 'hosting_unpaid_invoices' => app(\App\Services\Hosting\HostingCustomerAssistantService::class)->unpaidInvoices($teamId, $this->contextContactId, isset($input['limit']) ? (int) $input['limit'] : 5),
                 'request_hosting_upgrade' => app(\App\Services\Hosting\HostingCustomerAssistantService::class)->requestUpgrade($teamId, $this->contextContactId, $user, isset($input['domain']) ? (string) $input['domain'] : null, isset($input['plan']) ? (string) $input['plan'] : (isset($input['note']) ? (string) $input['note'] : null)),
+                'list_client_hosting' => app(\App\Services\Hosting\HostingCustomerAssistantService::class)->listClientHosting(
+                    $teamId,
+                    isset($input['client_query']) ? (string) $input['client_query'] : null,
+                    isset($input['domain']) ? (string) $input['domain'] : null,
+                    isset($input['enterprise_id']) ? (int) $input['enterprise_id'] : null,
+                    isset($input['contact_id']) ? (int) $input['contact_id'] : $this->contextContactId,
+                ),
+                'list_hosting_plans' => app(\App\Services\Hosting\HostingCustomerAssistantService::class)->listHostingPlansForDomain($teamId, (string) ($input['domain'] ?? '')),
+                'switch_client_hosting_plan' => app(\App\Services\Hosting\HostingCustomerAssistantService::class)->switchClientHostingPlan(
+                    $teamId,
+                    (string) ($input['domain'] ?? ''),
+                    isset($input['plan']) ? (string) $input['plan'] : null,
+                    (bool) ($input['preview'] ?? false),
+                ),
+                'list_tickets' => $this->listTickets($teamId, $user, $input),
+                'search_tickets' => $this->searchTickets($teamId, $user, $input),
+                'get_ticket' => $this->getTicket($teamId, $user, $input),
+                'update_ticket_status' => $this->updateTicketStatus($teamId, $user, $input),
+                'assign_ticket' => $this->assignTicket($teamId, $user, $input),
                 'list_cms_content' => $this->listCmsContent($teamId, $user, $input),
                 'get_cms_content' => $this->getCmsContent($teamId, $user, $input),
                 'create_cms_content' => $this->createCmsContent($teamId, $user, $input),
@@ -3156,6 +3348,175 @@ class AssistantToolsService
         return $this->truncate("WhatsApp message sent to {$phone}.");
     }
 
+    private function sendContactOutreach(int $teamId, User $user, array $input): string
+    {
+        $contact = $this->resolveContactForTools($teamId, $user, $input);
+        if (is_string($contact))
+        {
+            return $contact;
+        }
+
+        $channel = strtolower(trim((string) ($input['channel'] ?? '')));
+        if (! in_array($channel, ['email', 'whatsapp'], true))
+        {
+            return 'channel must be email or whatsapp.';
+        }
+
+        $message = trim((string) ($input['message'] ?? ''));
+        if ($message === '')
+        {
+            return 'message is required.';
+        }
+
+        $subject = isset($input['subject']) ? trim((string) $input['subject']) : null;
+        if ($channel === 'email' && ($subject === null || $subject === ''))
+        {
+            return 'subject is required for email outreach.';
+        }
+
+        try
+        {
+            $interaction = app(ContactOutreachService::class)->send(
+                $user,
+                $contact,
+                $channel,
+                $message,
+                $subject,
+            );
+        } catch (\Illuminate\Validation\ValidationException $e)
+        {
+            $first = collect($e->errors())->flatten()->first();
+
+            return is_string($first) && $first !== '' ? $first : 'Could not send outreach.';
+        }
+
+        $name = trim($contact->name.' '.($contact->surname ?? ''));
+
+        return $this->truncate(
+            ucfirst($channel).' sent to '.$name.' (contact id '.$contact->id.', interaction id '.$interaction->id.').',
+        );
+    }
+
+    private function sendClientAccessLink(int $teamId, User $user, array $input): string
+    {
+        $contact = $this->resolveContactForTools($teamId, $user, $input);
+        if (is_string($contact))
+        {
+            return $contact;
+        }
+
+        $team = Team::withoutGlobalScopes()->find($teamId);
+        if (! $team instanceof Team)
+        {
+            return 'Team not found.';
+        }
+
+        if (! Gate::forUser($user)->allows('update', $contact))
+        {
+            return 'You do not have permission to manage access for this contact.';
+        }
+
+        $channel = strtolower(trim((string) ($input['channel'] ?? 'email')));
+        if (! in_array($channel, ['email', 'whatsapp'], true))
+        {
+            $channel = 'email';
+        }
+
+        $hours = isset($input['hours_valid']) ? (int) $input['hours_valid'] : 72;
+        $hours = max(1, min(720, $hours));
+        $alsoWelcome = (bool) ($input['also_send_welcome_email'] ?? false);
+
+        try
+        {
+            $access = app(InboxContactAccessService::class)->apply(
+                $team,
+                $contact,
+                null,
+                $alsoWelcome,
+            );
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e)
+        {
+            return $e->getMessage() !== '' ? $e->getMessage() : 'Could not create client access.';
+        }
+
+        $clientUser = User::query()->find((int) ($access['user']['id'] ?? 0));
+        if (! $clientUser instanceof User)
+        {
+            return 'Client user was not created.';
+        }
+
+        $token = TokenHelper::generateSignedToken($clientUser, 'assistant_client_access', $hours);
+        $loginUrl = url(route('login.token', ['token' => $token], false));
+        $name = trim($contact->name.' '.($contact->surname ?? ''));
+        $body = 'Hola '.$name.', este es tu acceso a '.$team->name.': '.$loginUrl
+            .' (válido '.$hours.' horas).';
+        $subject = 'Acceso a '.$team->name;
+
+        try
+        {
+            app(ContactOutreachService::class)->send($user, $contact, $channel, $body, $subject);
+        } catch (\Illuminate\Validation\ValidationException $e)
+        {
+            $first = collect($e->errors())->flatten()->first();
+
+            return 'User ready (id '.$clientUser->id.') but could not send the link: '
+                .(is_string($first) && $first !== '' ? $first : 'send failed');
+        }
+
+        return $this->structuredToolResult(
+            'Client access link sent by '.$channel.' to '.$name.'.',
+            [
+                'contact_id' => (int) $contact->id,
+                'user_id' => (int) $clientUser->id,
+                'email' => (string) $clientUser->email,
+                'channel' => $channel,
+                'hours_valid' => $hours,
+                'created' => (bool) ($access['created'] ?? false),
+                'welcome_email_queued' => $alsoWelcome,
+                'login_url' => $loginUrl,
+            ],
+        );
+    }
+
+    private function sendOrderWhatsAppQuote(int $teamId, User $user, array $input): string
+    {
+        $orderId = (int) ($input['order_id'] ?? 0);
+        if ($orderId < 1)
+        {
+            return 'order_id is required.';
+        }
+
+        $order = Order::withoutGlobalScopes()
+            ->where('team_id', $teamId)
+            ->with(['contact', 'currency', 'store'])
+            ->find($orderId);
+
+        if (! $order instanceof Order)
+        {
+            return "Order with id {$orderId} not found in this team.";
+        }
+
+        try
+        {
+            $result = app(ShopOrderWhatsAppQuoteService::class)->send($order, $user);
+        } catch (\Illuminate\Validation\ValidationException $e)
+        {
+            $first = collect($e->errors())->flatten()->first();
+
+            return is_string($first) && $first !== '' ? $first : 'Could not send order WhatsApp quote.';
+        }
+
+        return $this->structuredToolResult(
+            'Order quote sent by WhatsApp to '.$result['phone'].'.',
+            [
+                'order_id' => (int) $order->id,
+                'order_number' => (string) ($order->order_number ?? ''),
+                'phone' => (string) $result['phone'],
+                'message_preview' => mb_substr((string) $result['message'], 0, 280),
+            ],
+        );
+    }
+
     private function createTask(int $teamId, int $currentUserId, array $input): string
     {
         $title = trim((string) ($input['title'] ?? ''));
@@ -3985,6 +4346,286 @@ class AssistantToolsService
         $type = $isInternalNote ? 'Internal note' : 'Reply';
 
         return $this->truncate("{$type} added to ticket #{$ticket->id} ({$ticket->subject}).{$statusNote}");
+    }
+
+    private function listTickets(int $teamId, User $user, array $input): string
+    {
+        $team = Team::withoutGlobalScopes()->find($teamId);
+        if (! $team || ! $team->hasModule('tickets'))
+        {
+            return 'Tickets module is not enabled for this team.';
+        }
+
+        if (! Gate::forUser($user)->allows('viewAny', Ticket::class))
+        {
+            return 'You do not have permission to list tickets.';
+        }
+
+        $limit = isset($input['limit']) ? (int) $input['limit'] : 15;
+        $limit = max(1, min(40, $limit));
+
+        $query = Ticket::withoutGlobalScopes()
+            ->where('team_id', $teamId)
+            ->with(['user:id,name,email', 'assignedTo:id,name,email'])
+            ->orderByDesc('updated_at')
+            ->orderByDesc('id');
+
+        $status = isset($input['status']) ? (string) $input['status'] : '';
+        if (in_array($status, ['open', 'in_progress', 'waiting_client', 'closed'], true))
+        {
+            $query->where('status', $status);
+        }
+
+        $priority = isset($input['priority']) ? (string) $input['priority'] : '';
+        if (in_array($priority, ['low', 'medium', 'high', 'urgent'], true))
+        {
+            $query->where('priority', $priority);
+        }
+
+        $assigned = strtolower(trim((string) ($input['assigned'] ?? 'all')));
+        if ($assigned === 'me')
+        {
+            $query->where('assigned_to', $user->id);
+        } elseif ($assigned === 'unassigned')
+        {
+            $query->whereNull('assigned_to');
+        }
+
+        $total = (int) (clone $query)->count();
+        $tickets = $query->limit($limit)->get();
+
+        if ($tickets->isEmpty())
+        {
+            return 'No tickets matched those filters.';
+        }
+
+        $rows = $tickets->map(fn (Ticket $ticket): array => $this->ticketRow($ticket))->values()->all();
+
+        return $this->structuredToolResult(
+            'Found '.$total.' ticket(s) (showing '.count($rows).'):',
+            ['total_matching' => $total, 'tickets' => $rows],
+        );
+    }
+
+    private function searchTickets(int $teamId, User $user, array $input): string
+    {
+        $team = Team::withoutGlobalScopes()->find($teamId);
+        if (! $team || ! $team->hasModule('tickets'))
+        {
+            return 'Tickets module is not enabled for this team.';
+        }
+
+        if (! Gate::forUser($user)->allows('viewAny', Ticket::class))
+        {
+            return 'You do not have permission to list tickets.';
+        }
+
+        $needle = trim((string) ($input['query'] ?? ''));
+        if ($needle === '')
+        {
+            return 'query is required.';
+        }
+
+        $limit = isset($input['limit']) ? (int) $input['limit'] : 15;
+        $limit = max(1, min(40, $limit));
+
+        $tickets = Ticket::withoutGlobalScopes()
+            ->where('team_id', $teamId)
+            ->where(function ($q) use ($needle): void
+            {
+                $q->where('subject', 'like', '%'.$needle.'%')
+                    ->orWhere('description', 'like', '%'.$needle.'%');
+            })
+            ->with(['user:id,name,email', 'assignedTo:id,name,email'])
+            ->orderByDesc('updated_at')
+            ->limit($limit)
+            ->get();
+
+        if ($tickets->isEmpty())
+        {
+            return 'No tickets found for "'.$needle.'".';
+        }
+
+        $rows = $tickets->map(fn (Ticket $ticket): array => $this->ticketRow($ticket))->values()->all();
+
+        return $this->structuredToolResult(
+            'Found '.count($rows).' ticket(s) for "'.$needle.'":',
+            ['tickets' => $rows],
+        );
+    }
+
+    private function getTicket(int $teamId, User $user, array $input): string
+    {
+        $team = Team::withoutGlobalScopes()->find($teamId);
+        if (! $team || ! $team->hasModule('tickets'))
+        {
+            return 'Tickets module is not enabled for this team.';
+        }
+
+        $ticketId = (int) ($input['ticket_id'] ?? 0);
+        $ticket = Ticket::withoutGlobalScopes()
+            ->where('team_id', $teamId)
+            ->with([
+                'user:id,name,email',
+                'assignedTo:id,name,email',
+                'responses' => fn ($q) => $q->orderByDesc('created_at')->limit(5)->with('user:id,name'),
+            ])
+            ->find($ticketId);
+
+        if (! $ticket instanceof Ticket)
+        {
+            return "Ticket with id {$ticketId} not found.";
+        }
+
+        if (! Gate::forUser($user)->allows('view', $ticket))
+        {
+            return 'You do not have permission to view this ticket.';
+        }
+
+        $replies = $ticket->responses->map(function (TicketResponse $response): array
+        {
+            return [
+                'at' => optional($response->created_at)?->toDateTimeString(),
+                'author' => (string) ($response->user?->name ?? ''),
+                'internal' => (bool) $response->is_internal_note,
+                'message' => mb_substr(trim((string) $response->message), 0, 280),
+            ];
+        })->values()->all();
+
+        $payload = $this->ticketRow($ticket) + [
+            'description' => (string) $ticket->description,
+            'recent_replies' => $replies,
+            'url' => '/ticket/'.$ticket->id,
+        ];
+
+        $lines = [
+            'Ticket #'.$ticket->id.': '.$ticket->subject,
+            'Status: '.$ticket->status.' · Priority: '.$ticket->priority,
+            'Assignee: '.($ticket->assignedTo?->name ?? 'sin asignar'),
+            'Description: '.mb_substr(trim((string) $ticket->description), 0, 400),
+        ];
+
+        return $this->structuredToolResult(implode("\n", $lines), $payload);
+    }
+
+    private function updateTicketStatus(int $teamId, User $user, array $input): string
+    {
+        $team = Team::withoutGlobalScopes()->find($teamId);
+        if (! $team || ! $team->hasModule('tickets'))
+        {
+            return 'Tickets module is not enabled for this team.';
+        }
+
+        $ticketId = (int) ($input['ticket_id'] ?? 0);
+        $status = (string) ($input['status'] ?? '');
+        if (! in_array($status, ['open', 'in_progress', 'waiting_client', 'closed'], true))
+        {
+            return 'status must be open, in_progress, waiting_client, or closed.';
+        }
+
+        $ticket = Ticket::withoutGlobalScopes()->where('team_id', $teamId)->find($ticketId);
+        if (! $ticket instanceof Ticket)
+        {
+            return "Ticket with id {$ticketId} not found.";
+        }
+
+        if (! Gate::forUser($user)->allows('update', $ticket))
+        {
+            return 'You do not have permission to update this ticket.';
+        }
+
+        $data = ['status' => $status];
+        if ($status === 'closed')
+        {
+            $data['closed_at'] = now();
+        } elseif ($ticket->status === 'closed')
+        {
+            $data['closed_at'] = null;
+        }
+
+        $ticket->update($data);
+
+        return $this->truncate('Ticket #'.$ticket->id.' status set to '.$status.'.');
+    }
+
+    private function assignTicket(int $teamId, User $user, array $input): string
+    {
+        $team = Team::withoutGlobalScopes()->find($teamId);
+        if (! $team || ! $team->hasModule('tickets'))
+        {
+            return 'Tickets module is not enabled for this team.';
+        }
+
+        $ticketId = (int) ($input['ticket_id'] ?? 0);
+        $ticket = Ticket::withoutGlobalScopes()->where('team_id', $teamId)->find($ticketId);
+        if (! $ticket instanceof Ticket)
+        {
+            return "Ticket with id {$ticketId} not found.";
+        }
+
+        if (! Gate::forUser($user)->allows('update', $ticket))
+        {
+            return 'You do not have permission to assign this ticket.';
+        }
+
+        if ((bool) ($input['clear'] ?? false))
+        {
+            $ticket->update([
+                'assigned_to' => null,
+                'status' => $ticket->status === 'closed' ? 'closed' : 'open',
+            ]);
+
+            return $this->truncate('Ticket #'.$ticket->id.' unassigned.');
+        }
+
+        $assigneeId = isset($input['user_id']) ? (int) $input['user_id'] : 0;
+        if ($assigneeId < 1 && ! empty($input['assignee_email']))
+        {
+            $email = trim((string) $input['assignee_email']);
+            $assignee = User::query()
+                ->whereHas('teams', fn ($q) => $q->where('teams.id', $teamId))
+                ->where('email', $email)
+                ->first();
+            $assigneeId = $assignee ? (int) $assignee->id : 0;
+        }
+
+        if ($assigneeId < 1)
+        {
+            return 'Provide user_id or assignee_email (from list_team_users), or clear=true to unassign.';
+        }
+
+        $assignee = User::query()
+            ->whereHas('teams', fn ($q) => $q->where('teams.id', $teamId))
+            ->whereKey($assigneeId)
+            ->first();
+        if (! $assignee instanceof User)
+        {
+            return 'That user is not on this team.';
+        }
+
+        $ticket->update([
+            'assigned_to' => $assignee->id,
+            'status' => $ticket->status === 'closed' ? 'in_progress' : ($ticket->status === 'open' ? 'in_progress' : $ticket->status),
+        ]);
+
+        return $this->truncate('Ticket #'.$ticket->id.' assigned to '.$assignee->name.' (id '.$assignee->id.').');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function ticketRow(Ticket $ticket): array
+    {
+        return [
+            'id' => (int) $ticket->id,
+            'subject' => (string) $ticket->subject,
+            'status' => (string) $ticket->status,
+            'priority' => (string) $ticket->priority,
+            'requester' => (string) ($ticket->user?->name ?? ''),
+            'assignee' => (string) ($ticket->assignedTo?->name ?? ''),
+            'updated_at' => optional($ticket->updated_at)?->toDateTimeString(),
+            'url' => '/ticket/'.$ticket->id,
+        ];
     }
 
     private function listTemplates(int $teamId): string
