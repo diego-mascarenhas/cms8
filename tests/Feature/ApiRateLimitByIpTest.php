@@ -20,6 +20,9 @@ class ApiRateLimitByIpTest extends TestCase
         $this->postJson('/api/wordpress/webhook/1', [])
             ->assertNotFound();
 
+        $this->getJson('/api/chat/whatsapp-status')->assertUnauthorized();
+        $this->getJson('/api/chat/whatsapp-list')->assertUnauthorized();
+
         $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.10'])
             ->getJson('/api/user')
             ->assertUnauthorized();
