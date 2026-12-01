@@ -2366,7 +2366,7 @@ class ChatController extends Controller
         );
 
         $active = $contextService->getAssistantConversationForUser((int) $targetUserId, $teamId);
-        $guide = $this->assistantGuideFor($teamId, $active?->assistant_tool_flow_routing_key);
+        $guide = $this->assistantGuideFor($teamId);
 
         return response()->json([
             'messages' => array_map(fn ($m) => [
@@ -2408,7 +2408,7 @@ class ChatController extends Controller
             'messages' => [],
             'conversation' => $contextService->conversationPayload($conversation),
             'conversations' => $contextService->listAssistantConversations((int) $targetUserId, $teamId),
-            'guide' => $this->assistantGuideFor($teamId, null),
+            'guide' => $this->assistantGuideFor($teamId),
         ]);
     }
 
@@ -2435,7 +2435,7 @@ class ChatController extends Controller
         return response()->json([
             'success' => true,
             'conversations' => $contextService->listAssistantConversations((int) $targetUserId, $teamId),
-            'guide' => $this->assistantGuideFor($teamId, $active?->assistant_tool_flow_routing_key),
+            'guide' => $this->assistantGuideFor($teamId),
         ]);
     }
 
@@ -2485,7 +2485,7 @@ class ChatController extends Controller
             'conversation' => $contextService->conversationPayload($conversation),
             'messages' => $messages,
             'conversations' => $contextService->listAssistantConversations((int) $targetUserId, $teamId),
-            'guide' => $this->assistantGuideFor($teamId, $conversation->assistant_tool_flow_routing_key),
+            'guide' => $this->assistantGuideFor($teamId),
         ]);
     }
 
@@ -2530,20 +2530,20 @@ class ChatController extends Controller
             'closed_id' => (string) $closed->id,
             'conversation' => $active ? $contextService->conversationPayload($active) : null,
             'conversations' => $contextService->listAssistantConversations((int) $targetUserId, $teamId),
-            'guide' => $this->assistantGuideFor($teamId, $active?->assistant_tool_flow_routing_key),
+            'guide' => $this->assistantGuideFor($teamId),
         ]);
     }
 
     /**
      * @return array{title: string, copy: string, flow_routing_key: string|null, items: list<array{label: string, message: string}>}
      */
-    private function assistantGuideFor(?int $teamId, ?string $flowRoutingKey): array
+    private function assistantGuideFor(?int $teamId): array
     {
         $teamName = auth()->user()?->currentTeam?->name;
 
         return app(\App\Services\AssistantConversationGuideService::class)->forTeam(
             $teamId,
-            $flowRoutingKey,
+            null,
             is_string($teamName) ? $teamName : null,
         );
     }
