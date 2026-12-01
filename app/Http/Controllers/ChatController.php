@@ -253,9 +253,12 @@ class ChatController extends Controller
      * The expensive per-conversation work lives in {@see hydrateWhatsAppContacts()}, so callers can
      * slice this index first and only pay for the page they are about to show.
      *
+     * When `$withCrm` is false, CRM profiles are left null so {@see getChatList()} can exclude
+     * archives / apply filters / paginate before resolving contacts for the visible page only.
+     *
      * @return list<array{digits: string, phone: string, last_at: int, unread: int, crm: ?Contact}>
      */
-    private function whatsAppConversationIndex(?Request $request = null): array
+    private function whatsAppConversationIndex(?Request $request = null, bool $withCrm = true): array
     {
         $team = auth()->check() ? auth()->user()->currentTeam : null;
         if (! $team || ! $team->getWhatsAppFrom())
@@ -323,27 +326,34 @@ class ChatController extends Controller
             },
         ));
 
-        $crmByDigits = $this->crmContactsByChatDigits((int) $team->id, $digitsList);
+        $crmByDigits = $withCrm
+            ? $this->crmContactsByChatDigits((int) $team->id, $digitsList)
+            : [];
 
         $effectiveRequest = $request ?? request();
-        $filter = $effectiveRequest instanceof Request
+        $filter = $withCrm && $effectiveRequest instanceof Request
             ? $this->resolveWhatsAppListCrmStatusFilter($effectiveRequest)
             : ['mode' => 'all'];
         $leadStatusId = $filter['mode'] === 'all' ? null : $this->resolveLeadContactStatusId();
-        $categoryId = $effectiveRequest instanceof Request ? $effectiveRequest->integer('category_id') : 0;
+        $categoryId = $withCrm && $effectiveRequest instanceof Request
+            ? $effectiveRequest->integer('category_id')
+            : 0;
 
         $index = [];
         foreach ($digitsList as $digits)
         {
             $crm = $crmByDigits[$digits] ?? null;
-            $row = (object) ['crm_has_contact' => $crm !== null, 'crm_status_id' => $crm?->status_id];
-            if ($filter['mode'] !== 'all' && ! $this->contactRowMatchesCrmStatusFilter($row, (int) ($filter['status_id'] ?? 0), $leadStatusId))
+            if ($withCrm)
             {
-                continue;
-            }
-            if ($categoryId > 0 && ! $this->contactRowMatchesCategoryFilter($crm, $categoryId))
-            {
-                continue;
+                $row = (object) ['crm_has_contact' => $crm !== null, 'crm_status_id' => $crm?->status_id];
+                if ($filter['mode'] !== 'all' && ! $this->contactRowMatchesCrmStatusFilter($row, (int) ($filter['status_id'] ?? 0), $leadStatusId))
+                {
+                    continue;
+                }
+                if ($categoryId > 0 && ! $this->contactRowMatchesCategoryFilter($crm, $categoryId))
+                {
+                    continue;
+                }
             }
 
             $index[] = [
@@ -2013,19 +2023,11 @@ class ChatController extends Controller
             'category_id' => 'sometimes|integer|min:1',
         ]);
 
-        $index = $this->whatsAppConversationIndex($request);
         $team = auth()->user()?->currentTeam;
-        $webByContact = [];
-        if ($team)
-        {
-            $siteAssistant = app(SiteAssistantConversationService::class);
-            $webByContact = $siteAssistant->lastActivityByContactId(
-                $team,
-                $siteAssistant->allowedContactIdsFor($request->user()),
-            );
-            $index = $this->mergeIdentifiedWebIntoInboxIndex($index, $webByContact, $request);
-        }
+        $wantArchived = $request->boolean('archived');
+        $index = $this->whatsAppConversationIndex($request, withCrm: false);
         $archivedPhones = $team ? $archives->archivedPhoneSet((int) $team->id) : [];
+
         $archivedCount = 0;
         $archivedUnread = 0;
         foreach ($index as $row)
@@ -2038,11 +2040,40 @@ class ChatController extends Controller
             $archivedUnread += (int) $row['unread'];
         }
 
-        $wantArchived = $request->boolean('archived');
         $index = array_values(array_filter(
             $index,
             fn (array $row): bool => $wantArchived === isset($archivedPhones[$row['digits']]),
         ));
+
+        $index = $this->filterWhatsAppIndexByCrmRequest($index, $request, $team);
+
+        $webByContact = [];
+        $anonymousWebTotal = 0;
+        if ($team)
+        {
+            $siteAssistant = app(SiteAssistantConversationService::class);
+            $allowedContactIds = $siteAssistant->allowedContactIdsFor($request->user());
+            $anonymousWebTotal = $siteAssistant->anonymousSessionCountForTeam($team, $allowedContactIds);
+            $webByContact = $siteAssistant->lastActivityByContactId(
+                $team,
+                $allowedContactIds,
+                withCategories: $request->integer('category_id') > 0,
+            );
+            $index = $this->mergeIdentifiedWebIntoInboxIndex($index, $webByContact, $request);
+            if ($wantArchived)
+            {
+                $index = array_values(array_filter(
+                    $index,
+                    fn (array $row): bool => isset($archivedPhones[$row['digits']]),
+                ));
+            } else
+            {
+                $index = array_values(array_filter(
+                    $index,
+                    fn (array $row): bool => ! isset($archivedPhones[$row['digits']]),
+                ));
+            }
+        }
 
         $total = count($index);
         $unreadTotal = array_sum(array_column($index, 'unread'));
@@ -2050,6 +2081,11 @@ class ChatController extends Controller
         $limit = $request->filled('limit') ? $request->integer('limit') : null;
         $offset = $request->integer('offset');
         $page = $limit === null ? array_slice($index, $offset) : array_slice($index, $offset, $limit);
+
+        if ($team)
+        {
+            $page = $this->attachCrmToWhatsAppIndexPage($page, (int) $team->id);
+        }
 
         $whatsAppPage = array_values(array_filter(
             $page,
@@ -2133,10 +2169,158 @@ class ChatController extends Controller
             'unread_total' => $unreadTotal,
             'archived_count' => $archivedCount,
             'archived_unread' => $archivedUnread,
+            'anonymous_web_total' => $anonymousWebTotal,
             'has_more' => $nextOffset < $total,
             'next_offset' => $nextOffset,
             'contact_catalog' => $catalog,
         ]);
+    }
+
+    /**
+     * Apply category / CRM status filters using targeted contact queries instead of hydrating every thread.
+     *
+     * @param  list<array<string, mixed>>  $index
+     * @return list<array<string, mixed>>
+     */
+    private function filterWhatsAppIndexByCrmRequest(array $index, Request $request, ?Team $team): array
+    {
+        if ($index === [] || ! $team)
+        {
+            return $index;
+        }
+
+        $categoryId = $request->integer('category_id');
+        $filter = $this->resolveWhatsAppListCrmStatusFilter($request);
+        if ($categoryId <= 0 && $filter['mode'] === 'all')
+        {
+            return $index;
+        }
+
+        $allowedDigits = null;
+        if ($categoryId > 0)
+        {
+            $allowedDigits = $this->contactDigitsMatchingCategory((int) $team->id, $categoryId);
+        }
+
+        if ($filter['mode'] === 'status_id')
+        {
+            $statusId = (int) ($filter['status_id'] ?? 0);
+            $statusDigits = $this->contactDigitsMatchingStatus((int) $team->id, $statusId);
+            $leadStatusId = $this->resolveLeadContactStatusId();
+            $includeMissingCrm = $leadStatusId !== null && $statusId === $leadStatusId;
+            $anyCrmDigits = $includeMissingCrm ? $this->contactDigitsForTeam((int) $team->id) : [];
+
+            $index = array_values(array_filter(
+                $index,
+                function (array $row) use ($statusDigits, $includeMissingCrm, $anyCrmDigits): bool
+                {
+                    $digits = (string) $row['digits'];
+                    if (isset($statusDigits[$digits]))
+                    {
+                        return true;
+                    }
+
+                    return $includeMissingCrm && ! isset($anyCrmDigits[$digits]);
+                },
+            ));
+        }
+
+        if ($allowedDigits !== null)
+        {
+            $index = array_values(array_filter(
+                $index,
+                fn (array $row): bool => isset($allowedDigits[(string) $row['digits']]),
+            ));
+        }
+
+        return $index;
+    }
+
+    /**
+     * @return array<string, true>
+     */
+    private function contactDigitsMatchingCategory(int $teamId, int $categoryId): array
+    {
+        return $this->contactDigitsFromQuery(
+            Contact::query()
+                ->where('team_id', $teamId)
+                ->whereHas('categories', fn ($query) => $query->where('categories.id', $categoryId)),
+        );
+    }
+
+    /**
+     * @return array<string, true>
+     */
+    private function contactDigitsMatchingStatus(int $teamId, int $statusId): array
+    {
+        if ($statusId <= 0)
+        {
+            return [];
+        }
+
+        return $this->contactDigitsFromQuery(
+            Contact::query()
+                ->where('team_id', $teamId)
+                ->where('status_id', $statusId),
+        );
+    }
+
+    /**
+     * @return array<string, true>
+     */
+    private function contactDigitsForTeam(int $teamId): array
+    {
+        return $this->contactDigitsFromQuery(
+            Contact::query()->where('team_id', $teamId),
+        );
+    }
+
+    /**
+     * @param  \Illuminate\Database\Eloquent\Builder<\App\Models\Contact>  $query
+     * @return array<string, true>
+     */
+    private function contactDigitsFromQuery($query): array
+    {
+        $set = [];
+        foreach ($query->pluck('phone') as $phone)
+        {
+            $digits = preg_replace('/[^0-9]/', '', (string) $phone);
+            if ($digits !== '')
+            {
+                $set[$digits] = true;
+            }
+        }
+
+        return $set;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $page
+     * @return list<array<string, mixed>>
+     */
+    private function attachCrmToWhatsAppIndexPage(array $page, int $teamId): array
+    {
+        $digits = [];
+        foreach ($page as $row)
+        {
+            if (($row['channel'] ?? 'whatsapp') !== 'whatsapp')
+            {
+                continue;
+            }
+            $digits[] = (string) $row['digits'];
+        }
+
+        $crmByDigits = $this->crmContactsByChatDigits($teamId, array_values(array_unique($digits)));
+        foreach ($page as $i => $row)
+        {
+            if (($row['channel'] ?? 'whatsapp') !== 'whatsapp')
+            {
+                continue;
+            }
+            $page[$i]['crm'] = $crmByDigits[(string) $row['digits']] ?? null;
+        }
+
+        return $page;
     }
 
     /**
@@ -2147,9 +2331,19 @@ class ChatController extends Controller
     private function mergeIdentifiedWebIntoInboxIndex(array $index, array $webByContact, Request $request): array
     {
         $remaining = $webByContact;
+        $webByDigits = [];
+        foreach ($webByContact as $contactId => $web)
+        {
+            $digits = preg_replace('/[^0-9]/', '', (string) ($web['contact']->phone ?? ''));
+            if ($digits !== '')
+            {
+                $webByDigits[$digits] = (int) $contactId;
+            }
+        }
+
         foreach ($index as $i => $row)
         {
-            $contactId = $row['crm']?->id;
+            $contactId = $row['crm']?->id ?? ($webByDigits[$row['digits']] ?? null);
             if (! $contactId || ! isset($remaining[$contactId]))
             {
                 continue;

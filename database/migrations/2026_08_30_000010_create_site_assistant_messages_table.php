@@ -26,6 +26,7 @@ return new class extends Migration
             $table->index(['team_id', 'session_key', 'id'], 'sam_team_session_idx');
             $table->index(['team_id', 'created_at'], 'sam_team_created_idx');
             $table->index(['team_id', 'channel', 'id'], 'sam_team_channel_idx');
+            $table->index(['team_id', 'contact_id', 'id'], 'sam_team_contact_id_idx');
             $table->foreign('team_id')->references('id')->on('teams')->cascadeOnDelete();
             $table->foreign('automation_id')->references('id')->on('automations')->cascadeOnDelete();
             $table->foreign('session_id')->references('id')->on('automation_flow_sessions')->nullOnDelete();
