@@ -74,43 +74,34 @@ class TaskTimerApiTest extends TestCase
             ->assertJsonPath('data.0.workers.0.working', false);
     }
 
-    public function test_admin_starts_timer_for_collaborator_and_it_stops_at_the_estimate(): void
+    public function test_collaborator_logs_time_on_another_persons_task_past_the_estimate(): void
     {
         if (! Features::hasTeamFeatures())
         {
             $this->markTestSkipped('Jetstream team features disabled.');
         }
 
-        [$admin, $team, $token, $task] = $this->taskForAdmin();
+        [$admin, $team, , $task] = $this->taskForAdmin();
         $task->update(['estimated_hours' => 1]);
 
         $collaborator = User::factory()->create(['name' => 'Ana Colaboradora']);
         $collaborator->assignRole('collaborator');
         $team->users()->attach($collaborator, ['role' => 'collaborator']);
-
-        Time::withoutGlobalScope('team')->create([
-            'team_id' => $team->id,
-            'user_id' => $admin->id,
-            'task_id' => $task->id,
-            'start_time' => now()->subMinutes(40),
-            'end_time' => now(),
-        ]);
+        $collaborator->forceFill(['current_team_id' => $team->id])->save();
+        $token = $collaborator->createToken('collaborator-test')->plainTextToken;
 
         $started = now()->copy();
 
-        $response = $this->withHeader('Authorization', 'Bearer '.$token)
-            ->postJson('/api/tasks/'.$task->id.'/start', [
-                'user_id' => $collaborator->id,
-            ]);
-
-        $response->assertCreated()
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/tasks/'.$task->id.'/start')
+            ->assertCreated()
             ->assertJsonPath('data.user_id', $collaborator->id)
-            ->assertJsonPath('data.user_name', 'Ana Colaboradora');
+            ->assertJsonPath('data.user_name', 'Ana Colaboradora')
+            ->assertJsonPath('data.stops_at', null);
 
-        $stopsAt = Carbon::parse($response->json('data.stops_at'));
-        $this->assertEqualsWithDelta($started->copy()->addMinutes(20)->getTimestamp(), $stopsAt->getTimestamp(), 2);
+        $this->assertSame($admin->id, $task->fresh()->responsible_id);
 
-        Carbon::setTestNow($started->copy()->addMinutes(25));
+        Carbon::setTestNow($started->copy()->addMinutes(90));
         $this->artisan('tasks:cap-timers')->assertSuccessful();
 
         $entry = Time::withoutGlobalScope('team')
@@ -118,8 +109,8 @@ class TaskTimerApiTest extends TestCase
             ->where('user_id', $collaborator->id)
             ->first();
 
-        $this->assertNotNull($entry?->end_time);
-        $this->assertEqualsWithDelta(1200, (int) $entry->duration_seconds, 2);
+        $this->assertNull($entry?->end_time);
+        $this->assertSame($admin->id, $task->fresh()->responsible_id);
     }
 
     public function test_admin_starts_timer_for_employee(): void

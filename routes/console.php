@@ -262,12 +262,6 @@ Schedule::command('performance-insights:generate')
     ->withoutOverlapping(120)
     ->runInBackground();
 
-Schedule::command('tasks:cap-timers')
-    ->everyMinute()
-    ->name('tasks-cap-timers')
-    ->description('Stop task timers that have reached the estimated time')
-    ->withoutOverlapping();
-
 Schedule::command('sentiment:compute-daily')
     ->dailyAt('06:20')
     ->name('sentiment-compute-daily')

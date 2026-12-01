@@ -250,7 +250,7 @@ class TimeController extends Controller
 
         // Verificar que el usuario tiene acceso a la tarea
         $task = \App\Models\Task::findOrFail($validated['task_id']);
-        if ($task->responsible_id !== $request->user()->id && ! $request->user()->hasRole('admin'))
+        if ($request->user()->hasRole('client') && ! $request->user()->hasAnyRole(['admin', 'root', 'collaborator', 'employee', 'developer', 'technical', 'editor']))
         {
             return response()->json([
                 'success' => false,
