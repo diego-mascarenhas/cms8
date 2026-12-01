@@ -121,4 +121,53 @@ class AssistantCustomerText
 
         return 'Dale. ¿Me contás un poco más para armarlo?';
     }
+
+    /**
+     * Pull markdown images out of the reply so the UI can render them (never show the raw URL path).
+     *
+     * @return array{text: string, attachments: list<array{url: string, name: string, content_type: string|null, size: int|null}>}
+     */
+    public static function extractEmbeddedImages(string $text): array
+    {
+        $attachments = [];
+        $cleaned = preg_replace_callback(
+            '/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/u',
+            function (array $matches) use (&$attachments): string
+            {
+                $url = trim($matches[2]);
+                $name = trim($matches[1]);
+                if ($url === '')
+                {
+                    return '';
+                }
+
+                foreach ($attachments as $existing)
+                {
+                    if (($existing['url'] ?? '') === $url)
+                    {
+                        return '';
+                    }
+                }
+
+                $attachments[] = [
+                    'url' => $url,
+                    'name' => $name !== '' ? $name : 'Producto',
+                    'content_type' => 'image/jpeg',
+                    'size' => null,
+                ];
+
+                return '';
+            },
+            $text,
+        ) ?? $text;
+
+        $cleaned = preg_replace('/[ \t]+\n/u', "\n", $cleaned) ?? $cleaned;
+        $cleaned = preg_replace("/\n{3,}/u", "\n\n", $cleaned) ?? $cleaned;
+        $cleaned = preg_replace('/[ \t]{2,}/u', ' ', $cleaned) ?? $cleaned;
+
+        return [
+            'text' => trim($cleaned),
+            'attachments' => $attachments,
+        ];
+    }
 }

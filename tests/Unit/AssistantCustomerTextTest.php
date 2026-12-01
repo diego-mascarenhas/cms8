@@ -7,6 +7,23 @@ use PHPUnit\Framework\TestCase;
 
 class AssistantCustomerTextTest extends TestCase
 {
+    public function test_extract_embedded_images_removes_markdown_and_keeps_caption_text(): void
+    {
+        $raw = 'Claro, acá está la foto del Filtro de aire (FIL-021): ![Filtro de aire](https://revisionalpha.com/storage/products/filtro-aire.jpg) ¿Algo más?';
+        $extracted = AssistantCustomerText::extractEmbeddedImages($raw);
+
+        $this->assertSame(
+            'Claro, acá está la foto del Filtro de aire (FIL-021): ¿Algo más?',
+            $extracted['text'],
+        );
+        $this->assertCount(1, $extracted['attachments']);
+        $this->assertSame('Filtro de aire', $extracted['attachments'][0]['name']);
+        $this->assertSame(
+            'https://revisionalpha.com/storage/products/filtro-aire.jpg',
+            $extracted['attachments'][0]['url'],
+        );
+    }
+
     public function test_strips_echoed_flow_committed_marker(): void
     {
         $raw = 'FLOW_COMMITTED:{"routing_key":"chat:assistantpresupuesto","label":"Pedido de presupuesto"}';

@@ -280,12 +280,16 @@ class ChatAssistantReplyService
             $tools,
             $flowRoutedTo,
         );
+        $embeddedImageAttachments = [];
         if ($reply['success'] ?? false)
         {
             $rawText = (string) ($reply['text'] ?? '');
             $committedFromText = AssistantCustomerText::parseCommittedPayload($rawText);
             $leakedTool = AssistantCustomerText::leakedToolName($rawText);
             $reply['text'] = AssistantCustomerText::stripMachineMarkers($rawText);
+            $extractedImages = AssistantCustomerText::extractEmbeddedImages((string) ($reply['text'] ?? ''));
+            $reply['text'] = $extractedImages['text'];
+            $embeddedImageAttachments = $extractedImages['attachments'];
             $committedKey = $this->routingKeyCommittedViaTools($reply['tool_results'] ?? []);
             if ($committedKey === null && $teamId !== null && isset($committedFromText['routing_key']))
             {
@@ -317,7 +321,10 @@ class ChatAssistantReplyService
 
         if ($teamId !== null && ($reply['success'] ?? false))
         {
-            $reply['attachments'] = $this->assistantTools->pullDisplayMediaAttachments();
+            $reply['attachments'] = $this->mergeDisplayAttachments(
+                $this->assistantTools->pullDisplayMediaAttachments(),
+                $embeddedImageAttachments,
+            );
             $toon = $this->assistantTools->consumeToonMetrics();
             TokenUsageLogService::logFromAiResponse(
                 (int) $teamId,
@@ -928,7 +935,7 @@ EOT;
 
 Quien escribe es del **equipo** (admin o colaborador), **no** el comprador.
 
-- Podés mostrar el catálogo (`list_product_catalog` / `search_products`) para ayudar a armar una venta o cotizar. Si el producto tiene `image_url` / `has_image`, la foto se muestra sola en este chat: no digas que la enviaste por WhatsApp.
+- Podés mostrar el catálogo (`list_product_catalog` / `search_products`) para ayudar a armar una venta o cotizar. Si el producto tiene `image_url` / `has_image`, la foto se muestra sola en este chat: no digas que la enviaste por WhatsApp y **nunca** pegues markdown `![...](url)` ni la URL de la imagen en el texto.
 - **Nunca** trates este chat como el carrito del operador. No digas «agregué a tu carrito», «¿finalizamos?» ni «tu pedido» como si el admin fuera el cliente.
 - `add_to_whatsapp_cart`, `view_whatsapp_cart`, `confirm_whatsapp_order` y `send_product_image` requieren el **teléfono del cliente** en un hilo de WhatsApp con ese destinatario. Sin destinatario: **no inventes** que se agregó o confirmó nada; pedí qué cliente (nombre o WhatsApp) o que abran el chat de ese cliente.
 - Si piden «agregá X al carrito», preguntá **de qué cliente** es el carrito. El carrito vive en el WhatsApp de esa persona, no en el del admin.
@@ -1109,5 +1116,47 @@ EOT;
             'tool_results' => [],
             'meta' => [],
         ];
+    }
+
+    /**
+     * @param  list<array{url: string, name: string, content_type?: string|null, size?: int|null}>  $left
+     * @param  list<array{url: string, name: string, content_type?: string|null, size?: int|null}>  $right
+     * @return list<array{url: string, name: string, content_type: string|null, size: int|null}>
+     */
+    private function mergeDisplayAttachments(array $left, array $right): array
+    {
+        $merged = [];
+        foreach (array_merge($left, $right) as $attachment)
+        {
+            if (! is_array($attachment))
+            {
+                continue;
+            }
+
+            $url = trim((string) ($attachment['url'] ?? ''));
+            $name = trim((string) ($attachment['name'] ?? ''));
+            if ($url === '' || $name === '')
+            {
+                continue;
+            }
+
+            foreach ($merged as $existing)
+            {
+                if ($existing['url'] === $url)
+                {
+                    continue 2;
+                }
+            }
+
+            $size = $attachment['size'] ?? null;
+            $merged[] = [
+                'url' => $url,
+                'name' => $name,
+                'content_type' => isset($attachment['content_type']) ? (string) $attachment['content_type'] : null,
+                'size' => is_numeric($size) ? (int) $size : null,
+            ];
+        }
+
+        return $merged;
     }
 }

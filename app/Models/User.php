@@ -454,6 +454,14 @@ class User extends Authenticatable
                 return null;
             }
 
+            $info = @getimagesize($tempPath);
+
+            // Already framed by the client editor — keep the user's crop.
+            if (is_array($info) && ($info[0] ?? 0) === 1600 && ($info[1] ?? 0) === 480)
+            {
+                return null;
+            }
+
             $tempCropped = sys_get_temp_dir().'/cover_photo_'.uniqid().'.jpg';
 
             Image::load($tempPath)
