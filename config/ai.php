@@ -126,8 +126,8 @@ return [
 
     'caching' => [
         'embeddings' => [
-            'cache' => false,
-            'store' => env('CACHE_STORE', 'database'),
+            'cache' => filter_var(env('AI_EMBEDDINGS_CACHE', false), FILTER_VALIDATE_BOOLEAN),
+            'store' => env('AI_EMBEDDINGS_CACHE_STORE', 'redis'),
         ],
     ],
 
