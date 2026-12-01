@@ -14,6 +14,7 @@ use App\Models\Time;
 use App\Models\User;
 use App\Services\CursorCloudAgentService;
 use App\Support\TaskImageOptimizer;
+use App\Support\TaskTimeBudget;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -835,6 +836,18 @@ class TaskController extends Controller
             return $logger;
         }
 
+        TaskTimeBudget::cap($task);
+
+        $remaining = TaskTimeBudget::remainingSeconds($task);
+
+        if ($remaining !== null && $remaining <= 0)
+        {
+            return response()->json([
+                'success' => false,
+                'message' => __('La tarea ya alcanzó el tiempo estimado.'),
+            ], 422);
+        }
+
         $activeTime = $this->openTimer($task, $logger->id);
 
         if ($activeTime)
@@ -910,8 +923,17 @@ class TaskController extends Controller
             ], 400);
         }
 
-        $activeTime->update(['end_time' => now()]);
-        $activeTime->calculateDuration();
+        $exhaustion = TaskTimeBudget::exhaustionAt($task);
+
+        if ($exhaustion && $exhaustion->lessThanOrEqualTo(now()))
+        {
+            TaskTimeBudget::cap($task);
+            $activeTime->refresh();
+        } else
+        {
+            $activeTime->update(['end_time' => now()]);
+            $activeTime->calculateDuration();
+        }
 
         $duration = (int) $activeTime->duration_seconds;
 
@@ -985,6 +1007,7 @@ class TaskController extends Controller
     private function timerPayload(Task $task, Time $time): array
     {
         $time->loadMissing('user');
+        $stopsAt = TaskTimeBudget::exhaustionAt($task);
 
         return [
             'time_id' => $time->id,
@@ -992,7 +1015,7 @@ class TaskController extends Controller
             'user_id' => $time->user_id,
             'user_name' => $time->user?->name,
             'started_at' => $time->start_time->toIso8601String(),
-            'stops_at' => null,
+            'stops_at' => $stopsAt?->toIso8601String(),
             'status' => [
                 'id' => $task->status?->id,
                 'name' => $task->status?->name,

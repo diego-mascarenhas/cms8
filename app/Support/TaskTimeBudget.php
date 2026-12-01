@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\Task;
 use App\Models\Time;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -88,11 +89,31 @@ class TaskTimeBudget
     }
 
     /**
-     * The estimate is a guide. A running timer stays open until the person stops it.
+     * Close open timers so the task total does not pass the estimate.
      */
     public static function cap(Task $task): int
     {
-        return 0;
+        $exhaustion = self::exhaustionAt($task);
+
+        if (! $exhaustion instanceof CarbonInterface || $exhaustion->greaterThan(now()))
+        {
+            return 0;
+        }
+
+        $stopped = 0;
+
+        foreach (self::openTimers($task->id) as $time)
+        {
+            $end = $exhaustion->greaterThan($time->start_time)
+                ? $exhaustion->copy()
+                : $time->start_time->copy();
+
+            $time->end_time = $end;
+            $time->calculateDuration();
+            $stopped++;
+        }
+
+        return $stopped;
     }
 
     public static function capOverdue(): int
