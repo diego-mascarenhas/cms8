@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Contracts\WhatsAppGateway;
 use App\Enums\ContactInteractionType;
 use App\Enums\ProductCatalogStatus;
+use App\Helpers\Helpers;
 use App\Helpers\ShopCustomerPrices;
 use App\Helpers\WhatsAppCartSessionKey;
 use App\Helpers\WhatsAppLastOfferedProduct;
@@ -14,8 +15,13 @@ use App\Jobs\PushCalendarEventToGoogleJob;
 use App\Models\CalendarEvent;
 use App\Models\Category;
 use App\Models\Contact;
+use App\Models\ContactIntent;
 use App\Models\ContactInteraction;
+use App\Models\ContactSentiment;
+use App\Models\ContactSentimentHistory;
 use App\Models\ContactStatus;
+use App\Models\Enterprise;
+use App\Models\Invoice;
 use App\Models\Message;
 use App\Models\Module;
 use App\Models\Opportunity;
@@ -31,8 +37,10 @@ use App\Models\Template;
 use App\Models\Ticket;
 use App\Models\TicketResponse;
 use App\Models\User;
+use App\Services\Contacts\ContactLastTouchService;
 use App\Services\Contacts\TeamContactMatcher;
 use App\Services\Finance\InvoiceAnalyticsService;
+use App\Services\Finance\InvoiceSummaryService;
 use App\Services\Hosting\RehearsalChatOutbox;
 use App\Services\WhatsApp\LocalWhatsAppGateway;
 use App\Services\WhatsApp\WhatsAppCustomerServiceWindow;
@@ -40,6 +48,7 @@ use App\Support\AssistantCreatedMessageRedirect;
 use App\Support\AssistantTaskStatusUpdate;
 use App\Support\CalendarEventDateTimeParser;
 use App\Support\MeetRoomLink;
+use App\Support\SearchNormalizer;
 use App\Support\TeamTaskBoardResolver;
 use App\Support\WhatsAppProductRelevanceSearch;
 use Illuminate\Support\Carbon;
@@ -472,7 +481,7 @@ class AssistantToolsService
             ],
             [
                 'name' => 'search_contacts',
-                'description' => 'Search CRM contacts by name, email, or phone. Use BEFORE create_contact or create_calendar_event when the user names a person (e.g. "Francisco Caballero") — returns id, full name, email, phone. Never ask the user for a contact id; use this tool instead.',
+                'description' => 'Search CRM contacts by name, email, or phone. Use BEFORE create_contact or create_calendar_event when the user names a person (e.g. "Francisco Caballero") — returns id, full name, email, phone. Never ask the user for a contact id; use this tool instead. Do NOT use this for company/client lookups (e.g. "cliente Toro Logística"): use search_clients.',
                 'input_schema' => [
                     'type' => 'object',
                     'properties' => [
@@ -483,8 +492,20 @@ class AssistantToolsService
                 ],
             ],
             [
+                'name' => 'search_clients',
+                'description' => 'Search billing clients / enterprises (empresas) by name, email, phone, or Stripe customer code (cus_…). Same results as the navbar Clientes search. Use when the user says "cliente", "empresa", "cuenta" or pastes a cus_ code — not for people/contacts.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'query' => ['type' => 'string', 'description' => 'Client name, email, phone, or Stripe code (cus_…)'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max results (default 10, max 25)'],
+                    ],
+                    'required' => ['query'],
+                ],
+            ],
+            [
                 'name' => 'get_contact_detail',
-                'description' => 'Get detailed information for one CRM contact. Provide contact_id when available; otherwise pass query (name, email, or phone) to resolve one match and return full detail.',
+                'description' => 'Get detailed information for one CRM contact including status, categories, notes, emotional sentiment (estado emocional), and purchase/support intent (intención). Provide contact_id when available; otherwise pass query (name, email, or phone).',
                 'input_schema' => [
                     'type' => 'object',
                     'properties' => [
@@ -492,6 +513,88 @@ class AssistantToolsService
                         'query' => ['type' => 'string', 'description' => 'Name, email, or phone when contact_id is unknown'],
                     ],
                     'required' => [],
+                ],
+            ],
+            [
+                'name' => 'get_sentiment_summary',
+                'description' => 'Team-wide distribution of contact emotional sentiment (estado emocional): Muy Negativo, Negativo, Neutral, Positivo, Muy Positivo — same chart as the dashboard. Use when they ask about sentimiento, humor, mood, estado emocional, or how contacts feel overall. Never say the CRM has no emotional state field.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [],
+                    'required' => [],
+                ],
+            ],
+            [
+                'name' => 'list_contacts_by_sentiment',
+                'description' => 'List CRM contacts whose current sentiment matches a mood (id 1–5 or label like Negativo / Positivo). Use after get_sentiment_summary when they want who is angry, happy, etc.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'sentiment' => [
+                            'type' => 'string',
+                            'description' => 'Sentiment id (1-5) or label: Muy Negativo, Negativo, Neutral, Positivo, Muy Positivo (accents optional).',
+                        ],
+                        'limit' => ['type' => 'integer', 'description' => 'Max contacts (default 15, max 40)'],
+                    ],
+                    'required' => ['sentiment'],
+                ],
+            ],
+            [
+                'name' => 'get_intent_summary',
+                'description' => 'Team-wide distribution of contact intent (intención del cliente): Comprar, Actualizar, Resolver, Cancelar, Otro, Poco clara — same as the dashboard intent widgets. Use for «intención», «quieren comprar», «quién quiere cancelar». Never say the CRM has no intent field.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [],
+                    'required' => [],
+                ],
+            ],
+            [
+                'name' => 'list_contacts_by_intent',
+                'description' => 'List CRM contacts whose current intent matches a key/label (buy/Comprar, update/Actualizar, work/Resolver, cancel/Cancelar, other/Otro, unclear/Poco clara). Use after get_intent_summary.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'intent' => [
+                            'type' => 'string',
+                            'description' => 'Intent id, key (buy, update, work, cancel, other, unclear) or Spanish label (Comprar, Actualizar, Resolver, Cancelar, Otro, Poco clara).',
+                        ],
+                        'limit' => ['type' => 'integer', 'description' => 'Max contacts (default 15, max 40)'],
+                    ],
+                    'required' => ['intent'],
+                ],
+            ],
+            [
+                'name' => 'get_contact_last_touch',
+                'description' => 'When was the last time this person contacted us (inbound) and when we last contacted them (outbound). Use for «cuándo me contactó X», «última vez que hablamos con…», «hace cuánto que no nos escribe». Resolve by contact_id or query (name/email/phone).',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'contact_id' => ['type' => 'integer', 'description' => 'Contact ID when known'],
+                        'query' => ['type' => 'string', 'description' => 'Name, email, or phone when contact_id is unknown'],
+                    ],
+                    'required' => [],
+                ],
+            ],
+            [
+                'name' => 'list_contacts_by_last_touch',
+                'description' => 'List contacts by last inbound/outbound activity. direction=outbound + mode=stale: we have not contacted them in X days. direction=inbound + mode=stale: they have not contacted us in X days. mode=recent: touched within the last X days (e.g. who wrote to us recently).',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'direction' => [
+                            'type' => 'string',
+                            'description' => 'outbound (we contacted them) or inbound (they contacted us)',
+                            'enum' => ['outbound', 'inbound'],
+                        ],
+                        'days' => ['type' => 'integer', 'description' => 'Number of days (1-365)'],
+                        'mode' => [
+                            'type' => 'string',
+                            'description' => 'stale (no touch in that many days, default) or recent (touched within that many days)',
+                            'enum' => ['stale', 'recent'],
+                        ],
+                        'limit' => ['type' => 'integer', 'description' => 'Max contacts (default 20, max 40)'],
+                    ],
+                    'required' => ['direction', 'days'],
                 ],
             ],
             [
@@ -618,6 +721,42 @@ class AssistantToolsService
                         'year' => ['type' => 'integer', 'description' => 'Base year for averages (default: current year)'],
                     ],
                     'required' => ['multiplier'],
+                ],
+            ],
+            [
+                'name' => 'get_invoice_summary',
+                'description' => 'Team-wide accounting snapshot from local invoices: unpaid, overdue, collected (last 30 days), credit notes, and drafts — same KPI cards as the Facturas list. Use for «facturas impagas del equipo», «cuánto nos deben», «resumen de cobros», «estado de cuenta del mes» without naming a client.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [],
+                    'required' => [],
+                ],
+            ],
+            [
+                'name' => 'list_invoices',
+                'description' => 'List team invoices (sales by default) with optional filter and optional client. Use for unpaid/overdue/collected/draft lists, or a client account («facturas de Toro Logística», «estado de cuenta de Acme»). Prefer this over hosting_unpaid_invoices in staff Agent (that tool needs a WhatsApp contact thread). Never invent amounts or payment URLs — paste tool results.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'filter' => [
+                            'type' => 'string',
+                            'description' => 'unpaid (default), overdue, collected, credit_notes, draft, or all',
+                            'enum' => ['unpaid', 'overdue', 'collected', 'credit_notes', 'draft', 'all'],
+                        ],
+                        'client_query' => [
+                            'type' => 'string',
+                            'description' => 'Optional client/enterprise name, email, phone, or Stripe cus_ code (same as search_clients).',
+                        ],
+                        'enterprise_id' => [
+                            'type' => 'integer',
+                            'description' => 'Optional enterprise id when already known from search_clients.',
+                        ],
+                        'limit' => [
+                            'type' => 'integer',
+                            'description' => 'Max rows to return (default 15, max 40).',
+                        ],
+                    ],
+                    'required' => [],
                 ],
             ],
             [
@@ -1363,7 +1502,14 @@ class AssistantToolsService
                 'list_contact_statuses' => $this->listContactStatuses(),
                 'get_contact_categories' => $this->getContactCategories($teamId, $user, $input),
                 'search_contacts' => $this->searchContacts($teamId, $user, $input),
+                'search_clients' => $this->searchClients($teamId, $user, $input),
                 'get_contact_detail' => $this->getContactDetail($teamId, $user, $input),
+                'get_sentiment_summary' => $this->getSentimentSummary($teamId, $user),
+                'list_contacts_by_sentiment' => $this->listContactsBySentiment($teamId, $user, $input),
+                'get_intent_summary' => $this->getIntentSummary($teamId, $user),
+                'list_contacts_by_intent' => $this->listContactsByIntent($teamId, $user, $input),
+                'get_contact_last_touch' => $this->getContactLastTouch($teamId, $user, $input),
+                'list_contacts_by_last_touch' => $this->listContactsByLastTouch($teamId, $user, $input),
                 'create_contact' => $this->createContact($teamId, $user, $input),
                 'assign_contact_to_category' => $this->assignContactToCategory($teamId, $user, $input),
                 'update_contact' => $this->updateContact($teamId, $user, $input),
@@ -1372,6 +1518,8 @@ class AssistantToolsService
                 'get_financial_projection' => $this->getFinancialProjection($teamId, $input),
                 'get_financial_category_breakdown' => $this->getFinancialCategoryBreakdown($teamId, $input),
                 'run_financial_growth_scenario' => $this->runFinancialGrowthScenario($teamId, $input),
+                'get_invoice_summary' => $this->getInvoiceSummary($teamId, $user),
+                'list_invoices' => $this->listInvoices($teamId, $user, $input),
                 'send_whatsapp_message' => $this->sendWhatsAppMessage($user, $input),
                 'create_task' => $this->createTask($teamId, $user->id, $input),
                 'search_tasks' => $this->searchTasks($teamId, $input),
@@ -1484,6 +1632,75 @@ class AssistantToolsService
         return "CRM contact statuses (estado del contacto / lifecycle; use contact_status_name in create_message or update_message — exact name):\n".$lines;
     }
 
+    private function searchClients(int $teamId, User $user, array $input): string
+    {
+        Log::info('AssistantToolsService search_clients start', [
+            'team_id' => $teamId,
+            'user_id' => $user->id,
+            'query' => isset($input['query']) ? (string) $input['query'] : null,
+            'limit' => isset($input['limit']) ? (int) $input['limit'] : null,
+        ]);
+
+        if (! Gate::forUser($user)->allows('viewAny', Enterprise::class))
+        {
+            return 'You do not have permission to list clients.';
+        }
+
+        $query = trim((string) ($input['query'] ?? ''));
+        if ($query === '')
+        {
+            return 'query is required (client name, email, phone, or Stripe cus_ code).';
+        }
+
+        $limit = isset($input['limit']) ? (int) $input['limit'] : 10;
+        $limit = max(1, min(25, $limit));
+
+        $clientsQuery = Enterprise::query()
+            ->where('team_id', $teamId)
+            ->select(['id', 'name', 'code', 'email', 'phone']);
+        SearchNormalizer::applyEnterpriseNavbarConditions($clientsQuery, $query);
+
+        $clients = $clientsQuery->limit($limit)->get();
+
+        if ($clients->isEmpty())
+        {
+            Log::info('AssistantToolsService search_clients no matches', [
+                'team_id' => $teamId,
+                'user_id' => $user->id,
+                'query' => $query,
+            ]);
+
+            return $this->truncate('No clients found for "'.$query.'". Try another spelling or the Stripe code (cus_…).');
+        }
+
+        $rows = $clients->map(function (Enterprise $client)
+        {
+            return [
+                'id' => (int) $client->id,
+                'name' => (string) $client->name,
+                'code' => (string) ($client->code ?: ''),
+                'email' => (string) ($client->email ?: ''),
+                'phone' => $client->phone ? (string) $client->phone : '',
+                'url' => '/client/'.$client->id,
+            ];
+        })->values()->all();
+
+        $count = $clients->count();
+        $header = $count === 1
+            ? 'Found 1 client:'
+            : "Found {$count} clients:";
+
+        Log::info('AssistantToolsService search_clients success', [
+            'team_id' => $teamId,
+            'user_id' => $user->id,
+            'query' => $query,
+            'matches_count' => $count,
+            'match_ids' => $clients->pluck('id')->map(fn ($id) => (int) $id)->values()->all(),
+        ]);
+
+        return $this->structuredToolResult($header, ['clients' => $rows]);
+    }
+
     private function searchContacts(int $teamId, User $user, array $input): string
     {
         Log::info('AssistantToolsService search_contacts start', [
@@ -1572,7 +1789,7 @@ class AssistantToolsService
         {
             $contact = Contact::withoutGlobalScopes()
                 ->where('team_id', $teamId)
-                ->with(['status', 'categories:id,name'])
+                ->with(['status', 'categories:id,name', 'currentSentiment.sentiment', 'currentSentiment.intent'])
                 ->find($contactId);
         } else
         {
@@ -1608,7 +1825,7 @@ class AssistantToolsService
 
             $contact = Contact::withoutGlobalScopes()
                 ->where('team_id', $teamId)
-                ->with(['status', 'categories:id,name'])
+                ->with(['status', 'categories:id,name', 'currentSentiment.sentiment', 'currentSentiment.intent'])
                 ->find((int) $matches->first()->id);
         }
 
@@ -1631,11 +1848,21 @@ class AssistantToolsService
             ->values()
             ->all();
         $notes = is_object($contact->data ?? null) ? (string) ($contact->data->notes ?? '') : '';
+        $mood = $contact->currentSentiment?->sentiment;
+        $intent = $contact->currentSentiment?->intent;
+        $sentimentLabel = $mood !== null
+            ? trim(($mood->emoji ?? '').' '.(string) $mood->name)
+            : 'N/A';
+        $intentLabel = $intent instanceof ContactIntent
+            ? trim($intent->emoji.' '.$intent->displayName().' ('.$intent->key.')')
+            : 'N/A';
         $details = [
             "Contact detail: {$fullName} (id: {$contact->id})",
             'Email: '.($contact->email ?: 'N/A'),
             'Phone: '.($contact->phone ? (string) $contact->phone : 'N/A'),
             'Status: '.($contact->status->name ?? 'N/A'),
+            'Sentiment: '.$sentimentLabel,
+            'Intent: '.$intentLabel,
             'Categories: '.($categories !== [] ? implode(', ', $categories) : 'N/A'),
             'Notes: '.($notes !== '' ? $notes : 'N/A'),
             'Profile URL: '.route('contact.show', $contact->id),
@@ -1648,6 +1875,446 @@ class AssistantToolsService
         ]);
 
         return $this->truncate(implode("\n", $details));
+    }
+
+    private function getSentimentSummary(int $teamId, User $user): string
+    {
+        if (! Gate::forUser($user)->allows('viewAny', Contact::class))
+        {
+            return 'You do not have permission to list contacts.';
+        }
+
+        $team = Team::withoutGlobalScopes()->find($teamId);
+        if (! $team instanceof Team)
+        {
+            return 'Team not found.';
+        }
+
+        $chart = app(ContactDailySentimentService::class)->chartDataForTeam($team);
+        $rows = [];
+        $lines = ['Distribución de sentimiento (estado emocional) del equipo:'];
+
+        foreach ($chart as $index => $row)
+        {
+            $id = $index + 1;
+            $label = (string) ($row['label'] ?? '');
+            $count = (int) ($row['count'] ?? 0);
+            $emoji = match ($id)
+            {
+                1 => '😡',
+                2 => '🙁',
+                3 => '😐',
+                4 => '🙂',
+                5 => '🥳',
+                default => '🤔',
+            };
+            $lines[] = '- '.$emoji.' '.$label.': '.$count;
+            $rows[] = [
+                'id' => $id,
+                'label' => $label,
+                'emoji' => $emoji,
+                'count' => $count,
+            ];
+        }
+
+        $total = array_sum(array_column($rows, 'count'));
+        $lines[] = '';
+        $lines[] = 'Contactos con sentimiento registrado: '.$total.'. Para ver quiénes, usá list_contacts_by_sentiment.';
+
+        return $this->structuredToolResult(implode("\n", $lines), [
+            'sentiment' => $rows,
+            'total_with_sentiment' => $total,
+        ]);
+    }
+
+    private function listContactsBySentiment(int $teamId, User $user, array $input): string
+    {
+        if (! Gate::forUser($user)->allows('viewAny', Contact::class))
+        {
+            return 'You do not have permission to list contacts.';
+        }
+
+        $sentimentId = $this->resolveSentimentId((string) ($input['sentiment'] ?? ''));
+        if ($sentimentId === null)
+        {
+            return 'sentiment is required: use 1-5 or a label (Muy Negativo, Negativo, Neutral, Positivo, Muy Positivo).';
+        }
+
+        $mood = ContactSentiment::query()->find($sentimentId);
+        $moodLabel = $mood !== null
+            ? trim(($mood->emoji ?? '').' '.(string) $mood->name)
+            : (string) $sentimentId;
+
+        $limit = isset($input['limit']) ? (int) $input['limit'] : 15;
+        $limit = max(1, min(40, $limit));
+
+        $query = Contact::withoutGlobalScopes()
+            ->where('team_id', $teamId)
+            ->whereHas('currentSentiment', function ($q) use ($sentimentId): void
+            {
+                $q->where('sentiment_id', $sentimentId);
+            })
+            ->with(['status:id,name', 'currentSentiment.sentiment'])
+            ->orderBy('name')
+            ->orderBy('id');
+
+        $total = (int) (clone $query)->count();
+        $contacts = $query->limit($limit)->get(['id', 'name', 'surname', 'email', 'phone', 'status_id']);
+
+        if ($contacts->isEmpty())
+        {
+            return $this->truncate('No contacts currently marked as '.$moodLabel.'.');
+        }
+
+        $rows = $contacts->map(function (Contact $contact): array
+        {
+            $fullName = trim($contact->name.' '.($contact->surname ?? ''));
+
+            return [
+                'id' => (int) $contact->id,
+                'name' => $fullName,
+                'email' => (string) ($contact->email ?: ''),
+                'phone' => $contact->phone ? (string) $contact->phone : '',
+                'status' => (string) ($contact->status?->name ?? ''),
+                'url' => '/contact/'.$contact->id,
+            ];
+        })->values()->all();
+
+        return $this->structuredToolResult(
+            'Found '.$total.' contact(s) with sentiment '.$moodLabel.' (showing '.count($rows).'):',
+            [
+                'sentiment_id' => $sentimentId,
+                'sentiment' => $moodLabel,
+                'total_matching' => $total,
+                'contacts' => $rows,
+            ],
+        );
+    }
+
+    private function resolveSentimentId(string $raw): ?int
+    {
+        $value = Str::lower(trim($raw));
+        $value = str_replace(['á', 'é', 'í', 'ó', 'ú'], ['a', 'e', 'i', 'o', 'u'], $value);
+        $value = preg_replace('/\s+/u', ' ', $value) ?? $value;
+
+        if ($value === '')
+        {
+            return null;
+        }
+
+        if (ctype_digit($value))
+        {
+            $id = (int) $value;
+
+            return ($id >= 1 && $id <= 5) ? $id : null;
+        }
+
+        $value = preg_replace('/^[^\p{L}\p{N}]+/u', '', $value) ?? $value;
+
+        return match ($value)
+        {
+            'muy negativo', 'muy_negativo', 'very negative' => 1,
+            'negativo', 'negative' => 2,
+            'neutral', 'neutro' => 3,
+            'positivo', 'positive' => 4,
+            'muy positivo', 'muy_positivo', 'very positive' => 5,
+            default => null,
+        };
+    }
+
+    private function getIntentSummary(int $teamId, User $user): string
+    {
+        if (! Gate::forUser($user)->allows('viewAny', Contact::class))
+        {
+            return 'You do not have permission to list contacts.';
+        }
+
+        $latest = ContactSentimentHistory::query()
+            ->selectRaw('contact_id, MAX(id) as id')
+            ->whereIn('contact_id', Contact::withoutGlobalScopes()->where('team_id', $teamId)->select('id'))
+            ->groupBy('contact_id');
+
+        $counts = ContactSentimentHistory::query()
+            ->joinSub($latest, 'latest', function ($join): void
+            {
+                $join->on('latest.id', '=', 'contact_sentiment_histories.id');
+            })
+            ->whereNotNull('contact_sentiment_histories.intent_id')
+            ->selectRaw('contact_sentiment_histories.intent_id as intent_id, COUNT(*) as aggregate')
+            ->groupBy('contact_sentiment_histories.intent_id')
+            ->pluck('aggregate', 'intent_id');
+
+        $rows = ContactIntent::query()
+            ->orderBy('id')
+            ->get()
+            ->map(function (ContactIntent $intent) use ($counts): array
+            {
+                return [
+                    'id' => (int) $intent->id,
+                    'key' => (string) $intent->key,
+                    'label' => $intent->displayName(),
+                    'emoji' => $intent->emoji,
+                    'count' => (int) ($counts[(int) $intent->id] ?? $counts[(string) $intent->id] ?? 0),
+                ];
+            })
+            ->values()
+            ->all();
+
+        $lines = ['Distribución de intención del cliente (equipo):'];
+        foreach ($rows as $row)
+        {
+            $lines[] = '- '.$row['emoji'].' '.$row['label'].' ('.$row['key'].'): '.$row['count'];
+        }
+
+        $total = array_sum(array_column($rows, 'count'));
+        $lines[] = '';
+        $lines[] = 'Contactos con intención registrada: '.$total.'. Para ver quiénes, usá list_contacts_by_intent.';
+
+        return $this->structuredToolResult(implode("\n", $lines), [
+            'intents' => $rows,
+            'total_with_intent' => $total,
+        ]);
+    }
+
+    private function listContactsByIntent(int $teamId, User $user, array $input): string
+    {
+        if (! Gate::forUser($user)->allows('viewAny', Contact::class))
+        {
+            return 'You do not have permission to list contacts.';
+        }
+
+        $intent = $this->resolveIntent((string) ($input['intent'] ?? ''));
+        if (! $intent instanceof ContactIntent)
+        {
+            return 'intent is required: use key (buy, update, work, cancel, other, unclear), id, or label (Comprar, Actualizar, Resolver, Cancelar, Otro, Poco clara).';
+        }
+
+        $intentLabel = trim($intent->emoji.' '.$intent->displayName());
+        $limit = isset($input['limit']) ? (int) $input['limit'] : 15;
+        $limit = max(1, min(40, $limit));
+
+        $query = Contact::withoutGlobalScopes()
+            ->where('team_id', $teamId)
+            ->whereHas('currentSentiment', function ($q) use ($intent): void
+            {
+                $q->where('intent_id', $intent->id);
+            })
+            ->with(['status:id,name', 'currentSentiment.intent'])
+            ->orderBy('name')
+            ->orderBy('id');
+
+        $total = (int) (clone $query)->count();
+        $contacts = $query->limit($limit)->get(['id', 'name', 'surname', 'email', 'phone', 'status_id']);
+
+        if ($contacts->isEmpty())
+        {
+            return $this->truncate('No contacts currently marked with intent '.$intentLabel.'.');
+        }
+
+        $rows = $contacts->map(function (Contact $contact): array
+        {
+            $fullName = trim($contact->name.' '.($contact->surname ?? ''));
+
+            return [
+                'id' => (int) $contact->id,
+                'name' => $fullName,
+                'email' => (string) ($contact->email ?: ''),
+                'phone' => $contact->phone ? (string) $contact->phone : '',
+                'status' => (string) ($contact->status?->name ?? ''),
+                'url' => '/contact/'.$contact->id,
+            ];
+        })->values()->all();
+
+        return $this->structuredToolResult(
+            'Found '.$total.' contact(s) with intent '.$intentLabel.' (showing '.count($rows).'):',
+            [
+                'intent_id' => (int) $intent->id,
+                'intent_key' => (string) $intent->key,
+                'intent' => $intentLabel,
+                'total_matching' => $total,
+                'contacts' => $rows,
+            ],
+        );
+    }
+
+    private function resolveIntent(string $raw): ?ContactIntent
+    {
+        $value = Str::lower(trim($raw));
+        $value = str_replace(['á', 'é', 'í', 'ó', 'ú'], ['a', 'e', 'i', 'o', 'u'], $value);
+        $value = preg_replace('/\s+/u', ' ', $value) ?? $value;
+        $value = preg_replace('/^[^\p{L}\p{N}]+/u', '', $value) ?? $value;
+
+        if ($value === '')
+        {
+            return null;
+        }
+
+        if (ctype_digit($value))
+        {
+            return ContactIntent::query()->find((int) $value);
+        }
+
+        $key = match ($value)
+        {
+            'buy', 'comprar', 'compra', 'purchase' => 'buy',
+            'update', 'actualizar', 'actualizacion', 'upgrade' => 'update',
+            'work', 'resolver', 'soporte', 'support', 'arreglar' => 'work',
+            'cancel', 'cancelar', 'baja', 'churn' => 'cancel',
+            'other', 'otro', 'otra' => 'other',
+            'unclear', 'poco clara', 'poco claro', 'indefinida', 'indefinido' => 'unclear',
+            default => $value,
+        };
+
+        return ContactIntent::query()->where('key', $key)->first();
+    }
+
+    private function getContactLastTouch(int $teamId, User $user, array $input): string
+    {
+        if (! Gate::forUser($user)->allows('viewAny', Contact::class))
+        {
+            return 'You do not have permission to list contacts.';
+        }
+
+        $contact = $this->resolveContactForTools($teamId, $user, $input);
+        if (is_string($contact))
+        {
+            return $contact;
+        }
+
+        $team = Team::withoutGlobalScopes()->find($teamId);
+        if (! $team instanceof Team)
+        {
+            return 'Team not found.';
+        }
+
+        $touch = app(ContactLastTouchService::class)->forContact($team, $contact);
+        $inbound = $touch['last_inbound'];
+        $outbound = $touch['last_outbound'];
+
+        $lines = [
+            'Último contacto con '.$touch['name'].' (id '.$touch['contact_id'].'):',
+            '- Ellos → nosotros (inbound): '.($inbound
+                ? $inbound['at'].' · '.$inbound['channel'].($inbound['summary'] !== '' ? ' · '.$inbound['summary'] : '').' (hace '.$touch['days_since_inbound'].' días)'
+                : 'sin registro'),
+            '- Nosotros → ellos (outbound): '.($outbound
+                ? $outbound['at'].' · '.$outbound['channel'].($outbound['summary'] !== '' ? ' · '.$outbound['summary'] : '').' (hace '.$touch['days_since_outbound'].' días)'
+                : 'sin registro'),
+        ];
+
+        return $this->structuredToolResult(implode("\n", $lines), $touch);
+    }
+
+    private function listContactsByLastTouch(int $teamId, User $user, array $input): string
+    {
+        if (! Gate::forUser($user)->allows('viewAny', Contact::class))
+        {
+            return 'You do not have permission to list contacts.';
+        }
+
+        $team = Team::withoutGlobalScopes()->find($teamId);
+        if (! $team instanceof Team)
+        {
+            return 'Team not found.';
+        }
+
+        $direction = strtolower(trim((string) ($input['direction'] ?? 'outbound')));
+        if (! in_array($direction, ['inbound', 'outbound'], true))
+        {
+            return 'direction must be inbound or outbound.';
+        }
+
+        $days = isset($input['days']) ? (int) $input['days'] : 0;
+        if ($days < 1)
+        {
+            return 'days is required (1-365).';
+        }
+
+        $mode = strtolower(trim((string) ($input['mode'] ?? 'stale')));
+        if (! in_array($mode, ['stale', 'recent'], true))
+        {
+            $mode = 'stale';
+        }
+
+        $limit = isset($input['limit']) ? (int) $input['limit'] : 20;
+        $rows = app(ContactLastTouchService::class)->listByTouch($team, $direction, $days, $mode, $limit);
+
+        $directionLabel = $direction === 'inbound' ? 'ellos → nosotros' : 'nosotros → ellos';
+        $modeLabel = $mode === 'recent'
+            ? 'con actividad en los últimos '.$days.' días'
+            : 'sin actividad en los últimos '.$days.' días';
+
+        if ($rows === [])
+        {
+            return $this->truncate('No contacts '.$modeLabel.' ('.$directionLabel.').');
+        }
+
+        return $this->structuredToolResult(
+            'Found '.count($rows).' contact(s) '.$modeLabel.' ('.$directionLabel.'):',
+            [
+                'direction' => $direction,
+                'mode' => $mode,
+                'days' => $days,
+                'contacts' => $rows,
+            ],
+        );
+    }
+
+    private function resolveContactForTools(int $teamId, User $user, array $input): Contact|string
+    {
+        $contactId = (int) ($input['contact_id'] ?? 0);
+        if ($contactId > 0)
+        {
+            $contact = Contact::withoutGlobalScopes()
+                ->where('team_id', $teamId)
+                ->find($contactId);
+            if (! $contact instanceof Contact)
+            {
+                return "Contact with id {$contactId} not found.";
+            }
+            if (! Gate::forUser($user)->allows('view', $contact))
+            {
+                return 'You do not have permission to view this contact.';
+            }
+
+            return $contact;
+        }
+
+        $query = trim((string) ($input['query'] ?? ''));
+        if ($query === '')
+        {
+            return 'Provide contact_id or query (name, email, or phone).';
+        }
+
+        $matches = app(TeamContactMatcher::class)->search($teamId, $query, 2);
+        if ($matches->isEmpty())
+        {
+            return 'No contacts found for "'.$query.'".';
+        }
+        if ($matches->count() > 1)
+        {
+            $options = $matches->map(function (Contact $match)
+            {
+                $fullName = trim($match->name.' '.($match->surname ?? ''));
+
+                return '  - id '.$match->id.': '.$fullName;
+            })->implode("\n");
+
+            return $this->truncate("Multiple contacts found for \"{$query}\". Use contact_id:\n".$options);
+        }
+
+        $contact = Contact::withoutGlobalScopes()
+            ->where('team_id', $teamId)
+            ->find((int) $matches->first()->id);
+        if (! $contact instanceof Contact)
+        {
+            return 'Contact not found.';
+        }
+        if (! Gate::forUser($user)->allows('view', $contact))
+        {
+            return 'You do not have permission to view this contact.';
+        }
+
+        return $contact;
     }
 
     private function createContact(int $teamId, User $user, array $input): string
@@ -2180,6 +2847,185 @@ class AssistantToolsService
         $scenario = $analytics->buildGrowthScenario($teamId, $year, $multiplier);
 
         return $this->truncate($analytics->formatGrowthScenarioForAssistant($scenario));
+    }
+
+    private function getInvoiceSummary(int $teamId, User $user): string
+    {
+        if (! Gate::forUser($user)->allows('viewAny', Invoice::class))
+        {
+            return 'You do not have permission to view invoices.';
+        }
+
+        $stats = app(InvoiceSummaryService::class)->buildIndexStats($teamId);
+
+        $lines = [
+            'Resumen de facturas del equipo (ventas):',
+            '- Impagas: '.$stats['unpaid']['count'].' · '.$stats['unpaid']['amount_label'],
+            '- Vencidas: '.$stats['overdue']['count'].' · '.$stats['overdue']['amount_label'],
+            '- Cobradas (últimos 30 días): '.$stats['collected']['count'].' · '.$stats['collected']['amount_label'],
+            '- Notas de crédito (últimos 30 días): '.$stats['credit_notes']['count'].' · '.$stats['credit_notes']['amount_label'],
+            '- Borradores: '.$stats['draft']['count'].' · '.$stats['draft']['amount_label'],
+            '',
+            'Para el detalle usá list_invoices con filter unpaid, overdue, collected, credit_notes o draft.',
+        ];
+
+        return $this->structuredToolResult(implode("\n", $lines), [
+            'summary' => [
+                'unpaid' => $stats['unpaid'],
+                'overdue' => $stats['overdue'],
+                'collected' => $stats['collected'],
+                'credit_notes' => $stats['credit_notes'],
+                'draft' => $stats['draft'],
+            ],
+        ]);
+    }
+
+    private function listInvoices(int $teamId, User $user, array $input): string
+    {
+        if (! Gate::forUser($user)->allows('viewAny', Invoice::class))
+        {
+            return 'You do not have permission to view invoices.';
+        }
+
+        $summary = app(InvoiceSummaryService::class);
+        $requestedFilter = isset($input['filter']) ? strtolower(trim((string) $input['filter'])) : 'unpaid';
+        if ($requestedFilter === '')
+        {
+            $requestedFilter = 'unpaid';
+        }
+        $filter = $summary->resolveListFilter($requestedFilter);
+        if (! in_array($filter, array_merge(InvoiceSummaryService::SUMMARY_FILTERS, ['all']), true))
+        {
+            $filter = 'unpaid';
+        }
+
+        $limit = isset($input['limit']) ? (int) $input['limit'] : 15;
+        $limit = max(1, min(40, $limit));
+
+        $enterpriseId = isset($input['enterprise_id']) ? (int) $input['enterprise_id'] : 0;
+        $clientQuery = trim((string) ($input['client_query'] ?? ''));
+        $clientLabel = null;
+
+        if ($enterpriseId < 1 && $clientQuery !== '')
+        {
+            $clientsQuery = Enterprise::query()
+                ->where('team_id', $teamId)
+                ->select(['id', 'name', 'code']);
+            SearchNormalizer::applyEnterpriseNavbarConditions($clientsQuery, $clientQuery);
+            $matches = $clientsQuery->limit(5)->get();
+
+            if ($matches->isEmpty())
+            {
+                return $this->truncate('No clients found for "'.$clientQuery.'". Try search_clients or another spelling.');
+            }
+
+            if ($matches->count() > 1)
+            {
+                $rows = $matches->map(fn (Enterprise $client): array => [
+                    'id' => (int) $client->id,
+                    'name' => (string) $client->name,
+                    'code' => (string) ($client->code ?: ''),
+                ])->values()->all();
+
+                return $this->structuredToolResult(
+                    'Several clients match "'.$clientQuery.'". Call list_invoices again with enterprise_id.',
+                    ['clients' => $rows],
+                );
+            }
+
+            $enterpriseId = (int) $matches->first()->id;
+            $clientLabel = (string) $matches->first()->name;
+        }
+
+        if ($enterpriseId > 0)
+        {
+            $enterprise = Enterprise::query()
+                ->where('team_id', $teamId)
+                ->whereKey($enterpriseId)
+                ->first(['id', 'name', 'code']);
+            if (! $enterprise instanceof Enterprise)
+            {
+                return 'Client not found in this team for enterprise_id '.$enterpriseId.'.';
+            }
+            $clientLabel = (string) $enterprise->name;
+        }
+
+        $query = Invoice::withoutGlobalScopes()
+            ->where('team_id', $teamId)
+            ->whereNull('deleted_at')
+            ->with(['enterprise:id,name,code', 'currency', 'stripeInvoiceSync']);
+
+        if ($enterpriseId > 0)
+        {
+            $query->where('enterprise_id', $enterpriseId);
+        }
+
+        $summary->applySummaryFilter($query, $filter);
+
+        if (in_array($filter, InvoiceSummaryService::ROLLING_SUMMARY_FILTERS, true))
+        {
+            // applySummaryFilter already applies rolling for collected; credit_notes uses applyRolling in metrics only.
+            if ($filter === 'credit_notes')
+            {
+                $fromDate = Carbon::now()->subDays(InvoiceSummaryService::ROLLING_SUMMARY_DAYS)->startOfDay()->toDateString();
+                $query->whereDate('invoices.date', '>=', $fromDate);
+            }
+        }
+
+        $totalMatching = (int) (clone $query)->count();
+
+        $invoices = $query
+            ->orderByDesc('due_date')
+            ->orderByDesc('date')
+            ->orderByDesc('id')
+            ->limit($limit)
+            ->get();
+
+        if ($invoices->isEmpty())
+        {
+            $scope = $clientLabel !== null ? ' for '.$clientLabel : '';
+
+            return $this->truncate('No invoices'.$scope.' for filter "'.$filter.'".');
+        }
+
+        $rows = $invoices->map(function (Invoice $invoice): array
+        {
+            $currency = strtoupper((string) ($invoice->currency_code ?: config('verifactu.default_currency', 'EUR')));
+            $balance = round((float) $invoice->balance, 2);
+            $total = round((float) $invoice->total_amount, 2);
+            $paymentUrl = $balance > 0 ? $invoice->stripeHostedInvoiceUrl() : null;
+
+            return [
+                'id' => (int) $invoice->id,
+                'number' => trim((string) $invoice->number) !== '' ? (string) $invoice->number : '#'.$invoice->id,
+                'client' => (string) ($invoice->enterprise?->name ?: ''),
+                'enterprise_id' => (int) ($invoice->enterprise_id ?: 0),
+                'date' => $invoice->date !== null ? Carbon::parse($invoice->date)->toDateString() : null,
+                'due_date' => $invoice->due_date !== null ? Carbon::parse($invoice->due_date)->toDateString() : null,
+                'status' => (string) $invoice->status_label,
+                'total' => Helpers::formatMoney($total, $currency),
+                'balance' => Helpers::formatMoney($balance, $currency),
+                'balance_amount' => $balance,
+                'currency' => $currency,
+                'payment_url' => is_string($paymentUrl) && $paymentUrl !== '' ? $paymentUrl : null,
+                'url' => '/invoice/'.$invoice->id,
+            ];
+        })->values()->all();
+
+        $headerParts = ['Found '.$totalMatching.' invoice(s)'];
+        if ($clientLabel !== null)
+        {
+            $headerParts[] = 'for '.$clientLabel;
+        }
+        $headerParts[] = '(filter: '.$filter.', showing '.count($rows).')';
+
+        return $this->structuredToolResult(implode(' ', $headerParts).':', [
+            'filter' => $filter,
+            'total_matching' => $totalMatching,
+            'enterprise_id' => $enterpriseId > 0 ? $enterpriseId : null,
+            'client' => $clientLabel,
+            'invoices' => $rows,
+        ]);
     }
 
     private function getAccountReport(int $teamId, array $input): string

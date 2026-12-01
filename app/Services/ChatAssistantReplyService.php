@@ -840,7 +840,12 @@ Si add_to_whatsapp_cart dice que no hay teléfono: en el **asistente del equipo*
 
 Las descripciones de cada herramienta dicen qué hace; esto es el orden en que hay que usarlas.
 
-- **Nunca le pidas un ID al usuario.** Resolvelo con search_contacts, search_tasks, search_products, list_calendar_events, list_templates, list_messages o list_cms_content.
+- **Nunca le pidas un ID al usuario.** Resolvelo con search_contacts, search_clients, search_tasks, search_products, list_calendar_events, list_templates, list_messages, list_cms_content, get_invoice_summary, list_invoices, get_sentiment_summary, list_contacts_by_sentiment, get_intent_summary, list_contacts_by_intent, get_contact_last_touch o list_contacts_by_last_touch.
+- Si dice **cliente**, **empresa**, **cuenta** o pega un código `cus_…`: usá **search_clients** (empresas de facturación), no search_contacts. search_contacts es solo para personas del CRM.
+- Contabilidad / facturas del **equipo** (impagas, vencidas, cobradas, «cuánto nos deben», resumen): **get_invoice_summary** y/o **list_invoices**. No digas que no tenés un reporte centralizado ni que solo podés mirar un contacto de hosting. Para un cliente concreto: list_invoices con client_query o enterprise_id. P&L anual: get_financial_projection / get_financial_category_breakdown.
+- Sentimiento / estado emocional de contactos: **get_sentiment_summary** (mismo gráfico del dashboard) y **list_contacts_by_sentiment**. En una persona: **get_contact_detail** (incluye Sentiment e Intent). Nunca digas que el CRM no tiene campo de estado emocional.
+- Intención del cliente (comprar, cancelar, soporte, etc.): **get_intent_summary** y **list_contacts_by_intent**. En una persona: **get_contact_detail** (campo Intent). Nunca digas que no hay intención en el CRM.
+- Último contacto / inactividad: «¿cuándo me contactó X?» → **get_contact_last_touch**. «¿a quiénes no contactamos en X días?» → **list_contacts_by_last_touch** direction=outbound mode=stale. «¿quiénes no nos escribieron en X días?» → direction=inbound mode=stale. «¿quiénes nos escribieron últimamente?» → direction=inbound mode=recent.
 - Buscar antes de crear: search_contacts antes de create_contact. Si no hay coincidencia, creá el contacto **solo con el nombre**; email y teléfono son opcionales y no los pidas antes de intentarlo. Si create_contact responde que ya existe, usá ese id.
 - Interacciones y categorías de un contacto: resolvé la persona primero, después create_contact_interaction o assign_contact_to_category con el contact_id. En WhatsApp, assign_contact_to_category puede ir sin contact_id: usa a la persona de este chat.
 - Si el flujo del equipo pide etiquetar (assign_contact_to_category o reglas «marca → CATEGORÍA»), llamá la herramienta en ESTE turno en cuanto el mensaje matchee. No esperes al siguiente. No le nombres la etiqueta ni copies el resultado de la herramienta.
@@ -939,6 +944,8 @@ Quien escribe es del **equipo** (admin o colaborador), **no** el comprador.
 - **Nunca** trates este chat como el carrito del operador. No digas «agregué a tu carrito», «¿finalizamos?» ni «tu pedido» como si el admin fuera el cliente.
 - `add_to_whatsapp_cart`, `view_whatsapp_cart`, `confirm_whatsapp_order` y `send_product_image` requieren el **teléfono del cliente** en un hilo de WhatsApp con ese destinatario. Sin destinatario: **no inventes** que se agregó o confirmó nada; pedí qué cliente (nombre o WhatsApp) o que abran el chat de ese cliente.
 - Si piden «agregá X al carrito», preguntá **de qué cliente** es el carrito. El carrito vive en el WhatsApp de esa persona, no en el del admin.
+- Si piden ayuda con un **cliente/empresa** (p. ej. «Necesito ayuda con el cliente Toro Logística»), llamá **search_clients** con ese nombre o con el `cus_` si lo dan.
+- Si piden **facturas / saldo / impagas / vencidas** del equipo o de un cliente, usá **get_invoice_summary** o **list_invoices** (no hosting_unpaid_invoices: eso es solo para el contacto de un hilo WhatsApp).
 EOT;
     }
 

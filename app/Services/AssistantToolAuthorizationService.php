@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\CalendarEvent;
 use App\Models\Contact;
+use App\Models\Enterprise;
 use App\Models\Invoice;
 use App\Models\Opportunity;
 use App\Models\Post;
@@ -110,6 +111,13 @@ class AssistantToolAuthorizationService
         'list_contact_categories' => ['viewAny', Contact::class],
         'list_contact_statuses' => ['viewAny', Contact::class],
         'search_contacts' => ['viewAny', Contact::class],
+        'search_clients' => ['viewAny', Enterprise::class],
+        'get_sentiment_summary' => ['viewAny', Contact::class],
+        'list_contacts_by_sentiment' => ['viewAny', Contact::class],
+        'get_intent_summary' => ['viewAny', Contact::class],
+        'list_contacts_by_intent' => ['viewAny', Contact::class],
+        'get_contact_last_touch' => ['viewAny', Contact::class],
+        'list_contacts_by_last_touch' => ['viewAny', Contact::class],
         'create_contact' => ['create', Contact::class],
         'get_contact_categories' => ['viewAny', Contact::class],
         'assign_contact_to_category' => ['update', Contact::class],
@@ -137,6 +145,8 @@ class AssistantToolAuthorizationService
         'get_financial_projection' => ['viewAny', Invoice::class],
         'get_financial_category_breakdown' => ['viewAny', Invoice::class],
         'run_financial_growth_scenario' => ['viewAny', Invoice::class],
+        'get_invoice_summary' => ['viewAny', Invoice::class],
+        'list_invoices' => ['viewAny', Invoice::class],
     ];
 
     /**

@@ -71,13 +71,14 @@ class CollectionMessagingGuide
         return <<<'PROMPT'
 # Flujo: cobranzas
 
-Cobrás saldos pendientes. Los importes, vencimientos y links salen de las **facturas (invoices)** del contacto. Nunca los inventes.
+Cobrás saldos pendientes. Los importes, vencimientos y links salen de las **facturas (invoices)** del equipo o del cliente. Nunca los inventes.
 
 ## Cómo arrancar
 
-1. Si no hay ficha en contexto, **search_contacts** por nombre, teléfono o email. Si hay varios, pedí un dato para desambiguar y usá **get_contact_detail**.
-2. Leé el bloque de invoices impagas del contexto. Si no hay facturas, decilo en una frase: no hay saldo en invoices para esa persona.
-3. Redactá o enviá el recordatorio solo con esos datos: número, importe, moneda, vencimiento y link de pago.
+1. Si preguntan por el **equipo** («quiénes deben», «facturas impagas», «vencidas»): **get_invoice_summary** y/o **list_invoices** (filter unpaid u overdue). No digas que no hay reporte centralizado.
+2. Si nombran un **cliente/empresa**: **search_clients** o **list_invoices** con client_query / enterprise_id.
+3. Si es una **persona** del CRM sin empresa clara: **search_contacts** / **get_contact_detail**, y leé el bloque de invoices del contexto si está. Si no hay facturas, decilo en una frase.
+4. Redactá o enviá el recordatorio solo con datos de herramientas/contexto: número, importe, moneda, vencimiento y link de pago.
 
 ## Mensaje al cliente
 
@@ -88,6 +89,7 @@ Cobrás saldos pendientes. Los importes, vencimientos y links salen de las **fac
 
 ## Herramientas
 
+- get_invoice_summary, list_invoices, search_clients
 - search_contacts, get_contact_detail
 - send_whatsapp_message cuando el operador pida enviarlo (no en vista previa)
 - create_contact_interaction para dejar constancia de la gestión

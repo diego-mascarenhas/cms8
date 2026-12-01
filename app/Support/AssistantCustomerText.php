@@ -6,7 +6,7 @@ use App\Helpers\WhatsAppOutboundText;
 
 class AssistantCustomerText
 {
-    private const TOOL_NAME_PATTERN = 'search_contacts|get_contact_detail|create_contact|update_contact|check_calendar_availability|create_calendar_event|list_calendar_events|update_calendar_event|list_product_catalog|search_products|add_to_whatsapp_cart|view_whatsapp_cart|confirm_whatsapp_order|commit_assistant_flow';
+    private const TOOL_NAME_PATTERN = 'search_contacts|search_clients|get_contact_detail|create_contact|update_contact|check_calendar_availability|create_calendar_event|list_calendar_events|update_calendar_event|list_product_catalog|search_products|add_to_whatsapp_cart|view_whatsapp_cart|confirm_whatsapp_order|commit_assistant_flow|get_invoice_summary|list_invoices|get_financial_projection|get_financial_category_breakdown|run_financial_growth_scenario|get_sentiment_summary|list_contacts_by_sentiment|get_intent_summary|list_contacts_by_intent|get_contact_last_touch|list_contacts_by_last_touch';
 
     /**
      * Remove tool machine markers the model sometimes echoes as the reply.
