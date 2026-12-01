@@ -2353,8 +2353,9 @@ class ChatController extends Controller
             return response()->json(['messages' => []], 403);
         }
         $targetUserId = $userId ?? auth()->id();
+        $teamId = auth()->user()?->currentTeam?->id;
         $targetUser = User::withoutGlobalScopes()->find($targetUserId);
-        $messages = $contextService->getMessagesForDisplay($targetUserId, 50);
+        $messages = $contextService->getMessagesForDisplay($targetUserId, 50, $teamId);
         $avatars = ChatMessageAvatar::contextForChat(
             viewAssistant: true,
             authUser: auth()->user(),
@@ -2364,13 +2365,20 @@ class ChatController extends Controller
             selectedPhone: null,
         );
 
+        $active = $contextService->getAssistantConversationForUser((int) $targetUserId, $teamId);
+        $guide = $this->assistantGuideFor($teamId, $active?->assistant_tool_flow_routing_key);
+
         return response()->json([
             'messages' => array_map(fn ($m) => [
                 'role' => $m['role'],
                 'content' => $m['content'],
                 'created_at' => $m['created_at']->toIso8601String(),
+                'attachments' => $m['attachments'] ?? [],
             ], $messages),
             'avatars' => $avatars,
+            'conversation' => $active ? $contextService->conversationPayload($active) : null,
+            'conversations' => $contextService->listAssistantConversations((int) $targetUserId, $teamId),
+            'guide' => $guide,
         ]);
     }
 
@@ -2393,12 +2401,151 @@ class ChatController extends Controller
         $targetUserId = $userId ?? auth()->id();
         $teamId = auth()->user()->currentTeam?->id;
 
-        $contextService->startFreshAssistantContext($targetUserId, $teamId);
+        $conversation = $contextService->startFreshAssistantContext($targetUserId, $teamId);
 
         return response()->json([
             'success' => true,
             'messages' => [],
+            'conversation' => $contextService->conversationPayload($conversation),
+            'conversations' => $contextService->listAssistantConversations((int) $targetUserId, $teamId),
+            'guide' => $this->assistantGuideFor($teamId, null),
         ]);
+    }
+
+    /**
+     * List recent assistant conversations for the current user (active + archived tabs).
+     */
+    public function assistantConversations(AgentConversationContextService $contextService)
+    {
+        if (! auth()->check())
+        {
+            return response()->json(['success' => false, 'conversations' => []], 401);
+        }
+
+        $userId = request()->integer('user_id', 0) ?: null;
+        if ($userId && ! $this->canViewAssistantConversation($userId))
+        {
+            return response()->json(['success' => false, 'conversations' => []], 403);
+        }
+
+        $targetUserId = $userId ?? auth()->id();
+        $teamId = auth()->user()->currentTeam?->id;
+        $active = $contextService->getAssistantConversationForUser((int) $targetUserId, $teamId);
+
+        return response()->json([
+            'success' => true,
+            'conversations' => $contextService->listAssistantConversations((int) $targetUserId, $teamId),
+            'guide' => $this->assistantGuideFor($teamId, $active?->assistant_tool_flow_routing_key),
+        ]);
+    }
+
+    /**
+     * Switch the active assistant context to an existing conversation (tab).
+     */
+    public function activateAssistantConversation(Request $request, AgentConversationContextService $contextService)
+    {
+        if (! auth()->check())
+        {
+            return response()->json(['success' => false, 'message' => 'Unauthenticated'], 401);
+        }
+
+        $request->validate([
+            'conversation_id' => 'required|string|max:64',
+            'user_id' => 'nullable|integer',
+        ]);
+
+        $userId = $request->integer('user_id', 0) ?: null;
+        if ($userId && ! $this->canViewAssistantConversation($userId))
+        {
+            return response()->json(['success' => false, 'message' => 'Forbidden'], 403);
+        }
+
+        $targetUserId = $userId ?? auth()->id();
+        $teamId = auth()->user()->currentTeam?->id;
+        $conversation = $contextService->activateAssistantConversation(
+            (int) $targetUserId,
+            (string) $request->input('conversation_id'),
+            $teamId,
+        );
+
+        if ($conversation === null)
+        {
+            return response()->json(['success' => false, 'message' => __('Conversación no encontrada.')], 404);
+        }
+
+        $messages = array_map(fn ($m) => [
+            'role' => $m['role'],
+            'content' => $m['content'],
+            'created_at' => $m['created_at']->toIso8601String(),
+            'attachments' => $m['attachments'] ?? [],
+        ], $contextService->getMessagesForDisplay((int) $targetUserId, 50, $teamId));
+
+        return response()->json([
+            'success' => true,
+            'conversation' => $contextService->conversationPayload($conversation),
+            'messages' => $messages,
+            'conversations' => $contextService->listAssistantConversations((int) $targetUserId, $teamId),
+            'guide' => $this->assistantGuideFor($teamId, $conversation->assistant_tool_flow_routing_key),
+        ]);
+    }
+
+    /**
+     * Close (archive) a conversation tab. History remains available.
+     */
+    public function closeAssistantConversation(Request $request, AgentConversationContextService $contextService)
+    {
+        if (! auth()->check())
+        {
+            return response()->json(['success' => false, 'message' => 'Unauthenticated'], 401);
+        }
+
+        $request->validate([
+            'conversation_id' => 'required|string|max:64',
+            'user_id' => 'nullable|integer',
+        ]);
+
+        $userId = $request->integer('user_id', 0) ?: null;
+        if ($userId && ! $this->canViewAssistantConversation($userId))
+        {
+            return response()->json(['success' => false, 'message' => 'Forbidden'], 403);
+        }
+
+        $targetUserId = $userId ?? auth()->id();
+        $teamId = auth()->user()->currentTeam?->id;
+        $closed = $contextService->closeAssistantConversation(
+            (int) $targetUserId,
+            (string) $request->input('conversation_id'),
+            $teamId,
+        );
+
+        if ($closed === null)
+        {
+            return response()->json(['success' => false, 'message' => __('Conversación no encontrada.')], 404);
+        }
+
+        $active = $contextService->getAssistantConversationForUser((int) $targetUserId, $teamId);
+
+        return response()->json([
+            'success' => true,
+            'closed_id' => (string) $closed->id,
+            'conversation' => $active ? $contextService->conversationPayload($active) : null,
+            'conversations' => $contextService->listAssistantConversations((int) $targetUserId, $teamId),
+            'guide' => $this->assistantGuideFor($teamId, $active?->assistant_tool_flow_routing_key),
+        ]);
+    }
+
+    /**
+     * @return array{title: string, copy: string, flow_routing_key: string|null, items: list<array{label: string, message: string}>}
+     */
+    private function assistantGuideFor(?int $teamId, ?string $flowRoutingKey): array
+    {
+        $teamName = auth()->user()?->currentTeam?->name;
+
+        return app(\App\Services\AssistantConversationGuideService::class)->forTeam(
+            $teamId,
+            $flowRoutingKey,
+            is_string($teamName) ? $teamName : null,
+        );
     }
 
     /**
@@ -2693,6 +2840,7 @@ class ChatController extends Controller
                     (int) $teamId,
                     false,
                     null,
+                    $ingestionResult['media'] ?? [],
                 );
             }
 
@@ -2702,6 +2850,7 @@ class ChatController extends Controller
                 'action_performed' => 'document_ingestion',
                 'document_ingestion' => true,
                 'documents_registered' => $ingestionResult['count'],
+                'attachments' => $ingestionResult['media'] ?? [],
             ]);
         }
 
@@ -3081,7 +3230,7 @@ class ChatController extends Controller
         $uploadedFiles = $request->file('attachments', []);
         if (! is_array($uploadedFiles) || $uploadedFiles === [])
         {
-            return ['count' => 0, 'ingestions' => []];
+            return ['count' => 0, 'ingestions' => [], 'media' => []];
         }
 
         $media = [];
@@ -3103,7 +3252,7 @@ class ChatController extends Controller
 
         if ($media === [])
         {
-            return ['count' => 0, 'ingestions' => []];
+            return ['count' => 0, 'ingestions' => [], 'media' => []];
         }
 
         $conversation = Conversation::create([
@@ -3128,6 +3277,7 @@ class ChatController extends Controller
         return [
             'count' => count($ingestions),
             'ingestions' => $ingestions,
+            'media' => $media,
         ];
     }
 

@@ -26,7 +26,7 @@ class RouteServiceProvider extends ServiceProvider
     {
         RateLimiter::for('api', function (Request $request)
         {
-            if ($request->is('api/wordpress/webhook/*'))
+            if ($request->is('api/wordpress/webhook/*') || $request->is('api/chat/*'))
             {
                 return Limit::none();
             }

@@ -113,7 +113,7 @@ class ClientHeadlineMetrics
         }
 
         return [
-            'value' => $label !== '' ? $label : '—',
+            'value' => $label,
             'hint' => 'Según las suscripciones',
         ];
     }

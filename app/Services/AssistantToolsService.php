@@ -112,6 +112,13 @@ class AssistantToolsService
     protected array $internalCategoryAssignments = [];
 
     /**
+     * Product photos to show in the operator/admin chat UI for this turn.
+     *
+     * @var list<array{url: string, name: string, content_type: string|null, size: int|null}>
+     */
+    protected array $displayMediaAttachments = [];
+
+    /**
      * @var array{used_toon: bool, json_size: int, toon_size: int, json_tokens: int, toon_tokens: int, savings_percentage: float, tokens_saved: int}
      */
     protected array $toonMetrics = [
@@ -158,7 +165,21 @@ class AssistantToolsService
         $this->executedToolsInRequest = [];
         $this->toolOutputsInRequest = [];
         $this->internalCategoryAssignments = [];
+        $this->displayMediaAttachments = [];
         $this->toonMetrics = ToonPayloadService::emptyMetrics();
+    }
+
+    /**
+     * Product image attachments collected while tools ran (for admin/web chat UI).
+     *
+     * @return list<array{url: string, name: string, content_type: string|null, size: int|null}>
+     */
+    public function pullDisplayMediaAttachments(): array
+    {
+        $attachments = $this->displayMediaAttachments;
+        $this->displayMediaAttachments = [];
+
+        return $attachments;
     }
 
     /**
@@ -4104,10 +4125,12 @@ class AssistantToolsService
                     ? ltrim($this->catalogPriceSuffix($product), ' —')
                     : '',
                 'has_image' => filled($product->image),
+                'image_url' => $this->publicProductImageUrl($product),
                 'url' => $this->publicCatalogProductUrl($teamId, $product),
             ];
         })->values()->all();
 
+        $products->each(fn (Product $product) => $this->queueProductDisplayImage($product));
         $this->rememberLastOfferedProducts($teamId, $products);
         $footer = [];
         if ($total > $products->count())
@@ -4376,10 +4399,12 @@ class AssistantToolsService
                 'category' => (string) ($product->category->name ?? '—'),
                 'price' => $pricePart !== '' ? ltrim($pricePart, ' —') : '',
                 'has_image' => filled($product->image),
+                'image_url' => $this->publicProductImageUrl($product),
                 'url' => $this->publicCatalogProductUrl($teamId, $product),
             ];
         })->values()->all();
 
+        $products->each(fn (Product $product) => $this->queueProductDisplayImage($product));
         $this->rememberLastOfferedProducts($teamId, $products);
 
         $heading = $closest
@@ -4693,7 +4718,7 @@ class AssistantToolsService
 
         if ($this->contextCustomerPhone === null || $this->contextCustomerPhone === '')
         {
-            return 'Cannot read a WhatsApp cart: no customer phone in this session. If this is inbound WhatsApp the phone should already be set — retry view_whatsapp_cart. Do not give the customer another phone number.';
+            return 'Cannot read a WhatsApp cart: no customer phone in this session. If this is the team/admin assistant, ask which client owns the cart — never invent the operator\'s cart. If this is inbound WhatsApp the phone should already be set — retry view_whatsapp_cart.';
         }
 
         $carts = app(ShoppingCartService::class);
@@ -4755,7 +4780,7 @@ class AssistantToolsService
 
         if ($this->contextCustomerPhone === null || $this->contextCustomerPhone === '')
         {
-            return 'Cannot send a product image: no customer phone in this session. If this is the web assistant, the operator must select the WhatsApp recipient. Do not invent a photo.';
+            return 'Cannot send a product image: no customer phone in this session. If this is the team/admin assistant, ask which client WhatsApp should receive it. Do not invent a photo.';
         }
 
         $product = $this->resolveWhatsAppProduct($teamId, $input);
@@ -4801,7 +4826,7 @@ class AssistantToolsService
 
         if ($this->contextCustomerPhone === null || $this->contextCustomerPhone === '')
         {
-            return 'Cannot attach to a WhatsApp cart: no customer phone in this session. If this is inbound WhatsApp the phone should already be set — retry add_to_whatsapp_cart. Do not give the customer another phone number. If this is the web assistant, the operator must select the recipient.';
+            return 'Cannot attach to a WhatsApp cart: no customer phone in this session. If this is the team/admin assistant, ask which client (contact or WhatsApp) owns the cart — never say you added items to the operator\'s cart. If this is inbound WhatsApp the phone should already be set — retry add_to_whatsapp_cart. Do not invent another phone number.';
         }
 
         $product = $this->resolveWhatsAppProduct($teamId, $input);
@@ -4829,6 +4854,7 @@ class AssistantToolsService
         $symbol = $product->currency?->symbol ?? '$';
         $total = $carts->total($cart);
 
+        $this->queueProductDisplayImage($product);
         WhatsAppLastOfferedProduct::remember($this->contextCustomerPhone, $teamId, (int) $product->id);
 
         $msg = "Added to WhatsApp cart for this customer: {$product->name} (id {$product->id}) x{$newQty}";
@@ -4855,7 +4881,7 @@ class AssistantToolsService
 
         if ($this->contextCustomerPhone === null || $this->contextCustomerPhone === '')
         {
-            return 'Cannot confirm an order: no customer phone in this session. If this is the web assistant, the operator must select the WhatsApp recipient. Do not tell the customer the order exists.';
+            return 'Cannot confirm an order: no customer phone in this session. If this is the team/admin assistant, ask which client owns the order — never say the operator\'s order was confirmed. If this is the web assistant with a recipient picker, select the WhatsApp customer first.';
         }
 
         try
@@ -4944,6 +4970,51 @@ class AssistantToolsService
         $code = trim((string) ($product->code ?: $product->defaultVariant()?->sku ?: ''));
 
         return $team?->publicCatalogProductUrl($code !== '' ? $code : null);
+    }
+
+    private function publicProductImageUrl(Product $product): ?string
+    {
+        $media = app(ProductImageService::class)->whatsAppPath($product->image);
+        if ($media === null || $media === '')
+        {
+            return null;
+        }
+
+        if (preg_match('#^https?://#i', $media) === 1)
+        {
+            return $media;
+        }
+
+        return url($media);
+    }
+
+    private function queueProductDisplayImage(Product $product): void
+    {
+        $url = $this->publicProductImageUrl($product);
+        if ($url === null)
+        {
+            return;
+        }
+
+        foreach ($this->displayMediaAttachments as $existing)
+        {
+            if (($existing['url'] ?? '') === $url)
+            {
+                return;
+            }
+        }
+
+        if (count($this->displayMediaAttachments) >= 6)
+        {
+            return;
+        }
+
+        $this->displayMediaAttachments[] = [
+            'url' => $url,
+            'name' => trim((string) $product->name) !== '' ? (string) $product->name : 'Producto',
+            'content_type' => 'image/jpeg',
+            'size' => null,
+        ];
     }
 
     private function catalogPriceSuffix(Product $product): string

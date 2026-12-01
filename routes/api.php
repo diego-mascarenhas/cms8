@@ -840,6 +840,9 @@ Route::middleware('auth.api')->group(function ()
     // Assistant chat (idoneo-assistant SPA / Sanctum): uses authenticated user's current_team_id.
     Route::post('assistant/chat', [UserAssistantController::class, 'chat'])->name('api.assistant.chat');
     Route::get('assistant/history', [ChatController::class, 'assistantHistory'])->name('api.assistant.history');
+    Route::get('assistant/conversations', [ChatController::class, 'assistantConversations'])->name('api.assistant.conversations');
+    Route::post('assistant/conversations/activate', [ChatController::class, 'activateAssistantConversation'])->name('api.assistant.conversations.activate');
+    Route::post('assistant/conversations/close', [ChatController::class, 'closeAssistantConversation'])->name('api.assistant.conversations.close');
     Route::post('assistant/reset-context', [ChatController::class, 'resetAssistantContext'])->name('api.assistant.reset-context');
 });
 

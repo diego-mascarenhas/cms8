@@ -490,6 +490,13 @@ class AssistantProductCatalogToolsTest extends TestCase
         $search = $service->execute('search_products', ['query' => 'CAM-FOTO']);
         $this->assertStringContainsString('has_image', $search);
         $this->assertStringContainsString('true', $search);
+        $this->assertStringContainsString('image_url', $search);
+        $this->assertStringContainsString('https://humano.test/storage/'.$relative, $search);
+
+        $display = $service->pullDisplayMediaAttachments();
+        $this->assertCount(1, $display);
+        $this->assertSame('Camiseta foto', $display[0]['name']);
+        $this->assertSame('https://humano.test/storage/'.$relative, $display[0]['url']);
 
         $sent = $service->execute('send_product_image', []);
         $this->assertStringContainsString('Product image sent', $sent);
