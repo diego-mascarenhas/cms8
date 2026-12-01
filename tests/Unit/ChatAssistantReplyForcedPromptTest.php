@@ -209,6 +209,53 @@ class ChatAssistantReplyForcedPromptTest extends TestCase
         $this->assertSame('chat:assistant_presupuesto', $reply['assistant_flow_routing_key'] ?? null);
     }
 
+    public function test_team_operator_without_customer_phone_gets_operator_cart_appendix(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create();
+        $team = $user->currentTeam;
+        $this->assertNotNull($team);
+
+        $service = $this->recordingReplyService();
+        $reply = $service->getReply(
+            'Agregá el filtro de aire al carrito',
+            [],
+            (int) $team->id,
+            true,
+            (int) $user->id,
+            null,
+        );
+
+        $this->assertTrue($reply['success'] ?? false);
+        $this->assertStringContainsString('Operador del equipo', $service->lastInstructions);
+        $this->assertStringContainsString('no** el comprador', $service->lastInstructions);
+        $this->assertStringContainsString('carrito del operador', $service->lastInstructions);
+        $this->assertStringNotContainsString('cliente con acceso limitado', $service->lastInstructions);
+    }
+
+    public function test_whatsapp_customer_thread_skips_operator_cart_appendix(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create();
+        $team = $user->currentTeam;
+        $this->assertNotNull($team);
+
+        $service = $this->recordingReplyService();
+        $reply = $service->getReply(
+            'Agregá el filtro de aire',
+            [],
+            (int) $team->id,
+            true,
+            (int) $user->id,
+            '5491100000001',
+            null,
+            null,
+            false,
+            AssistantActorContextService::CHANNEL_WHATSAPP,
+        );
+
+        $this->assertTrue($reply['success'] ?? false);
+        $this->assertStringNotContainsString('Operador del equipo', $service->lastInstructions);
+    }
+
     public function test_leaked_calendar_tool_json_is_not_shown_to_the_customer(): void
     {
         $user = User::factory()->create();

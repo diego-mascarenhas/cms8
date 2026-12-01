@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AgentConversation;
 use App\Models\AgentConversationMessage;
+use App\Models\Conversation;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
 
@@ -42,15 +43,148 @@ class AgentConversationContextService
 
     /**
      * Hide current assistant history from UI and LLM context without deleting stored messages.
+     * Reuses an empty active thread instead of stacking blank "Chat" tabs.
      */
     public function startFreshAssistantContext(int $userId, ?int $teamId = null): AgentConversation
     {
         $teamId = $this->resolveTeamId($teamId);
+        $active = $this->getAssistantConversationForUser($userId, $teamId);
+
+        if ($active !== null && ! $this->conversationHasUserMessages($active))
+        {
+            $active->assistant_tool_flow_routing_key = null;
+            $active->title = 'Nueva conversación';
+            $active->save();
+            $active->touch();
+
+            return $active->fresh() ?? $active;
+        }
 
         $this->activeAssistantConversationQuery($userId, $teamId)
             ->update(['archived_at' => now()]);
 
-        return $this->createAssistantConversation($userId, 'Chat', $teamId);
+        return $this->createAssistantConversation($userId, 'Nueva conversación', $teamId);
+    }
+
+    /**
+     * Recent assistant threads for history UIs. Stable by last activity (does not pin active first).
+     *
+     * @return list<array{id: string, title: string, active: bool, flow_routing_key: string|null, updated_at: string|null, created_at: string|null}>
+     */
+    public function listAssistantConversations(int $userId, ?int $teamId = null, int $limit = 30): array
+    {
+        $teamId = $this->resolveTeamId($teamId);
+        $query = AgentConversation::query()
+            ->where('user_id', $userId)
+            ->orderByDesc('updated_at')
+            ->orderByDesc('created_at')
+            ->limit(max(1, min($limit, 50)));
+
+        if ($teamId !== null)
+        {
+            $query->where('team_id', $teamId);
+        } else
+        {
+            $query->whereNull('team_id');
+        }
+
+        return $query->get(['id', 'title', 'archived_at', 'assistant_tool_flow_routing_key', 'updated_at', 'created_at'])
+            ->map(fn (AgentConversation $conversation): array => $this->conversationPayload($conversation))
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @return array{id: string, title: string, active: bool, flow_routing_key: string|null, updated_at: string|null, created_at: string|null}
+     */
+    public function conversationPayload(AgentConversation $conversation): array
+    {
+        $flowKey = trim((string) ($conversation->assistant_tool_flow_routing_key ?? ''));
+
+        return [
+            'id' => (string) $conversation->id,
+            'title' => $this->displayTitleForConversation($conversation),
+            'active' => $conversation->archived_at === null,
+            'flow_routing_key' => $flowKey !== '' ? $flowKey : null,
+            'updated_at' => $conversation->updated_at?->toIso8601String(),
+            'created_at' => $conversation->created_at?->toIso8601String(),
+        ];
+    }
+
+    /**
+     * Make one archived/active thread the only active assistant context for the user+team.
+     * Does not bump updated_at so tab order stays stable in the UI.
+     */
+    public function activateAssistantConversation(int $userId, string $conversationId, ?int $teamId = null): ?AgentConversation
+    {
+        $teamId = $this->resolveTeamId($teamId);
+        $query = AgentConversation::query()
+            ->where('user_id', $userId)
+            ->whereKey($conversationId);
+
+        if ($teamId !== null)
+        {
+            $query->where('team_id', $teamId);
+        } else
+        {
+            $query->whereNull('team_id');
+        }
+
+        $conversation = $query->first();
+        if ($conversation === null)
+        {
+            return null;
+        }
+
+        $this->activeAssistantConversationQuery($userId, $teamId)
+            ->where('id', '!=', $conversation->id)
+            ->update(['archived_at' => now()]);
+
+        if ($conversation->archived_at !== null)
+        {
+            AgentConversation::query()
+                ->whereKey($conversation->id)
+                ->update(['archived_at' => null]);
+            $conversation->archived_at = null;
+        }
+
+        return $conversation->fresh();
+    }
+
+    /**
+     * Archive a conversation (close tab). If it was active, leaves no active thread
+     * so the caller can activate another open tab or start a fresh one.
+     */
+    public function closeAssistantConversation(int $userId, string $conversationId, ?int $teamId = null): ?AgentConversation
+    {
+        $teamId = $this->resolveTeamId($teamId);
+        $query = AgentConversation::query()
+            ->where('user_id', $userId)
+            ->whereKey($conversationId);
+
+        if ($teamId !== null)
+        {
+            $query->where('team_id', $teamId);
+        } else
+        {
+            $query->whereNull('team_id');
+        }
+
+        $conversation = $query->first();
+        if ($conversation === null)
+        {
+            return null;
+        }
+
+        if ($conversation->archived_at === null)
+        {
+            AgentConversation::query()
+                ->whereKey($conversation->id)
+                ->update(['archived_at' => now()]);
+            $conversation->archived_at = now();
+        }
+
+        return $conversation->fresh() ?? $conversation;
     }
 
     /**
@@ -113,7 +247,7 @@ class AgentConversationContextService
     /**
      * Get messages for display in the UI (e.g. web chat). Scoped to team so each team only sees its own assistant conversations.
      *
-     * @return array<int, array{role: string, content: string, created_at: \Carbon\Carbon, routed_to: string|null}>
+     * @return array<int, array{role: string, content: string, created_at: \Carbon\Carbon, routed_to: string|null, attachments: list<array{url: string, name: string, content_type?: string|null, size?: int|null}>}>
      */
     public function getMessagesForDisplay(int $userId, int $limit = 50, ?int $teamId = null): array
     {
@@ -128,7 +262,7 @@ class AgentConversationContextService
             ->where('agent', self::AGENT_NAME)
             ->orderBy('created_at')
             ->limit($limit)
-            ->get(['id', 'role', 'content', 'created_at', 'meta'])
+            ->get(['id', 'role', 'content', 'created_at', 'meta', 'attachments'])
             ->sortBy(fn (AgentConversationMessage $message): string => ($message->created_at?->format('Y-m-d H:i:s.u') ?? '').($message->role === 'user' ? '0' : '1'))
             ->values()
             ->map(fn (AgentConversationMessage $m) => [
@@ -136,6 +270,7 @@ class AgentConversationContextService
                 'content' => $m->content,
                 'created_at' => $m->created_at,
                 'routed_to' => $m->role === 'assistant' ? ($m->meta['routed_to'] ?? null) : null,
+                'attachments' => $this->attachmentsForDisplay($m),
             ])
             ->values()
             ->all();
@@ -187,6 +322,8 @@ class AgentConversationContextService
      * @param  array<int, mixed>  $assistantToolCalls
      * @param  array<int, mixed>  $assistantToolResults
      * @param  bool  $assistantFlowRoutingKeySpecified  When true, updates {@see AgentConversation::$assistant_tool_flow_routing_key} (null clears).
+     * @param  list<array{url: string, name: string, content_type?: string|null, size?: int|null}>  $userAttachments
+     * @param  list<array{url: string, name: string, content_type?: string|null, size?: int|null}>  $assistantAttachments
      */
     public function persistMessages(
         int $userId,
@@ -200,12 +337,20 @@ class AgentConversationContextService
         ?int $teamId = null,
         bool $assistantFlowRoutingKeySpecified = false,
         ?string $assistantFlowRoutingKey = null,
+        array $userAttachments = [],
+        array $assistantAttachments = [],
     ): void {
         $conversation = $this->getOrCreateConversation(
             $userId,
             $this->previewTitleFromUserMessage($userContent),
             $teamId,
         );
+
+        if ($this->isPlaceholderConversationTitle((string) $conversation->title))
+        {
+            $conversation->title = $this->previewTitleFromUserMessage($userContent);
+            $conversation->save();
+        }
 
         $conversation->touch();
 
@@ -218,7 +363,7 @@ class AgentConversationContextService
             'agent' => self::AGENT_NAME,
             'role' => 'user',
             'content' => $userContent,
-            'attachments' => [],
+            'attachments' => $this->normalizeAttachments($userAttachments),
             'tool_calls' => [],
             'tool_results' => [],
             'usage' => [],
@@ -234,7 +379,7 @@ class AgentConversationContextService
             'agent' => self::AGENT_NAME,
             'role' => 'assistant',
             'content' => $assistantContent,
-            'attachments' => [],
+            'attachments' => $this->normalizeAttachments($assistantAttachments),
             'tool_calls' => $assistantToolCalls,
             'tool_results' => $assistantToolResults,
             'usage' => $assistantUsage,
@@ -312,9 +457,9 @@ class AgentConversationContextService
     private function normalizeConversationTitle(string $title): string
     {
         $t = preg_replace('/\s+/u', ' ', trim($title));
-        if ($t === '')
+        if ($t === '' || $this->isPlaceholderConversationTitle($t))
         {
-            return 'Chat';
+            return 'Nueva conversación';
         }
 
         if (function_exists('mb_substr'))
@@ -333,7 +478,7 @@ class AgentConversationContextService
         $t = preg_replace('/\s+/u', ' ', trim($userContent));
         if ($t === '')
         {
-            return 'Chat';
+            return 'Nueva conversación';
         }
 
         if (function_exists('mb_substr'))
@@ -342,5 +487,159 @@ class AgentConversationContextService
         }
 
         return substr($t, 0, 100);
+    }
+
+    private function isPlaceholderConversationTitle(string $title): bool
+    {
+        $normalized = mb_strtolower(trim($title));
+
+        return $normalized === '' || $normalized === 'chat' || $normalized === 'nueva conversación';
+    }
+
+    /**
+     * @return list<array{url: string, name: string, content_type: string|null, size: int|null}>
+     */
+    private function attachmentsForDisplay(AgentConversationMessage $message): array
+    {
+        $stored = $this->normalizeAttachments(is_array($message->attachments) ? $message->attachments : []);
+        if ($stored !== [] || $message->role !== 'user')
+        {
+            return $stored;
+        }
+
+        return $this->legacyAttachmentsFromContent((string) $message->content);
+    }
+
+    /**
+     * Recover preview URLs for older messages that only stored an attachment label in content.
+     *
+     * @return list<array{url: string, name: string, content_type: string|null, size: int|null}>
+     */
+    private function legacyAttachmentsFromContent(string $content): array
+    {
+        if (preg_match('/📎\s*(?:Documento adjunto:\s*)?(.+)$/u', $content, $matches) !== 1)
+        {
+            return [];
+        }
+
+        $names = collect(explode(',', $matches[1]))
+            ->map(fn (string $name): string => trim($name))
+            ->filter()
+            ->values()
+            ->all();
+
+        if ($names === [])
+        {
+            return [];
+        }
+
+        $resolved = [];
+        foreach ($names as $name)
+        {
+            $match = Conversation::query()
+                ->whereNotNull('media')
+                ->where('media', 'like', '%'.str_replace(['%', '_'], ['\\%', '\\_'], $name).'%')
+                ->orderByDesc('id')
+                ->first();
+
+            if ($match === null || ! is_array($match->media))
+            {
+                continue;
+            }
+
+            foreach ($match->media as $item)
+            {
+                if (! is_array($item))
+                {
+                    continue;
+                }
+
+                if (trim((string) ($item['name'] ?? '')) !== $name)
+                {
+                    continue;
+                }
+
+                $normalized = $this->normalizeAttachments([$item]);
+                if ($normalized !== [])
+                {
+                    $resolved[] = $normalized[0];
+                }
+            }
+        }
+
+        return $resolved;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $attachments
+     * @return list<array{url: string, name: string, content_type: string|null, size: int|null}>
+     */
+    private function normalizeAttachments(array $attachments): array
+    {
+        $normalized = [];
+
+        foreach ($attachments as $attachment)
+        {
+            if (! is_array($attachment))
+            {
+                continue;
+            }
+
+            $url = trim((string) ($attachment['url'] ?? ''));
+            $name = trim((string) ($attachment['name'] ?? ''));
+            if ($url === '' || $name === '')
+            {
+                continue;
+            }
+
+            $size = $attachment['size'] ?? null;
+            $normalized[] = [
+                'url' => $url,
+                'name' => $name,
+                'content_type' => isset($attachment['content_type']) ? (string) $attachment['content_type'] : null,
+                'size' => is_numeric($size) ? (int) $size : null,
+            ];
+        }
+
+        return $normalized;
+    }
+
+    private function conversationHasUserMessages(AgentConversation $conversation): bool
+    {
+        return $conversation->messages()
+            ->where('agent', self::AGENT_NAME)
+            ->where('role', 'user')
+            ->exists();
+    }
+
+    /**
+     * Prefer a real stored title; otherwise the first user message; otherwise "Nueva conversación".
+     * Backfills placeholder titles when a first user message exists.
+     */
+    private function displayTitleForConversation(AgentConversation $conversation): string
+    {
+        $stored = trim((string) ($conversation->title ?: ''));
+        if (! $this->isPlaceholderConversationTitle($stored))
+        {
+            return $this->normalizeConversationTitle($stored);
+        }
+
+        $firstUserMessage = $conversation->messages()
+            ->where('agent', self::AGENT_NAME)
+            ->where('role', 'user')
+            ->orderBy('created_at')
+            ->first();
+
+        $fromMessage = $firstUserMessage instanceof AgentConversationMessage
+            ? $this->previewTitleFromUserMessage((string) $firstUserMessage->content)
+            : 'Nueva conversación';
+
+        if ($fromMessage !== 'Nueva conversación' && $this->isPlaceholderConversationTitle($stored))
+        {
+            $conversation->title = $fromMessage;
+            $conversation->save();
+        }
+
+        return $this->normalizeConversationTitle($fromMessage);
     }
 }

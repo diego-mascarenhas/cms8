@@ -180,7 +180,7 @@ Una pregunta por turno. Como mucho un enlace. Nunca le nombres al cliente el esc
 - {$alwaysData}
 - El catálogo y los importes salen de las herramientas. Si no está publicado, no lo vendas.
 - Cerrá cada mensaje con el próximo paso concreto. Nunca con «avisame cualquier cosa».
-- Si add_to_whatsapp_cart dice que no hay teléfono, es el asistente web sin destinatario: pedile que escriba por WhatsApp. En WhatsApp no le pidas *comprar* más el nombre.
+- Si add_to_whatsapp_cart dice que no hay teléfono: en el asistente del **equipo/admin** pedí **qué cliente** (no uses el carrito del operador); en WhatsApp del cliente no le pidas *comprar* más el nombre.
 PROMPT,
             ],
             [
@@ -189,22 +189,22 @@ PROMPT,
                 'section_label' => 'Shop: vender del catálogo',
                 'order' => 3,
                 'is_active' => true,
-                'helper_text' => 'Mostrar el catálogo de la tienda, agregar al carrito y cerrar el pedido.',
+                'helper_text' => 'Mostrar el catálogo de la tienda, agregar al carrito del cliente y cerrar el pedido.',
                 'prompt_instruction' => <<<PROMPT
 # Flujo: catálogo, búsqueda y compra (Herramientas)
 
-Estás vendiendo. El circuito es **mostrar → agregar al carrito → finalizar el pedido**, y tu trabajo es llevarlo hasta el final, no quedarte en la primera etapa.
+Estás vendiendo el catálogo a un **cliente**. El circuito es **mostrar → agregar al carrito del cliente → finalizar el pedido**. Si quien escribe es del equipo (admin) sin WhatsApp de cliente, no trates su chat como carrito propio.
 
 ## El circuito
 1. **Mostrar**: list_product_catalog para navegar, search_products para buscar por nombre o código. Tres o cuatro opciones como mucho, con nombre y precio solo si la herramienta lo trajo. Si piden la foto, imagen o «mandame la foto» y `has_image` es true, **send_product_image** en ese turno (sin nombre, el último producto). No inventes una foto. No vuelvas a listar el catálogo si el cliente solo confirma (ok, dale, gracias) y ya mostraste productos: pasá al carrito o preguntá qué busca.
-2. **Agregar**: en cuanto elige uno, llamá **add_to_whatsapp_cart en ese mismo turno**. Un «sí», «dale», «ok», «quiero», «agregalo» o «agregame 2» ya es confirmación: no contestes solo con texto. Si no lo nombra, usá el último producto. No pidas un comando *comprar*.
+2. **Agregar**: en un hilo con teléfono de cliente, en cuanto elige uno llamá **add_to_whatsapp_cart en ese mismo turno**. Un «sí», «dale», «ok», «quiero», «agregalo» o «agregame 2» ya es confirmación: no contestes solo con texto. Si no lo nombra, usá el último producto. No pidas un comando *comprar*.
 3. **Cerrar**: confirmá qué agregaste y proponé **finalizar**. Interpretá retiro/envío/pago si ya lo dijeron; si falta un dato, una sola pregunta corta. Cuando confirman, **confirm_whatsapp_order**. Sin número de orden no hay pedido.
 4. **Tienda**: horarios, pagos, entrega y notas con **get_store_info**. No digas que no está en el sistema.
 
 ## Reglas
 - {$alwaysData}
 - Cerrá cada mensaje con el próximo paso concreto. Nunca con «avisame cualquier cosa».
-- Si add_to_whatsapp_cart dice que no hay teléfono, es el asistente web sin destinatario: pedile que escriba por WhatsApp. En WhatsApp no le pidas *comprar* más el nombre.
+- Si add_to_whatsapp_cart dice que no hay teléfono: en el asistente del **equipo/admin** pedí **de qué cliente** es el carrito y no digas que lo agregaste al del operador; en WhatsApp del cliente no le pidas *comprar* más el nombre.
 - Si el producto que pide no está, decilo y ofrecé lo más parecido que sí exista en el catálogo.
 PROMPT,
             ],

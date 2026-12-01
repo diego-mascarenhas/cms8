@@ -84,6 +84,11 @@ class AssistantChatService
         {
             $routerBase = $teamId !== null ? Prompt::forTeam($teamId) : Prompt::query();
             $routerPrompt = $routerBase->active()->where('section_key', 'general')->first();
+            if (! $routerPrompt && $teamId !== null)
+            {
+                \Database\Seeders\PromptSeeder::seedForTeam($teamId);
+                $routerPrompt = Prompt::forTeam($teamId)->active()->where('section_key', 'general')->first();
+            }
             if (! $routerPrompt)
             {
                 return [

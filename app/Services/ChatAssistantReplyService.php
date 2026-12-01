@@ -97,6 +97,12 @@ class ChatAssistantReplyService
         if ($actorContext !== null && $actorContext->limitedToolset)
         {
             $instructions .= $this->customerTeamRoleInstructionsAppendix();
+        } elseif (
+            $actorContext !== null
+            && ! $actorContext->limitedToolset
+            && ($contextCustomerPhone === null || trim($contextCustomerPhone) === '')
+        ) {
+            $instructions .= $this->operatorCatalogWithoutCustomerAppendix();
         }
 
         $businessAppendix = $this->businessAssistantContext->buildMarkdownAppendix($teamId, $whatsappCustomerThread);
@@ -311,6 +317,7 @@ class ChatAssistantReplyService
 
         if ($teamId !== null && ($reply['success'] ?? false))
         {
+            $reply['attachments'] = $this->assistantTools->pullDisplayMediaAttachments();
             $toon = $this->assistantTools->consumeToonMetrics();
             TokenUsageLogService::logFromAiResponse(
                 (int) $teamId,
@@ -781,7 +788,7 @@ EOT;
         }
         $isAdmin = $user && ($user->hasRole('admin') || $user->hasRole('root'));
         $adminInstruction = $isAdmin
-            ? "\n- El usuario es del equipo: no cierres con «¿Necesitás algo más?», «¿Algo más?» ni similares. Terminá con la respuesta útil."
+            ? "\n- El usuario es del **equipo** (admin): no cierres con «¿Necesitás algo más?», «¿Algo más?» ni similares. Terminá con la respuesta útil.\n- En este chat el admin **no es el comprador**: el carrito y el pedido son del **cliente**. Sin teléfono de cliente en el hilo, no digas que agregaste nada a «tu carrito»."
             : '';
 
         return <<<EOT
@@ -820,7 +827,7 @@ Cuando el cliente quiere comprar, esto tiene prioridad. Recorré el circuito com
 5. **Tienda**: horarios, pagos, entrega, dirección y notas salen de **get_store_info**. Si preguntan horario, medios de pago, envío o retiro, llamala en este turno y contestá con ese resultado. Nunca digas que no está en el sistema ni los mandes a otro canal sin haberla llamado.
 6. **Siempre proponé el próximo paso concreto.** No cierres con «avisame cualquier cosa».
 
-Si add_to_whatsapp_cart dice que no hay teléfono, es el asistente web sin destinatario: pedile que escriba por WhatsApp. En un hilo de WhatsApp el teléfono ya está: **nunca** le pidas que escriba *comprar* más el nombre, **nunca** le pases otro número de WhatsApp y **nunca** digas que no podés completar el carrito. Si la herramienta falla, pedí el nombre o el código y reintentá add_to_whatsapp_cart.
+Si add_to_whatsapp_cart dice que no hay teléfono: en el **asistente del equipo** (admin/operador) pedí **qué cliente** (contacto o WhatsApp) y no inventes un carrito del admin; en un hilo de WhatsApp con cliente el teléfono ya está: **nunca** le pidas que escriba *comprar* más el nombre, **nunca** le pases otro número de WhatsApp y **nunca** digas que no podés completar el carrito. Si la herramienta falla por producto, pedí el nombre o el código y reintentá add_to_whatsapp_cart.
 
 ## 4. Secuencia de herramientas
 
@@ -906,6 +913,25 @@ EOT;
 ### Rol en este equipo (cliente con acceso limitado)
 
 Quien escribe tiene un perfil **limitado** (cliente o invitado, sin permisos de gestión del CRM). No uses herramientas internas: importaciones masivas, campañas, plantillas, agenda del equipo ni informes de cuenta. Atendé por conversación: catálogo y carrito, tickets de soporte y respuestas en este hilo. Si piden una acción interna que no pueden hacer, decí que la tiene que hacer el equipo del negocio desde la app.
+EOT;
+    }
+
+    /**
+     * Team operator on web/admin chat without a WhatsApp customer recipient.
+     */
+    private function operatorCatalogWithoutCustomerAppendix(): string
+    {
+        return <<<'EOT'
+
+
+### Operador del equipo (sin cliente WhatsApp en este hilo)
+
+Quien escribe es del **equipo** (admin o colaborador), **no** el comprador.
+
+- Podés mostrar el catálogo (`list_product_catalog` / `search_products`) para ayudar a armar una venta o cotizar. Si el producto tiene `image_url` / `has_image`, la foto se muestra sola en este chat: no digas que la enviaste por WhatsApp.
+- **Nunca** trates este chat como el carrito del operador. No digas «agregué a tu carrito», «¿finalizamos?» ni «tu pedido» como si el admin fuera el cliente.
+- `add_to_whatsapp_cart`, `view_whatsapp_cart`, `confirm_whatsapp_order` y `send_product_image` requieren el **teléfono del cliente** en un hilo de WhatsApp con ese destinatario. Sin destinatario: **no inventes** que se agregó o confirmó nada; pedí qué cliente (nombre o WhatsApp) o que abran el chat de ese cliente.
+- Si piden «agregá X al carrito», preguntá **de qué cliente** es el carrito. El carrito vive en el WhatsApp de esa persona, no en el del admin.
 EOT;
     }
 
