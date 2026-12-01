@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Prompt;
 use App\Models\TokenUsageLog;
 use App\Support\AiTasks;
+use App\Support\AssistantCustomerText;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
 use Laravel\Ai\Audio;
@@ -185,6 +186,13 @@ class AssistantChatService
 
         $toolCalls = isset($response->toolCalls) && is_array($response->toolCalls) ? $response->toolCalls : [];
         $toolResults = isset($response->toolResults) && is_array($response->toolResults) ? $response->toolResults : [];
+
+        $leakedTool = AssistantCustomerText::leakedToolName($text);
+        $text = AssistantCustomerText::stripMachineMarkers($text);
+        if ($text === '' || ($leakedTool !== null && AssistantCustomerText::looksLikeToolStall($text)))
+        {
+            $text = AssistantCustomerText::afterLeakedToolFallback($leakedTool);
+        }
 
         $result = [
             'response' => $text,
