@@ -11,7 +11,7 @@ class CreateAssistantPaymentMethodRequest extends FormRequest
         $user = $this->user();
         $team = $user?->currentTeam;
 
-        return $team !== null && $user->ownsTeam($team);
+        return $team !== null && $user->canManageTeam($team);
     }
 
     /**

@@ -63,7 +63,25 @@ class InvoicePaymentResyncTest extends TestCase
             ->assertSee(route('invoice.resync-payment', $invoice), false);
     }
 
-    public function test_button_endpoint_forbidden_for_non_owner(): void
+    public function test_team_admin_can_resync_payment(): void
+    {
+        [$owner, $invoice] = $this->makeUserInvoiceAndUnfinalizedPayment();
+        $team = $owner->ownedTeams()->first();
+
+        $member = User::factory()->create();
+        $member->assignRole('admin');
+        $team->users()->attach($member, ['role' => 'admin']);
+        $member->forceFill(['current_team_id' => $team->id])->save();
+
+        $this->actingAs($member)
+            ->post(route('invoice.resync-payment', $invoice))
+            ->assertRedirect(route('invoice.show', $invoice->id))
+            ->assertSessionHas('warning');
+
+        $this->assertSame(0.0, (float) $invoice->fresh()->balance);
+    }
+
+    public function test_button_endpoint_forbidden_for_editor(): void
     {
         [$owner, $invoice] = $this->makeUserInvoiceAndUnfinalizedPayment();
         $team = $owner->ownedTeams()->first();

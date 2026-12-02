@@ -53,12 +53,7 @@ class TeamPolicy
      */
     public function addTeamMember(User $user, Team $team): bool
     {
-        if ($user->hasRole('root'))
-        {
-            return true;
-        }
-
-        return $user->ownsTeam($team);
+        return $user->canManageTeam($team);
     }
 
     /**
@@ -66,12 +61,7 @@ class TeamPolicy
      */
     public function updateTeamMember(User $user, Team $team): bool
     {
-        if ($user->hasRole('root'))
-        {
-            return true;
-        }
-
-        return $user->ownsTeam($team);
+        return $user->canManageTeam($team);
     }
 
     /**
@@ -79,12 +69,7 @@ class TeamPolicy
      */
     public function removeTeamMember(User $user, Team $team): bool
     {
-        if ($user->hasRole('root'))
-        {
-            return true;
-        }
-
-        return $user->ownsTeam($team);
+        return $user->canManageTeam($team);
     }
 
     /**

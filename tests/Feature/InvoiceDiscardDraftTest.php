@@ -49,7 +49,7 @@ class InvoiceDiscardDraftTest extends TestCase
             ->assertSee(route('invoice.discard-draft', $invoice), false);
     }
 
-    public function test_non_owner_does_not_see_delete_draft_button(): void
+    public function test_team_admin_sees_delete_draft_button(): void
     {
         [$owner, $invoice] = $this->createOwnerWithDraftInvoice();
         $team = $owner->currentTeam;
@@ -62,7 +62,21 @@ class InvoiceDiscardDraftTest extends TestCase
         $this->actingAs($member)
             ->get(route('invoice.show', $invoice->id))
             ->assertOk()
-            ->assertDontSee('Eliminar borrador', false);
+            ->assertSee('Eliminar borrador', false);
+    }
+
+    public function test_editor_cannot_open_draft_invoice_show(): void
+    {
+        [$owner, $invoice] = $this->createOwnerWithDraftInvoice();
+        $team = $owner->currentTeam;
+
+        $member = User::factory()->create();
+        $team->users()->attach($member, ['role' => 'editor']);
+        $member->forceFill(['current_team_id' => $team->id])->save();
+
+        $this->actingAs($member)
+            ->get(route('invoice.show', $invoice->id))
+            ->assertDeniedForBrowser();
     }
 
     public function test_team_owner_can_discard_stripe_draft_from_both_sides(): void
@@ -187,15 +201,53 @@ class InvoiceDiscardDraftTest extends TestCase
         $this->assertSoftDeleted('invoices', ['id' => $invoice->id]);
     }
 
-    public function test_non_owner_cannot_discard_draft(): void
+    public function test_team_admin_can_discard_draft(): void
     {
-        [$owner, $invoice] = $this->createOwnerWithDraftInvoice();
+        [$owner, $invoice] = $this->createOwnerWithDraftInvoice('in_discard_admin');
         $team = $owner->currentTeam;
+        $team->setSetting('stripe_secret', 'sk_test_example', [
+            'type' => 'string',
+            'group' => 'stripe',
+            'is_encrypted' => false,
+        ]);
 
         $member = User::factory()->create();
         $team->users()->attach($member, ['role' => 'admin']);
         $member->forceFill(['current_team_id' => $team->id])->save();
         $member->assignRole('admin');
+
+        InvoiceSync::query()->create([
+            'team_id' => $team->id,
+            'provider' => 'stripe',
+            'external_id' => 'in_discard_admin',
+            'raw_payload' => ['status' => 'draft', 'livemode' => false],
+        ]);
+
+        $invoicesApi = Mockery::mock();
+        $invoicesApi->shouldReceive('delete')
+            ->once()
+            ->with('in_discard_admin')
+            ->andReturn((object) ['id' => 'in_discard_admin', 'deleted' => true]);
+
+        $this->bindDiscardService($this->stripeClient($invoicesApi));
+
+        $this->actingAs($member)
+            ->from(route('invoice.show', $invoice->id))
+            ->post(route('invoice.discard-draft', $invoice))
+            ->assertRedirect(route('invoice.index'))
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseMissing('invoices', ['id' => $invoice->id]);
+    }
+
+    public function test_editor_cannot_discard_draft(): void
+    {
+        [$owner, $invoice] = $this->createOwnerWithDraftInvoice();
+        $team = $owner->currentTeam;
+
+        $member = User::factory()->create();
+        $team->users()->attach($member, ['role' => 'editor']);
+        $member->forceFill(['current_team_id' => $team->id])->save();
 
         $this->mock(TeamUsageInvoiceStripeGateway::class, function ($mock): void
         {
@@ -205,8 +257,7 @@ class InvoiceDiscardDraftTest extends TestCase
         $this->actingAs($member)
             ->from(route('invoice.show', $invoice->id))
             ->post(route('invoice.discard-draft', $invoice))
-            ->assertRedirect(route('invoice.show', $invoice->id))
-            ->assertSessionHas('error');
+            ->assertDeniedForBrowser();
 
         $this->assertDatabaseHas('invoices', ['id' => $invoice->id]);
     }

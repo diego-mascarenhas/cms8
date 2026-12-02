@@ -953,12 +953,45 @@ class ApiAssistantSubscriptionTest extends TestCase
             ->assertJsonPath('data.plan.id', 'assistant');
     }
 
-    public function test_cancel_is_forbidden_for_non_owners(): void
+    public function test_cancel_is_allowed_for_team_admin(): void
     {
         [, $team] = $this->assistantUserWithToken();
 
         $member = User::factory()->create();
         $team->users()->attach($member, ['role' => 'admin']);
+        $member->forceFill(['current_team_id' => $team->id])->save();
+        $memberToken = $member->createToken('assistant-billing-member')->plainTextToken;
+
+        $this->mock(AssistantSubscriptionService::class, function ($mock)
+        {
+            $mock->shouldReceive('cancel')
+                ->once()
+                ->andReturn([
+                    'success' => true,
+                    'data' => [
+                        'plan' => ['id' => 'assistant'],
+                        'subscription' => [
+                            'active' => true,
+                            'ends_at' => now()->addDays(20)->toIso8601String(),
+                        ],
+                        'can_checkout' => false,
+                        'invoices' => [],
+                    ],
+                ]);
+        });
+
+        $this->withHeader('Authorization', 'Bearer '.$memberToken)
+            ->postJson('/api/assistant/subscription/cancel', $this->cancelPayload('missing_features', 'Falta un reporte'))
+            ->assertOk()
+            ->assertJsonPath('success', true);
+    }
+
+    public function test_cancel_is_forbidden_for_editors(): void
+    {
+        [, $team] = $this->assistantUserWithToken();
+
+        $member = User::factory()->create();
+        $team->users()->attach($member, ['role' => 'editor']);
         $member->forceFill(['current_team_id' => $team->id])->save();
         $memberToken = $member->createToken('assistant-billing-member')->plainTextToken;
 
@@ -1015,12 +1048,45 @@ class ApiAssistantSubscriptionTest extends TestCase
             ->assertJsonPath('data.subscription.ends_at', null);
     }
 
-    public function test_resume_is_forbidden_for_non_owners(): void
+    public function test_resume_is_allowed_for_team_admin(): void
     {
         [, $team] = $this->assistantUserWithToken();
 
         $member = User::factory()->create();
         $team->users()->attach($member, ['role' => 'admin']);
+        $member->forceFill(['current_team_id' => $team->id])->save();
+        $memberToken = $member->createToken('assistant-billing-member')->plainTextToken;
+
+        $this->mock(AssistantSubscriptionService::class, function ($mock)
+        {
+            $mock->shouldReceive('resume')
+                ->once()
+                ->andReturn([
+                    'success' => true,
+                    'data' => [
+                        'plan' => ['id' => 'assistant'],
+                        'subscription' => [
+                            'active' => true,
+                            'ends_at' => null,
+                        ],
+                        'can_checkout' => false,
+                        'invoices' => [],
+                    ],
+                ]);
+        });
+
+        $this->withHeader('Authorization', 'Bearer '.$memberToken)
+            ->postJson('/api/assistant/subscription/resume')
+            ->assertOk()
+            ->assertJsonPath('success', true);
+    }
+
+    public function test_resume_is_forbidden_for_editors(): void
+    {
+        [, $team] = $this->assistantUserWithToken();
+
+        $member = User::factory()->create();
+        $team->users()->attach($member, ['role' => 'editor']);
         $member->forceFill(['current_team_id' => $team->id])->save();
         $memberToken = $member->createToken('assistant-billing-member')->plainTextToken;
 
@@ -1089,12 +1155,40 @@ class ApiAssistantSubscriptionTest extends TestCase
             ->assertJsonPath('message', 'Completá los datos de facturación para crear el cliente en Stripe.');
     }
 
-    public function test_payment_method_is_forbidden_for_non_owners(): void
+    public function test_payment_method_is_allowed_for_team_admin(): void
     {
         [, $team] = $this->assistantUserWithToken();
 
         $member = User::factory()->create();
         $team->users()->attach($member, ['role' => 'admin']);
+        $member->forceFill(['current_team_id' => $team->id])->save();
+        $memberToken = $member->createToken('assistant-billing-member')->plainTextToken;
+
+        $this->mock(AssistantSubscriptionService::class, function ($mock)
+        {
+            $mock->shouldReceive('createPaymentMethodUpdate')
+                ->once()
+                ->andReturn([
+                    'success' => true,
+                    'url' => 'https://checkout.stripe.com/c/pay/cs_test_payment_method_admin',
+                ]);
+        });
+
+        $this->withHeader('Authorization', 'Bearer '.$memberToken)
+            ->postJson('/api/assistant/payment-method', [
+                'success_url' => 'https://assistant.test/profile',
+                'cancel_url' => 'https://assistant.test/profile',
+            ])
+            ->assertOk()
+            ->assertJsonPath('success', true);
+    }
+
+    public function test_payment_method_is_forbidden_for_editors(): void
+    {
+        [, $team] = $this->assistantUserWithToken();
+
+        $member = User::factory()->create();
+        $team->users()->attach($member, ['role' => 'editor']);
         $member->forceFill(['current_team_id' => $team->id])->save();
         $memberToken = $member->createToken('assistant-billing-member')->plainTextToken;
 

@@ -271,19 +271,27 @@ class ProjectApprovedBudgetLockTest extends TestCase
     }
 
     #[Test]
-    public function in_progress_quote_stays_fixed_and_only_the_team_owner_can_edit(): void
+    public function in_progress_quote_stays_fixed_and_only_team_managers_can_edit(): void
     {
         [$owner, $project] = $this->createApprovedProject();
         $project->forceFill(['status_id' => ProjectStatus::STATUS_IN_PROGRESS])->save();
 
-        $member = User::factory()->create();
-        $member->assignRole('admin');
-        $project->team->users()->attach($member, ['role' => 'editor']);
-        $member->forceFill(['current_team_id' => $project->team_id])->save();
+        $editor = User::factory()->create();
+        $project->team->users()->attach($editor, ['role' => 'editor']);
+        $editor->forceFill(['current_team_id' => $project->team_id])->save();
 
-        $this->actingAs($member)
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+        $project->team->users()->attach($admin, ['role' => 'admin']);
+        $admin->forceFill(['current_team_id' => $project->team_id])->save();
+
+        $this->actingAs($editor)
             ->get(route('project.edit', $project->id))
-            ->assertRedirect('/misc-not-authorized');
+            ->assertNotFound();
+
+        $this->actingAs($admin)
+            ->get(route('project.edit', $project->id))
+            ->assertOk();
 
         $tasks = $project->fresh()->data['suggested_tasks'];
         $tasks[0]['unit_price'] = 999;
