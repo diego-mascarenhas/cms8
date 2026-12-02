@@ -847,6 +847,9 @@ Route::middleware('auth.api')->group(function ()
     Route::post('assistant/conversations/activate', [ChatController::class, 'activateAssistantConversation'])->name('api.assistant.conversations.activate');
     Route::post('assistant/conversations/close', [ChatController::class, 'closeAssistantConversation'])->name('api.assistant.conversations.close');
     Route::post('assistant/reset-context', [ChatController::class, 'resetAssistantContext'])->name('api.assistant.reset-context');
+
+    Route::get('sections/{key}', [\App\Http\Controllers\Api\SectionListController::class, 'show'])
+        ->name('api.sections.show');
 });
 
 Route::post('/register-application', [LicenseController::class, 'register']);
