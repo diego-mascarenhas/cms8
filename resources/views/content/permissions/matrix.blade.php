@@ -25,54 +25,50 @@
     padding: .35rem .5rem;
     white-space: nowrap;
     vertical-align: middle;
+    background-clip: padding-box;
   }
   .perm-matrix thead th {
     position: sticky;
     top: 0;
-    z-index: 3;
-    background: var(--bs-gray-100);
+    z-index: 2;
+    background-color: #f5f5f9;
     font-weight: 600;
   }
   .perm-matrix .sticky-col {
     position: sticky;
     left: 0;
-    z-index: 2;
-    background: var(--bs-body-bg);
-    min-width: 220px;
+    z-index: 3;
+    width: 260px;
+    min-width: 260px;
     max-width: 260px;
-    box-shadow: 2px 0 0 var(--bs-border-color);
+    white-space: normal;
+    overflow: hidden;
+    background-color: #fff;
+    box-shadow: 4px 0 8px -4px rgba(34, 48, 62, .18);
   }
   .perm-matrix thead .sticky-col {
-    z-index: 4;
-    background: var(--bs-gray-100);
+    z-index: 5;
+    background-color: #f5f5f9;
   }
-  .perm-matrix .sticky-meta {
-    position: sticky;
-    left: 220px;
-    z-index: 2;
-    background: var(--bs-body-bg);
-    min-width: 160px;
-    box-shadow: 2px 0 0 var(--bs-border-color);
-  }
-  .perm-matrix thead .sticky-meta {
-    z-index: 4;
-    background: var(--bs-gray-100);
+  .perm-matrix tbody .sticky-col {
+    z-index: 3;
+    background-color: #fff;
   }
   .perm-cell-yes {
-    background: rgba(40, 199, 111, .18);
+    background-color: #e8f9f1;
     color: #28c76f;
     text-align: center;
     font-weight: 600;
   }
   .perm-cell-no {
-    background: rgba(234, 84, 85, .12);
+    background-color: #fceaea;
     color: #ea5455;
     text-align: center;
     font-weight: 600;
   }
   .perm-col-head {
-    writing-mode: horizontal-tb;
     max-width: 140px;
+    min-width: 110px;
     white-space: normal;
     line-height: 1.2;
     font-size: .75rem;
@@ -80,6 +76,20 @@
   .perm-group-chip {
     font-size: .65rem;
     letter-spacing: .02em;
+  }
+  html[data-bs-theme="dark"] .perm-matrix thead th,
+  html[data-bs-theme="dark"] .perm-matrix thead .sticky-col {
+    background-color: #25293c;
+  }
+  html[data-bs-theme="dark"] .perm-matrix .sticky-col,
+  html[data-bs-theme="dark"] .perm-matrix tbody .sticky-col {
+    background-color: #2f3349;
+  }
+  html[data-bs-theme="dark"] .perm-cell-yes {
+    background-color: rgba(40, 199, 111, .2);
+  }
+  html[data-bs-theme="dark"] .perm-cell-no {
+    background-color: rgba(234, 84, 85, .2);
   }
 </style>
 @endsection
@@ -89,9 +99,15 @@
   $mode = in_array($viewMode, ['policies', 'tools_staff', 'tools_whatsapp', 'tools_catalog', 'legend'], true)
     ? $viewMode
     : 'policies';
-  $users = $matrix['users'];
+  $rows = $matrix['users'];
   $policyColumns = $matrix['policy_columns'];
   $toolColumns = $matrix['tool_columns'];
+  $meta = $matrix['meta'] ?? ['scope' => 'roles', 'q' => '', 'role_count' => count($rows), 'user_matches' => 0];
+  $isUserScope = ($meta['scope'] ?? 'roles') === 'user';
+  $queryBase = array_filter([
+    'view' => $mode,
+    'q' => $meta['q'] !== '' ? $meta['q'] : null,
+  ], fn ($v) => $v !== null);
 @endphp
 
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center mb-3">
@@ -101,38 +117,60 @@
       {{ __('Matriz en vivo del equipo') }}
       <strong>{{ $matrix['team']['name'] }}</strong>
       — {{ __('roles, policies, tools (backend + API)') }}
+      <span class="d-block small">
+        @if ($isUserScope)
+          {{ $meta['user_matches'] }} {{ __('usuario(s) encontrado(s)') }}
+        @else
+          {{ $meta['role_count'] }} {{ __('perfiles de rol') }}
+        @endif
+      </span>
     </p>
   </div>
   <div class="d-flex align-content-center flex-wrap gap-2 mt-3 mt-md-0">
     @if ($mode !== 'legend')
-      <a href="{{ route('permissions.export', ['view' => $mode]) }}" class="btn btn-label-secondary">
+      <a href="{{ route('permissions.export', $queryBase) }}" class="btn btn-label-secondary">
         <i class="ti ti-file-spreadsheet me-1"></i>{{ __('Export CSV') }}
       </a>
     @endif
-    <a href="{{ route('permissions.json') }}" class="btn btn-label-primary" target="_blank" rel="noopener">
+    <a href="{{ route('permissions.json', array_merge($queryBase, ['view' => $mode === 'legend' ? 'all' : $mode])) }}" class="btn btn-label-primary" target="_blank" rel="noopener">
       <i class="ti ti-code me-1"></i>JSON
     </a>
   </div>
 </div>
 
+<form method="get" action="{{ route('permissions.index') }}" class="card card-body mb-3 py-2">
+  <input type="hidden" name="view" value="{{ $mode }}">
+  <div class="row g-2 align-items-center">
+    <div class="col-md-9">
+      <input type="search" name="q" value="{{ $meta['q'] }}" class="form-control" placeholder="{{ __('Buscar un usuario por nombre o email (opcional)') }}" />
+    </div>
+    <div class="col-md-3 d-flex gap-2">
+      <button type="submit" class="btn btn-primary">{{ __('Buscar') }}</button>
+      @if ($meta['q'] !== '')
+        <a href="{{ route('permissions.index', ['view' => $mode]) }}" class="btn btn-label-secondary">{{ __('Ver roles') }}</a>
+      @endif
+    </div>
+  </div>
+</form>
+
 <div class="mb-3 d-flex flex-wrap gap-2">
-  <a href="{{ route('permissions.index', ['view' => 'policies']) }}"
+  <a href="{{ route('permissions.index', array_merge($queryBase, ['view' => 'policies'])) }}"
      class="btn btn-sm {{ $mode === 'policies' ? 'btn-primary' : 'btn-label-secondary' }}">
     {{ __('Políticas / Gates') }}
   </a>
-  <a href="{{ route('permissions.index', ['view' => 'tools_staff']) }}"
+  <a href="{{ route('permissions.index', array_merge($queryBase, ['view' => 'tools_staff'])) }}"
      class="btn btn-sm {{ $mode === 'tools_staff' ? 'btn-primary' : 'btn-label-secondary' }}">
     {{ __('Tools · Backend + API') }}
   </a>
-  <a href="{{ route('permissions.index', ['view' => 'tools_whatsapp']) }}"
+  <a href="{{ route('permissions.index', array_merge($queryBase, ['view' => 'tools_whatsapp'])) }}"
      class="btn btn-sm {{ $mode === 'tools_whatsapp' ? 'btn-primary' : 'btn-label-secondary' }}">
     {{ __('Tools · WhatsApp cliente') }}
   </a>
-  <a href="{{ route('permissions.index', ['view' => 'tools_catalog']) }}"
+  <a href="{{ route('permissions.index', array_merge($queryBase, ['view' => 'tools_catalog'])) }}"
      class="btn btn-sm {{ $mode === 'tools_catalog' ? 'btn-primary' : 'btn-label-secondary' }}">
     {{ __('Tools · Catálogo') }}
   </a>
-  <a href="{{ route('permissions.index', ['view' => 'legend']) }}"
+  <a href="{{ route('permissions.index', array_merge($queryBase, ['view' => 'legend'])) }}"
      class="btn btn-sm {{ $mode === 'legend' ? 'btn-primary' : 'btn-label-secondary' }}">
     {{ __('Cómo se aplica') }}
   </a>
@@ -204,14 +242,19 @@
 @else
   <div class="card mb-2">
     <div class="card-body py-2 small text-muted">
-      @if ($mode === 'policies')
-        {{ __('Celdas = Gate/Policy del usuario en el equipo actual. Backend (session) y API Sanctum comparten el mismo resultado.') }}
-      @elseif ($mode === 'tools_staff')
-        {{ __('Celdas = AssistantToolAuthorizationService::denyReasonForTool (staff). Aplica a web assistant y /api/assistant/*.') }}
-      @elseif ($mode === 'tools_whatsapp')
-        {{ __('Celdas = misma service con whatsappInboundCustomer=true (allowlist de comprador).') }}
+      @if ($isUserScope)
+        {{ __('Mostrando permisos del usuario buscado.') }}
       @else
-        {{ __('Celdas = exposedToolNames en routing de catálogo (schemas enviados al modelo).') }}
+        {{ __('Una fila por perfil de rol (Spatie + pivot). Buscá un usuario para ver solo el suyo.') }}
+      @endif
+      @if ($mode === 'policies')
+        {{ __('Celdas = Gate/Policy. Backend y API Sanctum comparten el resultado.') }}
+      @elseif ($mode === 'tools_staff')
+        {{ __('Celdas = tools staff (web + /api/assistant/*).') }}
+      @elseif ($mode === 'tools_whatsapp')
+        {{ __('Celdas = allowlist WhatsApp cliente.') }}
+      @else
+        {{ __('Celdas = schemas expuestos en flujo catálogo.') }}
       @endif
       <span class="ms-2">✓ {{ __('permitido') }} · ✗ {{ __('denegado') }} · hover = motivo</span>
     </div>
@@ -221,8 +264,7 @@
     <table class="perm-matrix">
       <thead>
         <tr>
-          <th class="sticky-col">{{ __('Usuario') }}</th>
-          <th class="sticky-meta">{{ __('Roles') }}</th>
+          <th class="sticky-col">{{ $isUserScope ? __('Usuario') : __('Rol') }}</th>
           @if ($mode === 'policies')
             @foreach ($policyColumns as $column)
               <th class="perm-col-head" title="{{ $column['applies'] }}">
@@ -241,30 +283,31 @@
         </tr>
       </thead>
       <tbody>
-        @forelse ($users as $row)
+        @forelse ($rows as $row)
           <tr>
             <td class="sticky-col">
-              <div class="fw-semibold">{{ $row['name'] }}</div>
-              <div class="text-muted small">{{ $row['email'] }}</div>
-              @if ($row['is_owner'])
-                <span class="badge bg-label-warning">owner</span>
+              @if ($isUserScope)
+                <div class="fw-semibold">{{ $row['name'] }}</div>
+                <div class="text-muted small">{{ $row['email'] }}</div>
+              @else
+                <div class="fw-semibold">{{ $row['name'] }}</div>
+                <div class="text-muted small">{{ $row['member_count'] }} {{ __('miembros') }}</div>
               @endif
-              @if ($row['has_full_tool_access'])
-                <span class="badge bg-label-success">staff CRM</span>
-              @elseif ($row['uses_customer_prompts'])
-                <span class="badge bg-label-info">customer prompts</span>
-              @endif
-            </td>
-            <td class="sticky-meta small">
-              <div>
-                @forelse ($row['spatie_roles'] as $role)
+              <div class="mt-1">
+                @foreach ($row['spatie_roles'] as $role)
                   <span class="badge bg-label-primary me-1">{{ $role }}</span>
-                @empty
-                  <span class="text-muted">—</span>
-                @endforelse
-              </div>
-              <div class="text-muted mt-1">
-                pivot: {{ $row['team_pivot_role'] ?? '—' }}
+                @endforeach
+                @if ($row['team_pivot_role'])
+                  <span class="badge bg-label-secondary me-1">pivot:{{ $row['team_pivot_role'] }}</span>
+                @endif
+                @if ($row['is_owner'])
+                  <span class="badge bg-label-warning">owner</span>
+                @endif
+                @if ($row['has_full_tool_access'])
+                  <span class="badge bg-label-success">staff CRM</span>
+                @elseif ($row['uses_customer_prompts'])
+                  <span class="badge bg-label-info">customer prompts</span>
+                @endif
               </div>
             </td>
 
@@ -295,7 +338,13 @@
           </tr>
         @empty
           <tr>
-            <td colspan="3" class="p-4 text-muted">{{ __('No hay usuarios en este equipo.') }}</td>
+            <td colspan="3" class="p-4 text-muted">
+              @if ($isUserScope)
+                {{ __('Ningún usuario coincide con la búsqueda.') }}
+              @else
+                {{ __('No hay roles en este equipo.') }}
+              @endif
+            </td>
           </tr>
         @endforelse
       </tbody>

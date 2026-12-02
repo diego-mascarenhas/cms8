@@ -20,6 +20,9 @@ class RolePermissionController extends Controller
         abort_unless($user !== null && $team !== null, 403);
         abort_unless($user->canManageTeam($team) || $user->hasRole('root'), 403);
 
-        return response()->json($matrix->forTeam($team));
+        $mode = (string) $request->query('view', 'all');
+        $search = (string) $request->query('q', '');
+
+        return response()->json($matrix->forTeam($team, $mode, $search));
     }
 }

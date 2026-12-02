@@ -17,11 +17,14 @@ class PermissionMatrixController extends Controller
         abort_unless($user !== null && $team !== null, 403);
         abort_unless($user->canManageTeam($team) || $user->hasRole('root'), 403);
 
-        $data = $matrix->forTeam($team);
+        $viewMode = (string) $request->query('view', 'policies');
+        $search = (string) $request->query('q', '');
+
+        $data = $matrix->forTeam($team, $viewMode, $search);
 
         return view('content.permissions.matrix', [
             'matrix' => $data,
-            'viewMode' => $request->query('view', 'policies'),
+            'viewMode' => $viewMode,
         ]);
     }
 
@@ -32,7 +35,10 @@ class PermissionMatrixController extends Controller
         abort_unless($user !== null && $team !== null, 403);
         abort_unless($user->canManageTeam($team) || $user->hasRole('root'), 403);
 
-        return response()->json($matrix->forTeam($team));
+        $mode = (string) $request->query('view', 'all');
+        $search = (string) $request->query('q', '');
+
+        return response()->json($matrix->forTeam($team, $mode, $search));
     }
 
     public function exportCsv(Request $request, AuthorizationMatrixService $matrix): StreamedResponse
@@ -42,8 +48,9 @@ class PermissionMatrixController extends Controller
         abort_unless($user !== null && $team !== null, 403);
         abort_unless($user->canManageTeam($team) || $user->hasRole('root'), 403);
 
-        $data = $matrix->forTeam($team);
-        $mode = $request->query('view', 'policies');
+        $mode = (string) $request->query('view', 'policies');
+        $search = (string) $request->query('q', '');
+        $data = $matrix->forTeam($team, $mode, $search);
         $filename = 'permissions-'.$team->id.'-'.$mode.'-'.now()->format('Ymd-His').'.csv';
 
         return response()->streamDownload(function () use ($data, $mode)
@@ -54,9 +61,13 @@ class PermissionMatrixController extends Controller
                 return;
             }
 
+            $isUserScope = ($data['meta']['scope'] ?? 'roles') === 'user';
+
             if ($mode === 'tools_staff' || $mode === 'tools_whatsapp' || $mode === 'tools_catalog')
             {
-                $headers = ['User', 'Email', 'Spatie roles', 'Team role', 'Owner', 'Full tool access', 'Customer prompts'];
+                $headers = $isUserScope
+                    ? ['User', 'Email', 'Spatie roles', 'Team role', 'Owner', 'Full tool access', 'Customer prompts']
+                    : ['Role', 'Members', 'Spatie roles', 'Team role', 'Owner', 'Full tool access', 'Customer prompts'];
                 foreach ($data['tool_columns'] as $column)
                 {
                     $headers[] = $column['name'];
@@ -72,15 +83,25 @@ class PermissionMatrixController extends Controller
 
                 foreach ($data['users'] as $row)
                 {
-                    $line = [
-                        $row['name'],
-                        $row['email'],
-                        implode('|', $row['spatie_roles']),
-                        $row['team_pivot_role'] ?? '',
-                        $row['is_owner'] ? 'yes' : 'no',
-                        $row['has_full_tool_access'] ? 'yes' : 'no',
-                        $row['uses_customer_prompts'] ? 'yes' : 'no',
-                    ];
+                    $line = $isUserScope
+                        ? [
+                            $row['name'],
+                            $row['email'] ?? '',
+                            implode('|', $row['spatie_roles']),
+                            $row['team_pivot_role'] ?? '',
+                            $row['is_owner'] ? 'yes' : 'no',
+                            $row['has_full_tool_access'] ? 'yes' : 'no',
+                            $row['uses_customer_prompts'] ? 'yes' : 'no',
+                        ]
+                        : [
+                            $row['name'],
+                            (string) ($row['member_count'] ?? 0),
+                            implode('|', $row['spatie_roles']),
+                            $row['team_pivot_role'] ?? '',
+                            $row['is_owner'] ? 'yes' : 'no',
+                            $row['has_full_tool_access'] ? 'yes' : 'no',
+                            $row['uses_customer_prompts'] ? 'yes' : 'no',
+                        ];
                     foreach ($data['tool_columns'] as $column)
                     {
                         $cell = $row[$bucket][$column['name']] ?? ['allowed' => false];
@@ -90,7 +111,9 @@ class PermissionMatrixController extends Controller
                 }
             } else
             {
-                $headers = ['User', 'Email', 'Spatie roles', 'Team role', 'Owner', 'Full tool access', 'Customer prompts'];
+                $headers = $isUserScope
+                    ? ['User', 'Email', 'Spatie roles', 'Team role', 'Owner', 'Full tool access', 'Customer prompts']
+                    : ['Role', 'Members', 'Spatie roles', 'Team role', 'Owner', 'Full tool access', 'Customer prompts'];
                 foreach ($data['policy_columns'] as $column)
                 {
                     $headers[] = $column['key'];
@@ -99,15 +122,25 @@ class PermissionMatrixController extends Controller
 
                 foreach ($data['users'] as $row)
                 {
-                    $line = [
-                        $row['name'],
-                        $row['email'],
-                        implode('|', $row['spatie_roles']),
-                        $row['team_pivot_role'] ?? '',
-                        $row['is_owner'] ? 'yes' : 'no',
-                        $row['has_full_tool_access'] ? 'yes' : 'no',
-                        $row['uses_customer_prompts'] ? 'yes' : 'no',
-                    ];
+                    $line = $isUserScope
+                        ? [
+                            $row['name'],
+                            $row['email'] ?? '',
+                            implode('|', $row['spatie_roles']),
+                            $row['team_pivot_role'] ?? '',
+                            $row['is_owner'] ? 'yes' : 'no',
+                            $row['has_full_tool_access'] ? 'yes' : 'no',
+                            $row['uses_customer_prompts'] ? 'yes' : 'no',
+                        ]
+                        : [
+                            $row['name'],
+                            (string) ($row['member_count'] ?? 0),
+                            implode('|', $row['spatie_roles']),
+                            $row['team_pivot_role'] ?? '',
+                            $row['is_owner'] ? 'yes' : 'no',
+                            $row['has_full_tool_access'] ? 'yes' : 'no',
+                            $row['uses_customer_prompts'] ? 'yes' : 'no',
+                        ];
                     foreach ($data['policy_columns'] as $column)
                     {
                         $cell = $row['policies'][$column['key']] ?? ['allowed' => false];
