@@ -39,6 +39,7 @@ use App\Models\ProductVariant;
 use App\Models\Project;
 use App\Models\ProjectStatus;
 use App\Models\Prompt;
+use App\Models\Service;
 use App\Models\Store;
 use App\Models\Task;
 use App\Models\TaskStatus;
@@ -56,6 +57,7 @@ use App\Services\WhatsApp\LocalWhatsAppGateway;
 use App\Services\WhatsApp\WhatsAppCustomerServiceWindow;
 use App\Support\AssistantAdsChart;
 use App\Support\AssistantCreatedMessageRedirect;
+use App\Support\AssistantDateRange;
 use App\Support\AssistantTaskStatusUpdate;
 use App\Support\CalendarEventDateTimeParser;
 use App\Support\MeetRoomLink;
@@ -495,26 +497,26 @@ class AssistantToolsService
             ],
             [
                 'name' => 'search_contacts',
-                'description' => 'Search CRM contacts by name, email, or phone. Use BEFORE create_contact or create_calendar_event when the user names a person (e.g. "Francisco Caballero") — returns id, full name, email, phone. Never ask the user for a contact id; use this tool instead. Do NOT use this for company/client lookups (e.g. "cliente Toro Logística"): use search_clients.',
+                'description' => 'Search CRM contacts by name, email, or phone, and/or by creation date. Use BEFORE create_contact or create_calendar_event when the user names a person. For «contactos dados de alta ayer/esta semana» pass created_from/created_to (query optional). Never ask for a contact id. Do NOT use for company lookups: use search_clients.',
                 'input_schema' => [
                     'type' => 'object',
-                    'properties' => [
-                        'query' => ['type' => 'string', 'description' => 'Name, email, phone, or part of them to search'],
+                    'properties' => array_merge([
+                        'query' => ['type' => 'string', 'description' => 'Name, email, phone, or part of them. Optional when created_from/created_to are set.'],
                         'limit' => ['type' => 'integer', 'description' => 'Max results (default 10, max 25)'],
-                    ],
-                    'required' => ['query'],
+                    ], AssistantDateRange::createdSchemaProperties('contactos')),
+                    'required' => [],
                 ],
             ],
             [
                 'name' => 'search_clients',
-                'description' => 'Search billing clients / enterprises (empresas) by name, email, phone, or Stripe customer code (cus_…). Same results as the navbar Clientes search. Use when the user says "cliente", "empresa", "cuenta" or pastes a cus_ code — not for people/contacts.',
+                'description' => 'Search billing clients / enterprises by name, email, phone, Stripe cus_…, and/or creation date. Use for «cliente», «empresa», «altas de clientes».',
                 'input_schema' => [
                     'type' => 'object',
-                    'properties' => [
-                        'query' => ['type' => 'string', 'description' => 'Client name, email, phone, or Stripe code (cus_…)'],
+                    'properties' => array_merge([
+                        'query' => ['type' => 'string', 'description' => 'Client name, email, phone, or Stripe code (cus_…). Optional when created_from/created_to are set.'],
                         'limit' => ['type' => 'integer', 'description' => 'Max results (default 10, max 25)'],
-                    ],
-                    'required' => ['query'],
+                    ], AssistantDateRange::createdSchemaProperties('clientes')),
+                    'required' => [],
                 ],
             ],
             [
@@ -564,12 +566,13 @@ class AssistantToolsService
             ],
             [
                 'name' => 'list_pipeline_contacts',
-                'description' => 'List CRM contacts in Lead and En seguimiento, each with current sentiment (estado emocional) and intent (intención). Use for «leads», «nuevos leads», «en seguimiento», and when they want those people with mood and intention. Optional statuses: comma-separated exact status names. Default is Lead and En seguimiento.',
+                'description' => 'List CRM contacts in Lead and En seguimiento, each with current sentiment and intent. Optional statuses and created_from/created_to for «leads de esta semana».',
                 'input_schema' => [
                     'type' => 'object',
-                    'properties' => [
+                    'properties' => array_merge([
                         'statuses' => ['type' => 'string', 'description' => 'Optional status names, for example "Lead, En seguimiento".'],
-                    ],
+                        'limit' => ['type' => 'integer', 'description' => 'Max contacts (default 40, max 80)'],
+                    ], AssistantDateRange::createdSchemaProperties('leads')),
                     'required' => [],
                 ],
             ],
@@ -772,15 +775,16 @@ class AssistantToolsService
             ],
             [
                 'name' => 'list_invoices',
-                'description' => 'List team invoices (sales by default) with optional filter and optional client. Use for unpaid/overdue/collected/draft lists, or a client account («facturas de Toro Logística», «estado de cuenta de Acme»). Prefer this over hosting_unpaid_invoices in staff Agent (that tool needs a WhatsApp contact thread). Never invent amounts or payment URLs — paste tool results.',
+                'description' => 'List team invoices (sales by default) with optional status filter, optional client, and optional issue-date range (invoices.date). Use for unpaid/overdue/collected/draft lists, «facturas de ayer/hoy/esta semana», or a client account («facturas de Toro Logística»). When the user asks by calendar day/period, set issued_from and issued_to (Y-m-d) from FECHA DE HOY and prefer filter=all unless they also ask only unpaid/overdue/etc. Prefer this over hosting_unpaid_invoices in staff Agent. Never invent amounts or payment URLs — paste tool results.',
                 'input_schema' => [
                     'type' => 'object',
                     'properties' => [
                         'filter' => [
                             'type' => 'string',
-                            'description' => 'unpaid (default), overdue, collected, credit_notes, draft, or all',
+                            'description' => 'unpaid (default when no dates), overdue, collected, credit_notes, draft, or all. When issued_from/issued_to are set and filter is omitted, all is used.',
                             'enum' => ['unpaid', 'overdue', 'collected', 'credit_notes', 'draft', 'all'],
                         ],
+                        ...AssistantDateRange::columnSchemaProperties('issued_from', 'issued_to', 'issue date (invoices.date)'),
                         'client_query' => [
                             'type' => 'string',
                             'description' => 'Optional client/enterprise name, email, phone, or Stripe cus_ code (same as search_clients).',
@@ -946,14 +950,14 @@ class AssistantToolsService
             ],
             [
                 'name' => 'search_tasks',
-                'description' => 'Search team tasks by title (partial match). Use BEFORE update_task_status when the user names a task without giving its id — returns id, title, and current status. Never ask the user for a task id; use this tool instead.',
+                'description' => 'Search team tasks by title and/or creation date. Use BEFORE update_task_status when the user names a task without an id. For «tareas creadas ayer» pass created_from/created_to (query optional).',
                 'input_schema' => [
                     'type' => 'object',
-                    'properties' => [
-                        'query' => ['type' => 'string', 'description' => 'Part of the task title to search'],
+                    'properties' => array_merge([
+                        'query' => ['type' => 'string', 'description' => 'Part of the task title. Optional when created_from/created_to are set.'],
                         'limit' => ['type' => 'integer', 'description' => 'Max results (default 10, max 25)'],
-                    ],
-                    'required' => ['query'],
+                    ], AssistantDateRange::createdSchemaProperties('tareas')),
+                    'required' => [],
                 ],
             ],
             [
@@ -982,15 +986,15 @@ class AssistantToolsService
             ],
             [
                 'name' => 'list_projects',
-                'description' => 'List or search the team projects (presupuestos and active work). Use when the user asks to list, find, or manage proyectos. Optional query matches the project name. Optional status is a Spanish label or key (En progreso, Presupuesto, Aprobado, Finalizado, IN_PROGRESS, BUDGET). Returns id, client, status, responsible, and dates. Never ask the user for a project id; use this tool.',
+                'description' => 'List or search team projects. Optional query, status, created_from/created_to for «proyectos dados de alta esta semana». Returns id, client, status, responsible, and dates.',
                 'input_schema' => [
                     'type' => 'object',
-                    'properties' => [
+                    'properties' => array_merge([
                         'query' => ['type' => 'string', 'description' => 'Part of the project name. Omit to list recent projects.'],
                         'status' => ['type' => 'string', 'description' => 'Optional status filter, Spanish or key.'],
                         'include_closed' => ['type' => 'boolean', 'description' => 'Include invoiced, not approved, and bonified projects. Default false.'],
                         'limit' => ['type' => 'integer', 'description' => 'Max results (default 15, max 30).'],
-                    ],
+                    ], AssistantDateRange::createdSchemaProperties('proyectos')),
                     'required' => [],
                 ],
             ],
@@ -1683,10 +1687,10 @@ class AssistantToolsService
             ],
             [
                 'name' => 'list_tickets',
-                'description' => 'Staff: list team support tickets. Filter by status (open, in_progress, waiting_client, closed), priority, assigned (me|unassigned|all). Use for «tickets abiertos», «sin asignar».',
+                'description' => 'Staff: list team support tickets. Filter by status, priority, assigned, and created_from/created_to («tickets de ayer»).',
                 'input_schema' => [
                     'type' => 'object',
-                    'properties' => [
+                    'properties' => array_merge([
                         'status' => [
                             'type' => 'string',
                             'enum' => ['open', 'in_progress', 'waiting_client', 'closed'],
@@ -1701,20 +1705,33 @@ class AssistantToolsService
                             'enum' => ['me', 'unassigned', 'all'],
                         ],
                         'limit' => ['type' => 'integer', 'description' => 'Max rows (default 15, max 40)'],
-                    ],
+                    ], AssistantDateRange::createdSchemaProperties('tickets')),
                     'required' => [],
                 ],
             ],
             [
                 'name' => 'search_tickets',
-                'description' => 'Staff: search tickets by subject/description text.',
+                'description' => 'Staff: search tickets by subject/description and optional created_from/created_to.',
                 'input_schema' => [
                     'type' => 'object',
-                    'properties' => [
-                        'query' => ['type' => 'string', 'description' => 'Words to find in subject or description'],
+                    'properties' => array_merge([
+                        'query' => ['type' => 'string', 'description' => 'Words to find in subject or description. Optional when created_from/created_to are set.'],
                         'limit' => ['type' => 'integer', 'description' => 'Max rows (default 15, max 40)'],
-                    ],
-                    'required' => ['query'],
+                    ], AssistantDateRange::createdSchemaProperties('tickets')),
+                    'required' => [],
+                ],
+            ],
+            [
+                'name' => 'list_services',
+                'description' => 'List team services (altas / suscripciones de servicio) with optional client and created_from/created_to. Use for «servicios dados de alta ayer», «altas de este mes», «servicios de Acme».',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => array_merge([
+                        'client_query' => ['type' => 'string', 'description' => 'Optional client/enterprise name, email, phone, or cus_ code.'],
+                        'enterprise_id' => ['type' => 'integer', 'description' => 'Optional enterprise id when known.'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max rows (default 15, max 40)'],
+                    ], AssistantDateRange::createdSchemaProperties('servicios')),
+                    'required' => [],
                 ],
             ],
             [
@@ -1826,6 +1843,7 @@ class AssistantToolsService
                 'run_financial_growth_scenario' => $this->runFinancialGrowthScenario($teamId, $input),
                 'get_invoice_summary' => $this->getInvoiceSummary($teamId, $user),
                 'list_invoices' => $this->listInvoices($teamId, $user, $input),
+                'list_services' => $this->listServices($teamId, $user, $input),
                 'send_whatsapp_message' => $this->sendWhatsAppMessage($user, $input),
                 'send_contact_outreach' => $this->sendContactOutreach($teamId, $user, $input),
                 'send_client_access_link' => $this->sendClientAccessLink($teamId, $user, $input),
@@ -1981,9 +1999,13 @@ class AssistantToolsService
         }
 
         $query = trim((string) ($input['query'] ?? ''));
-        if ($query === '')
+        $createdFrom = isset($input['created_from']) ? (string) $input['created_from'] : null;
+        $createdTo = isset($input['created_to']) ? (string) $input['created_to'] : null;
+        $hasDates = AssistantDateRange::hasBounds($createdFrom, $createdTo);
+
+        if ($query === '' && ! $hasDates)
         {
-            return 'query is required (client name, email, phone, or Stripe cus_ code).';
+            return 'Provide query (client name, email, phone, or Stripe cus_ code) and/or created_from/created_to.';
         }
 
         $limit = isset($input['limit']) ? (int) $input['limit'] : 10;
@@ -1991,10 +2013,16 @@ class AssistantToolsService
 
         $clientsQuery = Enterprise::query()
             ->where('team_id', $teamId)
-            ->select(['id', 'name', 'code', 'email', 'phone']);
-        SearchNormalizer::applyEnterpriseNavbarConditions($clientsQuery, $query);
+            ->select(['id', 'name', 'code', 'email', 'phone', 'created_at']);
 
-        $clients = $clientsQuery->limit($limit)->get();
+        if ($query !== '')
+        {
+            SearchNormalizer::applyEnterpriseNavbarConditions($clientsQuery, $query);
+        }
+
+        AssistantDateRange::applyCreatedAt($clientsQuery, $createdFrom, $createdTo);
+
+        $clients = $clientsQuery->orderByDesc('created_at')->orderByDesc('id')->limit($limit)->get();
 
         if ($clients->isEmpty())
         {
@@ -2004,7 +2032,10 @@ class AssistantToolsService
                 'query' => $query,
             ]);
 
-            return $this->truncate('No clients found for "'.$query.'". Try another spelling or the Stripe code (cus_…).');
+            $scope = $query !== '' ? ' for "'.$query.'"' : '';
+            $dateScope = AssistantDateRange::label($createdFrom, $createdTo);
+
+            return $this->truncate('No clients found'.$scope.$dateScope.'. Try another spelling or the Stripe code (cus_…).');
         }
 
         $rows = $clients->map(function (Enterprise $client)
@@ -2015,14 +2046,16 @@ class AssistantToolsService
                 'code' => (string) ($client->code ?: ''),
                 'email' => (string) ($client->email ?: ''),
                 'phone' => $client->phone ? (string) $client->phone : '',
+                'created_at' => $client->created_at?->toDateString(),
                 'url' => '/client/'.$client->id,
             ];
         })->values()->all();
 
         $count = $clients->count();
+        $dateScope = trim(AssistantDateRange::label($createdFrom, $createdTo));
         $header = $count === 1
-            ? 'Found 1 client:'
-            : "Found {$count} clients:";
+            ? 'Found 1 client'.($dateScope !== '' ? ' ('.$dateScope.')' : '').':'
+            : "Found {$count} clients".($dateScope !== '' ? ' ('.$dateScope.')' : '').':';
 
         Log::info('AssistantToolsService search_clients success', [
             'team_id' => $teamId,
@@ -2032,7 +2065,11 @@ class AssistantToolsService
             'match_ids' => $clients->pluck('id')->map(fn ($id) => (int) $id)->values()->all(),
         ]);
 
-        return $this->structuredToolResult($header, ['clients' => $rows]);
+        return $this->structuredToolResult($header, [
+            'created_from' => AssistantDateRange::parse($createdFrom),
+            'created_to' => AssistantDateRange::parse($createdTo),
+            'clients' => $rows,
+        ]);
     }
 
     private function searchContacts(int $teamId, User $user, array $input): string
@@ -2050,21 +2087,42 @@ class AssistantToolsService
         }
 
         $query = trim((string) ($input['query'] ?? ''));
-        if ($query === '')
+        $createdFrom = isset($input['created_from']) ? (string) $input['created_from'] : null;
+        $createdTo = isset($input['created_to']) ? (string) $input['created_to'] : null;
+        $hasDates = AssistantDateRange::hasBounds($createdFrom, $createdTo);
+
+        if ($query === '' && ! $hasDates)
         {
-            return 'query is required (name, email, or phone).';
+            return 'Provide query (name, email, or phone) and/or created_from/created_to.';
         }
 
         $limit = isset($input['limit']) ? (int) $input['limit'] : TeamContactMatcher::SEARCH_DEFAULT_LIMIT;
+        $limit = max(1, min(25, $limit));
 
         try
         {
-            $contacts = app(TeamContactMatcher::class)->search($teamId, $query, $limit);
+            if ($query !== '' && ! $hasDates)
+            {
+                $contacts = app(TeamContactMatcher::class)->search($teamId, $query, $limit);
+            } else
+            {
+                $contactsQuery = Contact::withoutGlobalScopes()
+                    ->where('team_id', $teamId)
+                    ->select(['id', 'name', 'surname', 'email', 'phone', 'created_at']);
+
+                if ($query !== '')
+                {
+                    SearchNormalizer::applyContactNavbarConditions($contactsQuery, $query);
+                }
+
+                AssistantDateRange::applyCreatedAt($contactsQuery, $createdFrom, $createdTo);
+                $contacts = $contactsQuery->orderByDesc('created_at')->orderByDesc('id')->limit($limit)->get();
+            }
         } catch (\Throwable $e)
         {
             report($e);
 
-            return 'Contact search failed for "'.$query.'". Do not mention database errors to the user. '
+            return 'Contact search failed'.($query !== '' ? ' for "'.$query.'"' : '').'. Do not mention database errors to the user. '
                 .'Call create_contact with that name if they asked to add someone, or use guest_name on create_calendar_event.';
         }
 
@@ -2076,9 +2134,15 @@ class AssistantToolsService
                 'query' => $query,
             ]);
 
-            return $this->truncate(
-                'No contacts found for "'.$query.'". Call create_contact with name "'.$query.'" now (email/phone optional) if the user asked to add this person — do not tell the user search is broken.',
-            );
+            $dateScope = AssistantDateRange::label($createdFrom, $createdTo);
+            if ($query !== '')
+            {
+                return $this->truncate(
+                    'No contacts found for "'.$query.'"'.$dateScope.'. Call create_contact with name "'.$query.'" now (email/phone optional) if the user asked to add this person — do not tell the user search is broken.',
+                );
+            }
+
+            return $this->truncate('No contacts found'.$dateScope.'.');
         }
 
         $rows = $contacts->map(function (Contact $contact)
@@ -2088,13 +2152,15 @@ class AssistantToolsService
                 'name' => trim($contact->name.' '.($contact->surname ?? '')),
                 'email' => (string) ($contact->email ?: ''),
                 'phone' => $contact->phone ? (string) $contact->phone : '',
+                'created_at' => $contact->created_at?->toDateString(),
             ];
         })->values()->all();
 
         $count = $contacts->count();
+        $dateScope = trim(AssistantDateRange::label($createdFrom, $createdTo));
         $header = $count === 1
-            ? 'Found 1 contact (use this id in guest_contact_ids or create_contact):'
-            : "Found {$count} contacts (pick the correct id for guest_contact_ids):";
+            ? 'Found 1 contact'.($dateScope !== '' ? ' ('.$dateScope.')' : '').' (use this id in guest_contact_ids or create_contact):'
+            : "Found {$count} contacts".($dateScope !== '' ? ' ('.$dateScope.')' : '').' (pick the correct id for guest_contact_ids):';
 
         Log::info('AssistantToolsService search_contacts success', [
             'team_id' => $teamId,
@@ -2104,7 +2170,11 @@ class AssistantToolsService
             'match_ids' => $contacts->pluck('id')->map(fn ($id) => (int) $id)->values()->all(),
         ]);
 
-        return $this->structuredToolResult($header, ['contacts' => $rows]);
+        return $this->structuredToolResult($header, [
+            'created_from' => AssistantDateRange::parse($createdFrom),
+            'created_to' => AssistantDateRange::parse($createdTo),
+            'contacts' => $rows,
+        ]);
     }
 
     private function getContactDetail(int $teamId, User $user, array $input): string
@@ -2429,7 +2499,12 @@ class AssistantToolsService
             $names = ['Lead', 'En seguimiento'];
         }
 
-        $contacts = Contact::withoutGlobalScopes()
+        $limit = isset($input['limit']) ? (int) $input['limit'] : 40;
+        $limit = max(1, min(80, $limit));
+        $createdFrom = isset($input['created_from']) ? (string) $input['created_from'] : null;
+        $createdTo = isset($input['created_to']) ? (string) $input['created_to'] : null;
+
+        $contactsQuery = Contact::withoutGlobalScopes()
             ->where('team_id', $teamId)
             ->whereHas('status', function ($query) use ($names): void
             {
@@ -2442,16 +2517,21 @@ class AssistantToolsService
                 });
             })
             ->with(['status', 'currentSentiment.sentiment', 'currentSentiment.intent'])
-            ->orderBy('name')
-            ->limit(40)
-            ->get();
+            ->orderBy('name');
+
+        AssistantDateRange::applyCreatedAt($contactsQuery, $createdFrom, $createdTo);
+
+        $contacts = $contactsQuery->limit($limit)->get();
 
         if ($contacts->isEmpty())
         {
-            return 'No hay contactos en '.implode(' ni ', $names).'.';
+            $dateScope = AssistantDateRange::label($createdFrom, $createdTo);
+
+            return 'No hay contactos en '.implode(' ni ', $names).$dateScope.'.';
         }
 
-        $lines = ['Contactos en '.implode(' y ', $names).', con estado emocional e intención:'];
+        $dateScope = trim(AssistantDateRange::label($createdFrom, $createdTo));
+        $lines = ['Contactos en '.implode(' y ', $names).($dateScope !== '' ? ' ('.$dateScope.')' : '').', con estado emocional e intención:'];
         foreach ($contacts as $contact)
         {
             $fullName = trim($contact->name.' '.($contact->surname ?? ''));
@@ -3503,15 +3583,19 @@ class AssistantToolsService
         }
 
         $summary = app(InvoiceSummaryService::class);
-        $requestedFilter = isset($input['filter']) ? strtolower(trim((string) $input['filter'])) : 'unpaid';
-        if ($requestedFilter === '')
-        {
-            $requestedFilter = 'unpaid';
-        }
+        [$issuedFrom, $issuedTo] = AssistantDateRange::normalize(
+            isset($input['issued_from']) ? (string) $input['issued_from'] : null,
+            isset($input['issued_to']) ? (string) $input['issued_to'] : null,
+        );
+
+        $filterProvided = array_key_exists('filter', $input) && trim((string) $input['filter']) !== '';
+        $requestedFilter = $filterProvided
+            ? strtolower(trim((string) $input['filter']))
+            : (($issuedFrom !== null || $issuedTo !== null) ? 'all' : 'unpaid');
         $filter = $summary->resolveListFilter($requestedFilter);
         if (! in_array($filter, array_merge(InvoiceSummaryService::SUMMARY_FILTERS, ['all']), true))
         {
-            $filter = 'unpaid';
+            $filter = ($issuedFrom !== null || $issuedTo !== null) ? 'all' : 'unpaid';
         }
 
         $limit = isset($input['limit']) ? (int) $input['limit'] : 15;
@@ -3580,18 +3664,28 @@ class AssistantToolsService
         if (in_array($filter, InvoiceSummaryService::ROLLING_SUMMARY_FILTERS, true))
         {
             // applySummaryFilter already applies rolling for collected; credit_notes uses applyRolling in metrics only.
-            if ($filter === 'credit_notes')
+            // Explicit issue-date bounds replace the rolling window.
+            if ($filter === 'credit_notes' && $issuedFrom === null && $issuedTo === null)
             {
                 $fromDate = Carbon::now()->subDays(InvoiceSummaryService::ROLLING_SUMMARY_DAYS)->startOfDay()->toDateString();
                 $query->whereDate('invoices.date', '>=', $fromDate);
             }
         }
 
+        if ($issuedFrom !== null)
+        {
+            $query->whereDate('invoices.date', '>=', $issuedFrom);
+        }
+        if ($issuedTo !== null)
+        {
+            $query->whereDate('invoices.date', '<=', $issuedTo);
+        }
+
         $totalMatching = (int) (clone $query)->count();
 
         $invoices = $query
-            ->orderByDesc('due_date')
             ->orderByDesc('date')
+            ->orderByDesc('due_date')
             ->orderByDesc('id')
             ->limit($limit)
             ->get();
@@ -3599,8 +3693,9 @@ class AssistantToolsService
         if ($invoices->isEmpty())
         {
             $scope = $clientLabel !== null ? ' for '.$clientLabel : '';
+            $dateScope = AssistantDateRange::label($issuedFrom, $issuedTo, 'issued');
 
-            return $this->truncate('No invoices'.$scope.' for filter "'.$filter.'".');
+            return $this->truncate('No invoices'.$scope.' for filter "'.$filter.'"'.$dateScope.'.');
         }
 
         $rows = $invoices->map(function (Invoice $invoice): array
@@ -3632,14 +3727,134 @@ class AssistantToolsService
         {
             $headerParts[] = 'for '.$clientLabel;
         }
-        $headerParts[] = '(filter: '.$filter.', showing '.count($rows).')';
+        $dateScope = trim(AssistantDateRange::label($issuedFrom, $issuedTo, 'issued'));
+        $headerParts[] = '(filter: '.$filter.($dateScope !== '' ? ', '.$dateScope : '').', showing '.count($rows).')';
 
         return $this->structuredToolResult(implode(' ', $headerParts).':', [
             'filter' => $filter,
+            'issued_from' => $issuedFrom,
+            'issued_to' => $issuedTo,
             'total_matching' => $totalMatching,
             'enterprise_id' => $enterpriseId > 0 ? $enterpriseId : null,
             'client' => $clientLabel,
             'invoices' => $rows,
+        ]);
+    }
+
+    private function listServices(int $teamId, User $user, array $input): string
+    {
+        if (! Gate::forUser($user)->allows('viewAny', Service::class))
+        {
+            return 'You do not have permission to list services.';
+        }
+
+        $limit = isset($input['limit']) ? (int) $input['limit'] : 15;
+        $limit = max(1, min(40, $limit));
+        $createdFrom = isset($input['created_from']) ? (string) $input['created_from'] : null;
+        $createdTo = isset($input['created_to']) ? (string) $input['created_to'] : null;
+        $enterpriseId = isset($input['enterprise_id']) ? (int) $input['enterprise_id'] : 0;
+        $clientQuery = trim((string) ($input['client_query'] ?? ''));
+        $clientLabel = null;
+
+        if ($enterpriseId < 1 && $clientQuery !== '')
+        {
+            $clientsQuery = Enterprise::query()
+                ->where('team_id', $teamId)
+                ->select(['id', 'name', 'code']);
+            SearchNormalizer::applyEnterpriseNavbarConditions($clientsQuery, $clientQuery);
+            $matches = $clientsQuery->limit(5)->get();
+
+            if ($matches->isEmpty())
+            {
+                return $this->truncate('No clients found for "'.$clientQuery.'". Try search_clients or another spelling.');
+            }
+
+            if ($matches->count() > 1)
+            {
+                $rows = $matches->map(fn (Enterprise $client): array => [
+                    'id' => (int) $client->id,
+                    'name' => (string) $client->name,
+                    'code' => (string) ($client->code ?: ''),
+                ])->values()->all();
+
+                return $this->structuredToolResult(
+                    'Several clients match "'.$clientQuery.'". Call list_services again with enterprise_id.',
+                    ['clients' => $rows],
+                );
+            }
+
+            $enterpriseId = (int) $matches->first()->id;
+            $clientLabel = (string) $matches->first()->name;
+        }
+
+        if ($enterpriseId > 0)
+        {
+            $enterprise = Enterprise::query()
+                ->where('team_id', $teamId)
+                ->whereKey($enterpriseId)
+                ->first(['id', 'name', 'code']);
+            if (! $enterprise instanceof Enterprise)
+            {
+                return 'Client not found in this team for enterprise_id '.$enterpriseId.'.';
+            }
+            $clientLabel = (string) $enterprise->name;
+        }
+
+        $query = Service::withoutGlobalScopes()
+            ->whereHas('client', fn ($q) => $q->where('team_id', $teamId))
+            ->with(['client:id,name,code', 'category:id,name', 'responsible:id,name'])
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
+
+        if ($enterpriseId > 0)
+        {
+            $query->where('enterprise_id', $enterpriseId);
+        }
+
+        AssistantDateRange::applyCreatedAt($query, $createdFrom, $createdTo);
+
+        $totalMatching = (int) (clone $query)->count();
+        $services = $query->limit($limit)->get();
+
+        if ($services->isEmpty())
+        {
+            $scope = $clientLabel !== null ? ' for '.$clientLabel : '';
+            $dateScope = AssistantDateRange::label($createdFrom, $createdTo);
+
+            return $this->truncate('No services found'.$scope.$dateScope.'.');
+        }
+
+        $rows = $services->map(function (Service $service): array
+        {
+            return [
+                'id' => (int) $service->id,
+                'description' => (string) ($service->description ?: ''),
+                'client' => (string) ($service->client?->name ?: ''),
+                'enterprise_id' => (int) ($service->enterprise_id ?: 0),
+                'category' => (string) ($service->category?->name ?: ''),
+                'status' => strip_tags((string) $service->status_label),
+                'price' => $service->price !== null ? (float) $service->price : null,
+                'responsible' => (string) ($service->responsible?->name ?: ''),
+                'created_at' => $service->created_at?->toDateString(),
+                'url' => '/service/'.$service->id,
+            ];
+        })->values()->all();
+
+        $headerParts = ['Found '.$totalMatching.' service(s)'];
+        if ($clientLabel !== null)
+        {
+            $headerParts[] = 'for '.$clientLabel;
+        }
+        $dateScope = trim(AssistantDateRange::label($createdFrom, $createdTo));
+        $headerParts[] = '('.($dateScope !== '' ? $dateScope.', ' : '').'showing '.count($rows).')';
+
+        return $this->structuredToolResult(implode(' ', $headerParts).':', [
+            'created_from' => AssistantDateRange::parse($createdFrom),
+            'created_to' => AssistantDateRange::parse($createdTo),
+            'total_matching' => $totalMatching,
+            'enterprise_id' => $enterpriseId > 0 ? $enterpriseId : null,
+            'client' => $clientLabel,
+            'services' => $rows,
         ]);
     }
 
@@ -4006,25 +4221,37 @@ class AssistantToolsService
     private function searchTasks(int $teamId, array $input): string
     {
         $query = trim((string) ($input['query'] ?? ''));
-        if ($query === '')
+        $createdFrom = isset($input['created_from']) ? (string) $input['created_from'] : null;
+        $createdTo = isset($input['created_to']) ? (string) $input['created_to'] : null;
+        $hasDates = AssistantDateRange::hasBounds($createdFrom, $createdTo);
+
+        if ($query === '' && ! $hasDates)
         {
-            return 'Search query is required.';
+            return 'Provide query and/or created_from/created_to.';
         }
 
         $limit = isset($input['limit']) ? (int) $input['limit'] : 10;
         $limit = max(1, min(25, $limit));
 
-        $tasks = Task::withoutGlobalScopes()
+        $tasksQuery = Task::withoutGlobalScopes()
             ->with('status')
-            ->where('team_id', $teamId)
-            ->where('title', 'like', '%'.$query.'%')
-            ->orderByDesc('updated_at')
-            ->limit($limit)
-            ->get();
+            ->where('team_id', $teamId);
+
+        if ($query !== '')
+        {
+            $tasksQuery->where('title', 'like', '%'.$query.'%');
+        }
+
+        AssistantDateRange::applyCreatedAt($tasksQuery, $createdFrom, $createdTo);
+
+        $tasks = $tasksQuery->orderByDesc('updated_at')->limit($limit)->get();
 
         if ($tasks->isEmpty())
         {
-            return 'No tasks found matching "'.$query.'".';
+            $scope = $query !== '' ? ' matching "'.$query.'"' : '';
+            $dateScope = AssistantDateRange::label($createdFrom, $createdTo);
+
+            return 'No tasks found'.$scope.$dateScope.'.';
         }
 
         $lines = $tasks->map(function (Task $task): string
@@ -4036,8 +4263,11 @@ class AssistantToolsService
         })->implode("\n");
 
         $count = $tasks->count();
+        $dateScope = trim(AssistantDateRange::label($createdFrom, $createdTo));
 
-        return $this->truncate("Found {$count} task(s):\n".$lines);
+        return $this->truncate(
+            "Found {$count} task(s)".($dateScope !== '' ? ' ('.$dateScope.')' : '').":\n".$lines,
+        );
     }
 
     private function listProjects(int $teamId, array $input): string
@@ -4070,18 +4300,27 @@ class AssistantToolsService
             $projects->whereNotIn('status_id', ProjectStatus::hiddenFromDefaultListStatusIds());
         }
 
+        $createdFrom = isset($input['created_from']) ? (string) $input['created_from'] : null;
+        $createdTo = isset($input['created_to']) ? (string) $input['created_to'] : null;
+        AssistantDateRange::applyCreatedAt($projects, $createdFrom, $createdTo);
+
         $rows = $projects->orderByDesc('updated_at')->limit($limit)->get();
 
         if ($rows->isEmpty())
         {
+            $dateScope = AssistantDateRange::label($createdFrom, $createdTo);
+
             return $query !== ''
-                ? 'No projects found matching "'.$query.'".'
-                : 'No projects found.';
+                ? 'No projects found matching "'.$query.'"'.$dateScope.'.'
+                : 'No projects found'.$dateScope.'.';
         }
 
         $lines = $rows->map(fn (Project $project): string => $this->projectLine($project))->implode("\n");
+        $dateScope = trim(AssistantDateRange::label($createdFrom, $createdTo));
 
-        return $this->truncate('Found '.$rows->count()." project(s):\n".$lines);
+        return $this->truncate(
+            'Found '.$rows->count().' project(s)'.($dateScope !== '' ? ' ('.$dateScope.')' : '').":\n".$lines,
+        );
     }
 
     private function updateProject(int $teamId, array $input): string
@@ -5040,19 +5279,31 @@ class AssistantToolsService
             $query->whereNull('assigned_to');
         }
 
+        $createdFrom = isset($input['created_from']) ? (string) $input['created_from'] : null;
+        $createdTo = isset($input['created_to']) ? (string) $input['created_to'] : null;
+        AssistantDateRange::applyCreatedAt($query, $createdFrom, $createdTo);
+
         $total = (int) (clone $query)->count();
         $tickets = $query->limit($limit)->get();
 
         if ($tickets->isEmpty())
         {
-            return 'No tickets matched those filters.';
+            $dateScope = AssistantDateRange::label($createdFrom, $createdTo);
+
+            return 'No tickets matched those filters'.$dateScope.'.';
         }
 
         $rows = $tickets->map(fn (Ticket $ticket): array => $this->ticketRow($ticket))->values()->all();
+        $dateScope = trim(AssistantDateRange::label($createdFrom, $createdTo));
 
         return $this->structuredToolResult(
-            'Found '.$total.' ticket(s) (showing '.count($rows).'):',
-            ['total_matching' => $total, 'tickets' => $rows],
+            'Found '.$total.' ticket(s)'.($dateScope !== '' ? ' ('.$dateScope.')' : '').' (showing '.count($rows).'):',
+            [
+                'created_from' => AssistantDateRange::parse($createdFrom),
+                'created_to' => AssistantDateRange::parse($createdTo),
+                'total_matching' => $total,
+                'tickets' => $rows,
+            ],
         );
     }
 
@@ -5070,37 +5321,54 @@ class AssistantToolsService
         }
 
         $needle = trim((string) ($input['query'] ?? ''));
-        if ($needle === '')
+        $createdFrom = isset($input['created_from']) ? (string) $input['created_from'] : null;
+        $createdTo = isset($input['created_to']) ? (string) $input['created_to'] : null;
+        $hasDates = AssistantDateRange::hasBounds($createdFrom, $createdTo);
+
+        if ($needle === '' && ! $hasDates)
         {
-            return 'query is required.';
+            return 'Provide query and/or created_from/created_to.';
         }
 
         $limit = isset($input['limit']) ? (int) $input['limit'] : 15;
         $limit = max(1, min(40, $limit));
 
-        $tickets = Ticket::withoutGlobalScopes()
+        $ticketsQuery = Ticket::withoutGlobalScopes()
             ->where('team_id', $teamId)
-            ->where(function ($q) use ($needle): void
+            ->with(['user:id,name,email', 'assignedTo:id,name,email']);
+
+        if ($needle !== '')
+        {
+            $ticketsQuery->where(function ($q) use ($needle): void
             {
                 $q->where('subject', 'like', '%'.$needle.'%')
                     ->orWhere('description', 'like', '%'.$needle.'%');
-            })
-            ->with(['user:id,name,email', 'assignedTo:id,name,email'])
-            ->orderByDesc('updated_at')
-            ->limit($limit)
-            ->get();
+            });
+        }
+
+        AssistantDateRange::applyCreatedAt($ticketsQuery, $createdFrom, $createdTo);
+
+        $tickets = $ticketsQuery->orderByDesc('updated_at')->limit($limit)->get();
 
         if ($tickets->isEmpty())
         {
-            return 'No tickets found for "'.$needle.'".';
+            $scope = $needle !== '' ? ' for "'.$needle.'"' : '';
+            $dateScope = AssistantDateRange::label($createdFrom, $createdTo);
+
+            return 'No tickets found'.$scope.$dateScope.'.';
         }
 
         $rows = $tickets->map(fn (Ticket $ticket): array => $this->ticketRow($ticket))->values()->all();
+        $dateScope = trim(AssistantDateRange::label($createdFrom, $createdTo));
+        $header = 'Found '.count($rows).' ticket(s)'
+            .($needle !== '' ? ' for "'.$needle.'"' : '')
+            .($dateScope !== '' ? ' ('.$dateScope.')' : '').':';
 
-        return $this->structuredToolResult(
-            'Found '.count($rows).' ticket(s) for "'.$needle.'":',
-            ['tickets' => $rows],
-        );
+        return $this->structuredToolResult($header, [
+            'created_from' => AssistantDateRange::parse($createdFrom),
+            'created_to' => AssistantDateRange::parse($createdTo),
+            'tickets' => $rows,
+        ]);
     }
 
     private function getTicket(int $teamId, User $user, array $input): string

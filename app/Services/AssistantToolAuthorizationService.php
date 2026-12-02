@@ -10,6 +10,7 @@ use App\Models\Opportunity;
 use App\Models\Post;
 use App\Models\Product;
 use App\Models\Prompt;
+use App\Models\Service;
 use App\Models\Team;
 use App\Models\Ticket;
 use App\Models\User;
@@ -152,6 +153,7 @@ class AssistantToolAuthorizationService
         'run_financial_growth_scenario' => ['viewAny', Invoice::class],
         'get_invoice_summary' => ['viewAny', Invoice::class],
         'list_invoices' => ['viewAny', Invoice::class],
+        'list_services' => ['viewAny', Service::class],
     ];
 
     /**

@@ -107,10 +107,17 @@ class AssistantTicketAndHostingToolsTest extends TestCase
             'get_ticket',
             'update_ticket_status',
             'assign_ticket',
+            'list_services',
         ] as $tool)
         {
             $this->assertContains($tool, $names);
         }
+
+        $listTickets = collect(app(AssistantToolsService::class)->getDefinitions())
+            ->firstWhere('name', 'list_tickets');
+        $this->assertIsArray($listTickets);
+        $this->assertArrayHasKey('created_from', $listTickets['input_schema']['properties']);
+        $this->assertArrayHasKey('created_to', $listTickets['input_schema']['properties']);
     }
 
     public function test_list_client_hosting_requires_lookup(): void

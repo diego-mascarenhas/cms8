@@ -130,6 +130,69 @@ class AssistantInvoiceAccountingToolsTest extends TestCase
         $this->assertStringContainsString('F-TORO-1', $byCode);
     }
 
+    public function test_list_invoices_filters_by_issue_date(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create();
+        $user->assignRole('admin');
+        $team = $user->ownedTeams()->first();
+        $user->forceFill(['current_team_id' => $team->id])->save();
+
+        $client = Enterprise::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => 'Date Filter Co',
+            'code' => 'DF1',
+            'type_id' => 1,
+            'status_id' => 2,
+        ]);
+
+        $yesterday = now()->subDay()->toDateString();
+        $today = now()->toDateString();
+
+        Invoice::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'enterprise_id' => $client->id,
+            'type_id' => 1,
+            'operation' => 'sell',
+            'number' => 'F-YDAY',
+            'date' => $yesterday,
+            'due_date' => $yesterday,
+            'gross_amount' => 30,
+            'discount' => 0,
+            'total_amount' => 30,
+            'balance' => 0,
+            'status' => 2,
+        ]);
+
+        Invoice::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'enterprise_id' => $client->id,
+            'type_id' => 1,
+            'operation' => 'sell',
+            'number' => 'F-TODAY',
+            'date' => $today,
+            'due_date' => $today,
+            'gross_amount' => 40,
+            'discount' => 0,
+            'total_amount' => 40,
+            'balance' => 0,
+            'status' => 2,
+        ]);
+
+        $this->actingAs($user);
+        $tools = app(AssistantToolsService::class);
+        $tools->setRequestContext($user->id, (int) $team->id, null);
+
+        $result = $tools->execute('list_invoices', [
+            'issued_from' => $yesterday,
+            'issued_to' => $yesterday,
+        ]);
+
+        $this->assertStringContainsString('F-YDAY', $result);
+        $this->assertStringNotContainsString('F-TODAY', $result);
+        $this->assertStringContainsString('issued on '.$yesterday, $result);
+        $this->assertStringContainsString('filter: all', $result);
+    }
+
     public function test_accounting_tools_are_registered(): void
     {
         $names = array_map(
@@ -139,5 +202,18 @@ class AssistantInvoiceAccountingToolsTest extends TestCase
 
         $this->assertContains('get_invoice_summary', $names);
         $this->assertContains('list_invoices', $names);
+        $this->assertContains('list_services', $names);
+
+        $listDef = collect(app(AssistantToolsService::class)->getDefinitions())
+            ->firstWhere('name', 'list_invoices');
+        $this->assertIsArray($listDef);
+        $this->assertArrayHasKey('issued_from', $listDef['input_schema']['properties']);
+        $this->assertArrayHasKey('issued_to', $listDef['input_schema']['properties']);
+
+        $servicesDef = collect(app(AssistantToolsService::class)->getDefinitions())
+            ->firstWhere('name', 'list_services');
+        $this->assertIsArray($servicesDef);
+        $this->assertArrayHasKey('created_from', $servicesDef['input_schema']['properties']);
+        $this->assertArrayHasKey('created_to', $servicesDef['input_schema']['properties']);
     }
 }

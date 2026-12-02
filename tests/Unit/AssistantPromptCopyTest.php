@@ -108,6 +108,9 @@ class AssistantPromptCopyTest extends TestCase
         $this->assertStringContainsString('El envío queda pausado', $source);
         $this->assertStringContainsString('create_paid_ad', $source);
         $this->assertStringContainsString('get_paid_ad_metrics', $source);
+        $this->assertStringContainsString('created_from/created_to', $source);
+        $this->assertStringContainsString('list_services', $source);
+        $this->assertStringContainsString('No digas que no podés filtrar por fecha', $source);
     }
 
     public function test_task_flow_requires_a_successful_tool_call_before_confirming(): void
