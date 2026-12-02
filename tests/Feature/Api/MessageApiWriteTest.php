@@ -172,6 +172,25 @@ class MessageApiWriteTest extends TestCase
         $this->assertSoftDeleted('messages', ['id' => $messageId]);
     }
 
+    public function test_message_list_shows_sender_name_and_email(): void
+    {
+        [, , $token] = $this->adminWithToken(configureSender: true);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/message', [
+                'name' => 'Spring Campaign',
+                'text' => 'Newsletter subject line',
+                'mail_html' => '<p>Hello</p>',
+            ])
+            ->assertCreated();
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/message')
+            ->assertOk()
+            ->assertJsonPath('data.0.sender_name', 'Mailer Team')
+            ->assertJsonPath('data.0.sender_email', 'mailer@example.test');
+    }
+
     public function test_start_fails_without_sender_config(): void
     {
         [, $team, $token] = $this->adminWithToken(configureSender: false);
