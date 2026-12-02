@@ -80,7 +80,7 @@ class SiteAssistantConversationService
      */
     public function listForTeam(Team $team, int $limit, ?array $allowedContactIds = null): array
     {
-        $limit = max(1, min(100, $limit));
+        $limit = max(1, min(500, $limit));
         $keysQuery = SiteAssistantMessage::withoutGlobalScopes()
             ->where('team_id', $team->id)
             ->whereNull('contact_id')
@@ -141,6 +141,7 @@ class SiteAssistantConversationService
         return [
             'conversations' => $conversations,
             'total' => $total,
+            'has_more' => count($conversations) < $total,
         ];
     }
 

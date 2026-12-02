@@ -38,6 +38,7 @@ class SiteAssistantInboxController extends Controller
             'success' => true,
             'conversations' => $payload['conversations'],
             'total' => $payload['total'],
+            'has_more' => (bool) ($payload['has_more'] ?? false),
         ]);
     }
 

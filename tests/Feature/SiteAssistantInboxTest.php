@@ -67,7 +67,8 @@ class SiteAssistantInboxTest extends TestCase
             ->assertJsonPath('conversations.0.session_key', 'web-session-alpha')
             ->assertJsonPath('conversations.0.name', 'Visitante')
             ->assertJsonPath('conversations.0.identified', false)
-            ->assertJsonPath('conversations.0.last_message', 'Hola del equipo');
+            ->assertJsonPath('conversations.0.last_message', 'Hola del equipo')
+            ->assertJsonPath('has_more', false);
 
         $this->withHeader('Authorization', 'Bearer '.$adminToken)
             ->getJson('/api/chat/site-assistant-messages/web-session-alpha')
@@ -91,6 +92,19 @@ class SiteAssistantInboxTest extends TestCase
             ->assertOk()
             ->assertJsonPath('total', 1)
             ->assertJsonPath('conversations.0.session_key', 'web-session-alpha');
+
+        $this->postJson(route('api.embed.automation.assistant', $automation->public_token), [
+            'message' => 'segunda',
+            'session_key' => 'web-session-beta',
+        ])->assertOk();
+
+        $paged = $this->withHeader('Authorization', 'Bearer '.$adminToken)
+            ->getJson('/api/chat/site-assistant-list?limit=1')
+            ->assertOk()
+            ->assertJsonPath('total', 2)
+            ->assertJsonPath('has_more', true)
+            ->json('conversations');
+        $this->assertCount(1, $paged);
     }
 
     public function test_identified_visitor_appears_with_contact_name(): void
