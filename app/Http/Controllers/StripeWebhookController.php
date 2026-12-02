@@ -13,6 +13,22 @@ use Symfony\Component\HttpFoundation\Response;
 class StripeWebhookController extends CashierController
 {
     /**
+     * Import new Stripe invoices as soon as they exist (before payment).
+     */
+    public function handleInvoiceCreated(array $payload): void
+    {
+        $this->dispatchInvoiceSyncJob($payload, 'invoice.created');
+    }
+
+    /**
+     * Import when Stripe finalizes an invoice (number assigned / becomes open).
+     */
+    public function handleInvoiceFinalized(array $payload): void
+    {
+        $this->dispatchInvoiceSyncJob($payload, 'invoice.finalized');
+    }
+
+    /**
      * Handle invoice paid event (includes external / manual payments recorded in Stripe).
      */
     public function handleInvoicePaid(array $payload): void
@@ -92,19 +108,11 @@ class StripeWebhookController extends CashierController
     }
 
     /**
-     * Refresh core invoice when Stripe marks it paid, void, or uncollectible.
+     * Refresh core invoice on Stripe updates (open, paid, void, uncollectible, etc.).
      */
     public function handleInvoiceUpdated(array $payload): void
     {
-        $invoice = $payload['data']['object'] ?? [];
-        $status = strtolower((string) ($invoice['status'] ?? ''));
-
-        if (
-            ($invoice['paid'] ?? false)
-            || in_array($status, ['paid', 'void', 'uncollectible'], true)
-        ) {
-            $this->dispatchInvoiceSyncJob($payload, 'invoice.updated');
-        }
+        $this->dispatchInvoiceSyncJob($payload, 'invoice.updated');
     }
 
     /**

@@ -69,16 +69,16 @@ Schedule::command('service-syncs:import --provider=stripe --limit=120 --fallback
     ->withoutOverlapping()
     ->runInBackground();
 
-// Stripe invoice_syncs: webhook is primary; schedule is a twice-daily safety net.
+// Stripe invoice_syncs: webhook is primary; hourly schedule covers missed/created events.
 Schedule::command('stripe:sync-invoices --mode=auto --limit=500 --recent-days=90')
-    ->twiceDaily(6, 18)
+    ->hourly()
     ->name('stripe-invoices-sync-auto')
     ->description('Auto Stripe invoices sync: backfill first, then mutable refresh')
     ->withoutOverlapping()
     ->runInBackground();
 
 Schedule::command('invoice-syncs:import-stripe --reconcile --limit=2000 --fallback-email --link-code-on-email-match')
-    ->cron('15 6,18 * * *')
+    ->hourlyAt(15)
     ->name('stripe-invoice-syncs-import')
     ->description('Import/reconcile Stripe invoice_syncs into core invoices (status and balance)')
     ->withoutOverlapping()
