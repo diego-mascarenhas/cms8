@@ -2560,7 +2560,11 @@ class ChatController extends Controller
         );
 
         $active = $contextService->getAssistantConversationForUser((int) $targetUserId, $teamId);
-        $guide = $this->assistantGuideFor($teamId);
+        $guide = $this->assistantGuideFor(
+            $teamId,
+            $active?->assistant_tool_flow_routing_key,
+            $this->lastAssistantContent($messages),
+        );
 
         return response()->json([
             'messages' => array_map(fn ($m) => [
@@ -2629,7 +2633,7 @@ class ChatController extends Controller
         return response()->json([
             'success' => true,
             'conversations' => $contextService->listAssistantConversations((int) $targetUserId, $teamId),
-            'guide' => $this->assistantGuideFor($teamId),
+            'guide' => $this->assistantGuideFor($teamId, $active?->assistant_tool_flow_routing_key),
         ]);
     }
 
@@ -2679,7 +2683,11 @@ class ChatController extends Controller
             'conversation' => $contextService->conversationPayload($conversation),
             'messages' => $messages,
             'conversations' => $contextService->listAssistantConversations((int) $targetUserId, $teamId),
-            'guide' => $this->assistantGuideFor($teamId),
+            'guide' => $this->assistantGuideFor(
+                $teamId,
+                $conversation->assistant_tool_flow_routing_key,
+                $this->lastAssistantContent($messages),
+            ),
         ]);
     }
 
@@ -2724,21 +2732,46 @@ class ChatController extends Controller
             'closed_id' => (string) $closed->id,
             'conversation' => $active ? $contextService->conversationPayload($active) : null,
             'conversations' => $contextService->listAssistantConversations((int) $targetUserId, $teamId),
-            'guide' => $this->assistantGuideFor($teamId),
+            'guide' => $this->assistantGuideFor($teamId, $active?->assistant_tool_flow_routing_key),
         ]);
     }
 
     /**
-     * @return array{title: string, copy: string, flow_routing_key: string|null, items: list<array{label: string, message: string}>}
+     * @param  list<array<string, mixed>>  $messages
      */
-    private function assistantGuideFor(?int $teamId): array
+    private function lastAssistantContent(array $messages): ?string
+    {
+        for ($index = count($messages) - 1; $index >= 0; $index--)
+        {
+            $message = $messages[$index];
+            if (($message['role'] ?? null) !== 'assistant')
+            {
+                continue;
+            }
+
+            $content = trim((string) ($message['content'] ?? ''));
+
+            return $content !== '' ? $content : null;
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array{title: string, copy: string, flow_routing_key: string|null, items: list<array{label: string, message: string}>, placeholders: list<string>}
+     */
+    private function assistantGuideFor(?int $teamId, ?string $flowRoutingKey = null, ?string $lastAssistant = null): array
     {
         $teamName = auth()->user()?->currentTeam?->name;
+        $guide = app(\App\Services\AssistantConversationGuideService::class);
+        $key = is_string($flowRoutingKey) ? trim($flowRoutingKey) : '';
+        $example = is_string($lastAssistant) ? $guide->exampleFromAssistantReply($lastAssistant) : null;
 
-        return app(\App\Services\AssistantConversationGuideService::class)->forTeam(
+        return $guide->forTeam(
             $teamId,
-            null,
+            $key !== '' ? $key : null,
             is_string($teamName) ? $teamName : null,
+            $example,
         );
     }
 

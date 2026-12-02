@@ -142,7 +142,12 @@ class UserAssistantController extends Controller
                 'routed_to' => $result['routed_to'] ?? null,
                 'attachments' => $userAttachments,
                 'conversation' => $active ? $conversationContext->conversationPayload($active) : null,
-                'guide' => $guideService->forTeam($teamIdInt, null, $team->name),
+                'guide' => $guideService->forTeam(
+                    $teamIdInt,
+                    $active?->assistant_tool_flow_routing_key,
+                    $team->name,
+                    $guideService->exampleFromAssistantReply((string) ($result['response'] ?? '')),
+                ),
             ];
             if (! empty($result['audio_base64']))
             {
@@ -206,7 +211,12 @@ class UserAssistantController extends Controller
             'routed_to' => $replyResponse['routed_to'] ?? null,
             'assistant_attachments' => $assistantAttachments,
             'conversation' => $active ? $conversationContext->conversationPayload($active) : null,
-            'guide' => $guideService->forTeam($teamIdInt, null, $team->name),
+            'guide' => $guideService->forTeam(
+                $teamIdInt,
+                $active?->assistant_tool_flow_routing_key,
+                $team->name,
+                $guideService->exampleFromAssistantReply($assistantText),
+            ),
         ];
 
         if ($respondWithVoice && $assistantText !== '' && config('ai.providers.eleven.key'))

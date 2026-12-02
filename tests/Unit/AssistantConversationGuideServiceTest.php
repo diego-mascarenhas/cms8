@@ -24,6 +24,25 @@ class AssistantConversationGuideServiceTest extends TestCase
         $this->assertStringContainsString('factura', mb_strtolower($guide['placeholders'][0]));
     }
 
+    public function test_next_action_example_follows_the_lead_instead_of_an_invoice(): void
+    {
+        $service = app(AssistantConversationGuideService::class);
+        $reply = <<<'TXT'
+¿Qué necesitás hacer con ese lead?
+Podés:
+- *Crear un contacto nuevo* en el CRM
+- *Calificar y vender* por WhatsApp
+TXT;
+        $example = $service->exampleFromAssistantReply($reply);
+
+        $this->assertSame('Ej.: crear un contacto nuevo en el CRM', $example);
+
+        $guide = $service->forTeam(null, null, 'Acme', $example);
+
+        $this->assertSame('Ej.: crear un contacto nuevo en el CRM', $guide['placeholders'][0]);
+        $this->assertStringNotContainsString('factura', mb_strtolower($guide['placeholders'][0]));
+    }
+
     public function test_flow_guide_rotates_placeholders_by_routing_key_without_ai(): void
     {
         $service = app(AssistantConversationGuideService::class);

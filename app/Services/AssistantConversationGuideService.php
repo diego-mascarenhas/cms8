@@ -17,7 +17,7 @@ class AssistantConversationGuideService
     /**
      * @return array{title: string, copy: string, flow_routing_key: string|null, items: list<array{label: string, message: string}>, placeholders: list<string>}
      */
-    public function forTeam(?int $teamId, ?string $flowRoutingKey = null, ?string $teamName = null): array
+    public function forTeam(?int $teamId, ?string $flowRoutingKey = null, ?string $teamName = null, ?string $nextExample = null): array
     {
         $title = trim((string) $teamName);
         if ($title === '')
@@ -26,12 +26,51 @@ class AssistantConversationGuideService
         }
 
         $key = $flowRoutingKey !== null ? trim($flowRoutingKey) : '';
-        if ($key !== '' && $teamId !== null)
+        $guide = $key !== '' && $teamId !== null
+            ? $this->flowGuide($teamId, $key, $title)
+            : $this->rootGuide($teamId, $title);
+
+        $example = is_string($nextExample) ? trim($nextExample) : '';
+        if ($example !== '')
         {
-            return $this->flowGuide($teamId, $key, $title);
+            $guide['placeholders'] = array_values(array_unique([$example, ...$guide['placeholders']]));
         }
 
-        return $this->rootGuide($teamId, $title);
+        return $guide;
+    }
+
+    /**
+     * First suggested step in an assistant reply, as a composer example.
+     */
+    public function exampleFromAssistantReply(string $content): ?string
+    {
+        $content = trim($content);
+        if ($content === '')
+        {
+            return null;
+        }
+
+        foreach (preg_split("/\r\n|\n|\r/", $content) ?: [] as $line)
+        {
+            $line = trim((string) $line);
+            if (! preg_match('/^(?:[-*]|\d+\.)\s+(.+)$/u', $line, $matches))
+            {
+                continue;
+            }
+
+            $action = trim((string) preg_replace('/[*_]+/u', '', $matches[1]));
+            if ($action === '')
+            {
+                continue;
+            }
+
+            $first = mb_substr($action, 0, 1);
+            $rest = mb_substr($action, 1);
+
+            return 'Ej.: '.mb_strtolower($first).$rest;
+        }
+
+        return null;
     }
 
     /**
