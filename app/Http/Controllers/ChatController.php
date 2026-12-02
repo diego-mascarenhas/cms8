@@ -964,6 +964,7 @@ class ChatController extends Controller
                         $this->applyConversationPhoneFilter($query, $selectedPhone);
                     })
                     ->orderBy('created_at')
+                    ->orderBy('id')
                     ->get();
 
                 $messages = $this->mergePendingScheduledMessages($messages, $selectedPhone);
@@ -1494,6 +1495,7 @@ class ChatController extends Controller
                 $this->applyConversationPhoneFilter($query, (string) $phone);
             })
             ->orderBy('created_at')
+            ->orderBy('id')
             ->get();
 
         $messages = $this->mergePendingScheduledMessages($messages, (string) $phone);
@@ -1574,12 +1576,12 @@ class ChatController extends Controller
                 $mapped,
                 app(SiteAssistantConversationService::class)->presentThreadMessagesForContact($team, (int) $crm->id),
             );
-            usort($mapped, function (array $left, array $right): int
-            {
-                return (strtotime((string) ($left['created_at'] ?? '')) ?: 0)
-                    <=> (strtotime((string) ($right['created_at'] ?? '')) ?: 0);
-            });
         }
+
+        usort($mapped, function (array $left, array $right): int
+        {
+            return $this->compareInboxThreadMessages($left, $right);
+        });
 
         return response()->json([
             'messages' => $mapped,
@@ -1596,6 +1598,22 @@ class ChatController extends Controller
                     'phone' => $normPhone !== '' ? $normPhone : null,
                 ],
         ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $left
+     * @param  array<string, mixed>  $right
+     */
+    private function compareInboxThreadMessages(array $left, array $right): int
+    {
+        $byTime = (strtotime((string) ($left['created_at'] ?? '')) ?: 0)
+            <=> (strtotime((string) ($right['created_at'] ?? '')) ?: 0);
+        if ($byTime !== 0)
+        {
+            return $byTime;
+        }
+
+        return strnatcmp((string) ($left['id'] ?? ''), (string) ($right['id'] ?? ''));
     }
 
     public function searchWhatsAppContacts(Request $request, WhatsAppInboxContactStarter $starter)
@@ -4947,7 +4965,16 @@ class ChatController extends Controller
         $scheduledDisplay = $pending->map(fn (ScheduledMessage $scheduled) => $this->scheduledMessageToChatDisplay($scheduled));
 
         return $messages->concat($scheduledDisplay)
-            ->sortBy(fn ($message) => $this->chatDisplayMessageTimestamp($message))
+            ->sort(function (object $left, object $right): int
+            {
+                $byTime = $this->chatDisplayMessageTimestamp($left) <=> $this->chatDisplayMessageTimestamp($right);
+                if ($byTime !== 0)
+                {
+                    return $byTime;
+                }
+
+                return strnatcmp((string) ($left->id ?? ''), (string) ($right->id ?? ''));
+            })
             ->values();
     }
 

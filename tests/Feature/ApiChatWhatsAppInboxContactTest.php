@@ -39,6 +39,37 @@ class ApiChatWhatsAppInboxContactTest extends TestCase
         ])->assertStatus(401);
     }
 
+    public function test_thread_orders_messages_by_time_then_id(): void
+    {
+        [$token, , $team] = $this->inbox();
+        $this->crmContact($team);
+        $same = now()->startOfSecond();
+        $earlier = $same->copy()->subMinute();
+
+        Conversation::query()->where('message_sid', 'SM_inbox_contact')->update(['created_at' => $earlier]);
+
+        $photo = $this->threadMessage('SM_photo_1', 'Foto 1');
+        $note = $this->threadMessage('SM_internal_note', 'Foto de pieza recibida. El OCR no pudo leer marca ni referencia.', [
+            'status' => 'internal',
+            'metadata' => ['internal_only' => true],
+        ]);
+        $secondPhoto = $this->threadMessage('SM_photo_2', 'Foto 2');
+        Conversation::query()->whereIn('id', [$photo->id, $note->id, $secondPhoto->id])->update(['created_at' => $same]);
+
+        $bodies = $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/chat/whatsapp-messages/'.self::CLIENT_PHONE)
+            ->assertOk()
+            ->json('messages');
+        $again = $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/chat/whatsapp-messages/'.self::CLIENT_PHONE)
+            ->assertOk()
+            ->json('messages');
+
+        $expected = ['Hola', 'Foto 1', 'Foto de pieza recibida. El OCR no pudo leer marca ni referencia.', 'Foto 2'];
+        $this->assertSame($expected, collect($bodies)->pluck('body')->all());
+        $this->assertSame($expected, collect($again)->pluck('body')->all());
+    }
+
     public function test_thread_exposes_contact_name_status_and_catalog(): void
     {
         [$token, , $team] = $this->inbox();
@@ -585,6 +616,22 @@ class ApiChatWhatsAppInboxContactTest extends TestCase
         ]);
 
         return [$user->createToken('inbox-contact')->plainTextToken, $user, $team];
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     */
+    private function threadMessage(string $sid, string $body, array $overrides = []): Conversation
+    {
+        return Conversation::create(array_merge([
+            'message_sid' => $sid,
+            'channel' => 'whatsapp',
+            'from' => self::TEAM_NUMBER,
+            'to' => self::CLIENT_PHONE,
+            'body' => $body,
+            'status' => 'read',
+            'direction' => 'outbound',
+        ], $overrides));
     }
 
     private function contactsCategory(string $name, ?Team $team, int $status = 1): Category
