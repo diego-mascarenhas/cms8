@@ -31,6 +31,22 @@ class MeetingTranscriptTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Module::query()->updateOrCreate(
+            ['key' => 'meetings'],
+            [
+                'name' => 'Meetings',
+                'icon' => 'microphone',
+                'description' => 'Meetings',
+                'is_core' => false,
+                'status' => 1,
+            ],
+        );
+    }
+
     public function test_upload_queues_an_elevenlabs_transcription(): void
     {
         Storage::fake('local');
@@ -40,6 +56,7 @@ class MeetingTranscriptTest extends TestCase
         $user->assignRole('admin');
         $team = $user->ownedTeams()->first();
         $user->forceFill(['current_team_id' => $team->id])->save();
+        $this->enableTeamModules($team, ['meetings']);
 
         $response = $this->actingAs($user)->post(route('meeting.store'), [
             'title' => 'Weekly',
@@ -81,6 +98,7 @@ class MeetingTranscriptTest extends TestCase
         $user->assignRole('admin');
         $team = $user->ownedTeams()->first();
         $user->forceFill(['current_team_id' => $team->id])->save();
+        $this->enableTeamModules($team, ['meetings']);
 
         $meeting = MeetingTranscript::query()->create([
             'team_id' => $team->id,
@@ -120,6 +138,7 @@ class MeetingTranscriptTest extends TestCase
         $user->assignRole('admin');
         $team = $user->ownedTeams()->first();
         $user->forceFill(['current_team_id' => $team->id])->save();
+        $this->enableTeamModules($team, ['meetings']);
 
         \Illuminate\Support\Facades\DB::table('languages')->insertOrIgnore([
             'code' => 'es',
@@ -212,6 +231,7 @@ class MeetingTranscriptTest extends TestCase
         $user->assignRole('admin');
         $team = $user->ownedTeams()->first();
         $user->forceFill(['current_team_id' => $team->id])->save();
+        $this->enableTeamModules($team, ['meetings']);
 
         $this->actingAs($user)
             ->get(route('meeting.index'))
@@ -389,6 +409,7 @@ class MeetingTranscriptTest extends TestCase
         $user->assignRole('admin');
         $team = $user->ownedTeams()->first();
         $user->forceFill(['current_team_id' => $team->id])->save();
+        $this->enableTeamModules($team, ['meetings']);
 
         $meeting = MeetingTranscript::query()->create([
             'team_id' => $team->id,
@@ -493,6 +514,7 @@ class MeetingTranscriptTest extends TestCase
         $user->assignRole('admin');
         $team = $user->ownedTeams()->first();
         $user->forceFill(['current_team_id' => $team->id])->save();
+        $this->enableTeamModules($team, ['meetings']);
 
         $meeting = MeetingTranscript::query()->create([
             'team_id' => $team->id,

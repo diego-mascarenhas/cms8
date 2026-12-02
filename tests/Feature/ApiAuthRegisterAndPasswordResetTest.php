@@ -374,7 +374,7 @@ class ApiAuthRegisterAndPasswordResetTest extends TestCase
         $customer->refresh();
         $this->assertSame($providerTeam->id, $customer->current_team_id);
         $this->assertTrue($customer->hasTeamRole($providerTeam, 'client'));
-        $this->assertTrue($customer->hasRole('admin'));
+        $this->assertTrue($customer->hasGlobalRole('admin'));
         $this->assertTrue($customer->ownsTeam($personalTeam));
         $this->assertFalse($customer->canManageTeam($providerTeam));
     }

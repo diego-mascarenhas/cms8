@@ -509,8 +509,8 @@ class UserDailyPerformanceInsightTest extends TestCase
         $response->assertSee(__('app.dashboard_performance_focus_subtitle'), false);
         $response->assertDontSee(__('app.dashboard_assistant_greeting', ['name' => explode(' ', (string) $user->name, 2)[0]]), false);
         $response->assertDontSee(__('app.dashboard_open_assistant'), false);
-        $response->assertSee('Estrategia', false);
-        $response->assertSee('Organización', false);
+        $response->assertSee(__('app.weekly_plan_strategy_link'), false);
+        $response->assertSee(__('Organización'), false);
     }
 
     public function test_find_today_insight_returns_null_without_row(): void

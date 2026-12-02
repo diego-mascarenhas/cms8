@@ -374,6 +374,7 @@ class ProjectApprovedBudgetLockTest extends TestCase
             'enterprise_id' => $enterprise->id,
             'responsible_id' => $user->id,
             'status_id' => ProjectStatus::STATUS_APPROVED,
+            'discount' => null,
             'name' => 'Dashboard Innovación — 4 secciones',
             'real_name' => 'Dashboard Innovación — 4 secciones',
             'data' => [

@@ -635,8 +635,11 @@ class InvoiceController extends Controller
 
         $manualInvoiceDocumentService->attachDocument($invoice, $documentFile);
 
-        return redirect()
-            ->route('invoice.show', $invoice)
+        $redirectRoute = $invoice->isBuyOperation()
+            ? route('expense.edit', $invoice)
+            : route('invoice.show', $invoice);
+
+        return redirect($redirectRoute)
             ->with('success', __('The supplier document was saved.'));
     }
 

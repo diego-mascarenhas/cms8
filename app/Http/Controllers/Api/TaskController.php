@@ -1269,7 +1269,8 @@ class TaskController extends Controller
             ], 403);
         }
 
-        if (array_key_exists('due_date', $validated) && $this->dueDateIsAfterProjectEnd($validated['due_date'], $task->project()->value('date_end')))
+        $projectEnd = $task->project()->withoutGlobalScopes()->value('date_end');
+        if (array_key_exists('due_date', $validated) && $this->dueDateIsAfterProjectEnd($validated['due_date'], $projectEnd))
         {
             return response()->json([
                 'success' => false,

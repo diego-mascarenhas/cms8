@@ -130,6 +130,45 @@
     </div>
 @endif
 
+@if (session('success'))
+    <div class="alert alert-success" role="alert">{{ session('success') }}</div>
+@endif
+
+@if (! empty($editingInvoice) && auth()->user()->can('update', $editingInvoice))
+    @php
+        $savedSupplierDocumentName = $supplierDocumentName ?? '';
+    @endphp
+    <div class="card mb-3">
+        <div class="card-body">
+            <h6 class="mb-2">{{ __('Supplier document') }}</h6>
+            @if ($savedSupplierDocumentName !== '')
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                    <span class="small text-muted">{{ $savedSupplierDocumentName }}</span>
+                    <a href="{{ route('invoice.document.download', ['invoice' => $editingInvoice->id, 'inline' => 1]) }}" target="_blank" rel="noopener" class="small">
+                        <i class="ti ti-external-link ti-xs me-1"></i>{{ __('Open') }}
+                    </a>
+                    <a href="{{ route('invoice.document.download', $editingInvoice->id) }}" class="small">
+                        <i class="ti ti-download ti-xs me-1"></i>{{ __('Download') }}
+                    </a>
+                </div>
+            @else
+                <p class="small text-muted mb-2">{{ __('Upload the supplier file so it can be downloaded from the accountant link.') }}</p>
+            @endif
+            <form method="POST" action="{{ route('invoice.document.store', $editingInvoice) }}" enctype="multipart/form-data">
+                @csrf
+                <input type="file" name="document_file" class="form-control mb-2 @error('document_file') is-invalid @enderror" accept=".pdf,.jpg,.jpeg,.png,.webp" required>
+                @error('document_file')
+                    <small class="text-danger d-block mb-2">{{ $message }}</small>
+                @enderror
+                <button type="submit" class="btn btn-primary">
+                    <i class="ti ti-upload ti-xs me-2"></i>
+                    {{ __('Save document') }}
+                </button>
+            </form>
+        </div>
+    </div>
+@endif
+
 <div class="card">
         <form class="card-body" action="{{ $documentFlow['store_route'] }}" method="POST" enctype="multipart/form-data" novalidate>
         @csrf

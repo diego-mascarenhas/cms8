@@ -32,7 +32,8 @@ class InvoicePolicy
      */
     public function viewAny(User $user): bool
     {
-        return $user->canAccessBilling() || $user->hasRole('client');
+        // Staff billing list only. Clients still use view() for their enterprise invoices.
+        return $user->canAccessBilling();
     }
 
     /**

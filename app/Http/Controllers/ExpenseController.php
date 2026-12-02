@@ -241,6 +241,8 @@ class ExpenseController extends Controller
         $data['documentFlow']['page_title'] = 'Editar proforma';
         $data['documentFlow']['subtitle'] = 'Sustituí el número y los importes por la factura del proveedor, y guardá el gasto.';
         $data['documentFlow']['submit_label'] = 'Guardar factura';
+        $storedSupplierDocument = app(ManualInvoiceDocumentService::class)->storedRelativePath($invoice);
+        $data['supplierDocumentName'] = is_string($storedSupplierDocument) ? basename($storedSupplierDocument) : '';
 
         return view('expense.create', $data);
     }

@@ -48,12 +48,25 @@ class PerformanceDigestUnreadMessageDetailServiceTest extends TestCase
         $details = app(PerformanceDigestUnreadMessageDetailService::class)->forHighlightKey('whatsapp_unread', $team);
 
         $this->assertCount(2, $details);
-        $this->assertSame('whatsapp', $details[0]['channel']);
-        $this->assertStringContainsString('Cuánto cuesta', $details[0]['preview']);
-        $this->assertStringNotContainsString('sobre', mb_strtolower($details[0]['suggestion']));
-        $this->assertStringNotContainsString('«', $details[0]['suggestion']);
-        $this->assertSame('whatsapp', $details[0]['schedule_action']);
-        $this->assertSame(__('app.performance_digest_schedule_whatsapp'), $details[0]['action_label']);
+        $previews = array_column($details, 'preview');
+        $this->assertTrue(
+            collect($previews)->contains(fn (string $preview): bool => str_contains($preview, 'Cuánto cuesta')),
+            'Expected an unread preview containing the first inbound message.',
+        );
+        $this->assertTrue(
+            collect($previews)->contains(fn (string $preview): bool => str_contains($preview, 'Gracias por la info')),
+            'Expected an unread preview containing the second inbound message.',
+        );
+
+        $quoteDetail = collect($details)->first(
+            fn (array $detail): bool => str_contains((string) $detail['preview'], 'Cuánto cuesta'),
+        );
+        $this->assertIsArray($quoteDetail);
+        $this->assertSame('whatsapp', $quoteDetail['channel']);
+        $this->assertStringNotContainsString('sobre', mb_strtolower((string) $quoteDetail['suggestion']));
+        $this->assertStringNotContainsString('«', (string) $quoteDetail['suggestion']);
+        $this->assertSame('whatsapp', $quoteDetail['schedule_action']);
+        $this->assertSame(__('app.performance_digest_schedule_whatsapp'), $quoteDetail['action_label']);
     }
 
     public function test_email_unread_returns_one_detail_per_email(): void

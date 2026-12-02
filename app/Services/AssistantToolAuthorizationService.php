@@ -218,6 +218,13 @@ class AssistantToolAuthorizationService
 
         $this->prepareTeamContext($user, $teamId);
 
+        // Jetstream/Spatie "client" may still Gate::allow Contact viewAny/create for
+        // their own record — that must not unlock staff CRM tools (list_team_users, etc.).
+        if ($user->actsAsClientOnTeam($user->currentTeam))
+        {
+            return false;
+        }
+
         return Gate::forUser($user)->allows('viewAny', Contact::class)
             && Gate::forUser($user)->allows('create', Contact::class);
     }
