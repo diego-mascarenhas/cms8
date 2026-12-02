@@ -121,5 +121,12 @@ class AuthServiceProvider extends ServiceProvider
         {
             return $user->canAccessInfrastructure();
         });
+
+        Gate::define('view-authorization-matrix', function (User $user): bool
+        {
+            $team = $user->currentTeam;
+
+            return $user->hasRole('root') || ($team !== null && $user->canManageTeam($team));
+        });
     }
 }

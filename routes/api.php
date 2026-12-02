@@ -266,6 +266,9 @@ Route::post('task-complete-by-context-key', [TaskController::class, 'taskComplet
 
 Route::middleware('auth.api')->group(function ()
 {
+    Route::get('/roles-permissions', [RolePermissionController::class, 'index']);
+    Route::get('/permissions', [RolePermissionController::class, 'index']);
+
     Route::get('projects/funnel/chat-prompt', [ProjectFunnelController::class, 'showChatPrompt'])
         ->name('api.projects.funnel.chat-prompt.show');
     Route::put('projects/funnel/chat-prompt', [ProjectFunnelController::class, 'updateChatPrompt'])
@@ -847,8 +850,6 @@ Route::middleware('auth.api')->group(function ()
 });
 
 Route::post('/register-application', [LicenseController::class, 'register']);
-
-Route::get('/roles-permissions', [RolePermissionController::class, 'index']);
 
 // Team API routes protected by team token
 Route::middleware('team.token')->prefix('team')->group(function ()

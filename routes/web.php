@@ -80,6 +80,7 @@ use App\Http\Controllers\PaymentAccountController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\PaymentReconcileController;
 use App\Http\Controllers\PaymentSubscriptionController;
+use App\Http\Controllers\PermissionMatrixController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\ProductManagementController;
 use App\Http\Controllers\ProjectController;
@@ -508,6 +509,11 @@ Route::middleware(['auth'])->group(function ()
     Route::post('/categories/{id}/toggle-status', [CategoryController::class, 'toggleStatus'])->name('categories.toggle-status');
     Route::post('/categories/order', [CategoryController::class, 'updateOrder'])->name('categories.order');
     Route::get('/categories/{id}/items', [CategoryController::class, 'showItems'])->name('categories.items');
+
+    // Authorization matrix (team managers / root)
+    Route::get('/permissions', [PermissionMatrixController::class, 'index'])->name('permissions.index');
+    Route::get('/permissions/export', [PermissionMatrixController::class, 'exportCsv'])->name('permissions.export');
+    Route::get('/permissions/json', [PermissionMatrixController::class, 'json'])->name('permissions.json');
 
     // User Management (Admin only)
     Route::middleware('role:admin')->group(function ()

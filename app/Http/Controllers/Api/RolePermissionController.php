@@ -3,16 +3,23 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use Spatie\Permission\Models\Role;
+use App\Services\AuthorizationMatrixService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class RolePermissionController extends Controller
 {
-    public function index()
+    /**
+     * Live authorization matrix for the authenticated user's current team.
+     * Replaces the old unauthenticated Spatie role dump.
+     */
+    public function index(Request $request, AuthorizationMatrixService $matrix): JsonResponse
     {
-        $roles = Role::with('permissions')->get();
+        $user = $request->user();
+        $team = $user?->currentTeam;
+        abort_unless($user !== null && $team !== null, 403);
+        abort_unless($user->canManageTeam($team) || $user->hasRole('root'), 403);
 
-        return response()->json([
-            'roles' => $roles,
-        ]);
+        return response()->json($matrix->forTeam($team));
     }
 }
