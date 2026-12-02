@@ -90,7 +90,10 @@ class ExpenseCreateTest extends TestCase
         $response->assertSee('Hosting anual', false);
         $response->assertSee('150,00', false);
         $response->assertSee('Correo de proveedor@example.com', false);
-        $this->assertMatchesRegularExpression('/<option value="\d+" selected>\s*EUR -/', $response->getContent());
+        $this->assertMatchesRegularExpression(
+            '/data-currency-code="EUR"\s+selected/s',
+            $response->getContent(),
+        );
     }
 
     public function test_create_page_disables_unavailable_document_types(): void
@@ -912,6 +915,10 @@ class ExpenseCreateTest extends TestCase
 
         $this->actingAs($user)
             ->get(route('invoice.show', $invoice))
+            ->assertRedirect(route('expense.edit', $invoice));
+
+        $this->actingAs($user)
+            ->get(route('expense.edit', $invoice))
             ->assertOk()
             ->assertSee('Guardar comprobante', false);
 
@@ -919,7 +926,7 @@ class ExpenseCreateTest extends TestCase
             ->post(route('invoice.document.store', $invoice), [
                 'document_file' => UploadedFile::fake()->create('hetzner.pdf', 80, 'application/pdf'),
             ])
-            ->assertRedirect(route('invoice.show', $invoice));
+            ->assertRedirect(route('expense.edit', $invoice));
 
         $invoice->refresh();
         $storedPath = app(ManualInvoiceDocumentService::class)->storedRelativePath($invoice);
@@ -927,9 +934,8 @@ class ExpenseCreateTest extends TestCase
         Storage::disk('public')->assertExists((string) $storedPath);
 
         $this->actingAs($user)
-            ->get(route('invoice.show', $invoice))
+            ->get(route('expense.edit', $invoice))
             ->assertOk()
-            ->assertSee('El comprobante quedó guardado.', false)
             ->assertSee(basename((string) $storedPath), false);
     }
 

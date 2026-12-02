@@ -99,7 +99,14 @@ class SiteAssistantConversationService
             $keysQuery->whereIn('contact_id', $allowedContactIds);
         }
 
-        $total = (clone $keysQuery)->get()->count();
+        $totalQuery = SiteAssistantMessage::withoutGlobalScopes()
+            ->where('team_id', $team->id)
+            ->whereNull('contact_id');
+        if ($allowedContactIds !== null)
+        {
+            $totalQuery->whereIn('contact_id', $allowedContactIds);
+        }
+        $total = (int) $totalQuery->toBase()->selectRaw('count(distinct session_key) as aggregate')->value('aggregate');
         $page = $keysQuery->limit($limit)->get();
         $lastIds = $page->pluck('last_id')->all();
         $sessionKeys = $page->pluck('session_key')->all();
@@ -544,12 +551,36 @@ class SiteAssistantConversationService
     }
 
     /**
+     * Anonymous web sessions for the team inbox badge (no message bodies).
+     *
+     * @param  list<int>|null  $allowedContactIds
+     */
+    public function anonymousSessionCountForTeam(Team $team, ?array $allowedContactIds = null): int
+    {
+        if ($allowedContactIds !== null && $allowedContactIds === [])
+        {
+            return 0;
+        }
+
+        $query = SiteAssistantMessage::withoutGlobalScopes()
+            ->where('team_id', $team->id)
+            ->whereNull('contact_id');
+
+        if ($allowedContactIds !== null)
+        {
+            $query->whereIn('contact_id', $allowedContactIds);
+        }
+
+        return (int) $query->toBase()->selectRaw('count(distinct session_key) as aggregate')->value('aggregate');
+    }
+
+    /**
      * Latest web turn per identified contact, for merging into the main inbox.
      *
      * @param  list<int>|null  $allowedContactIds
      * @return array<int, array{contact: Contact, last_at: int, last_message: string, last_message_time: string, session_key: string, channel: string}>
      */
-    public function lastActivityByContactId(Team $team, ?array $allowedContactIds = null): array
+    public function lastActivityByContactId(Team $team, ?array $allowedContactIds = null, bool $withCategories = true): array
     {
         $query = SiteAssistantMessage::withoutGlobalScopes()
             ->where('team_id', $team->id)
@@ -580,12 +611,14 @@ class SiteAssistantConversationService
             ->get()
             ->keyBy('contact_id');
 
-        $contacts = Contact::withoutGlobalScopes()
-            ->with('categories:id')
+        $contactsQuery = Contact::withoutGlobalScopes()
             ->where('team_id', $team->id)
-            ->whereIn('id', $lastMessages->keys()->all())
-            ->get()
-            ->keyBy('id');
+            ->whereIn('id', $lastMessages->keys()->all());
+        if ($withCategories)
+        {
+            $contactsQuery->with('categories:id');
+        }
+        $contacts = $contactsQuery->get()->keyBy('id');
 
         $activity = [];
         foreach ($lastMessages as $contactId => $message)

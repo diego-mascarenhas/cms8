@@ -6,7 +6,7 @@ use App\Helpers\WhatsAppOutboundText;
 
 class AssistantCustomerText
 {
-    private const TOOL_NAME_PATTERN = 'search_contacts|get_contact_detail|create_contact|update_contact|check_calendar_availability|create_calendar_event|list_calendar_events|update_calendar_event|list_product_catalog|search_products|add_to_whatsapp_cart|view_whatsapp_cart|confirm_whatsapp_order|commit_assistant_flow';
+    private const TOOL_NAME_PATTERN = 'search_contacts|search_clients|get_contact_detail|create_contact|update_contact|check_calendar_availability|create_calendar_event|list_calendar_events|update_calendar_event|list_product_catalog|search_products|add_to_whatsapp_cart|view_whatsapp_cart|confirm_whatsapp_order|commit_assistant_flow|get_invoice_summary|list_invoices|get_financial_projection|get_financial_category_breakdown|run_financial_growth_scenario|get_sentiment_summary|list_contacts_by_sentiment|get_intent_summary|list_contacts_by_intent|get_contact_last_touch|list_contacts_by_last_touch|list_client_hosting|list_hosting_plans|switch_client_hosting_plan|list_tickets|search_tickets|get_ticket|update_ticket_status|assign_ticket|create_ticket|add_ticket_response|send_contact_outreach|send_client_access_link|send_order_whatsapp_quote|send_whatsapp_message';
 
     /**
      * Remove tool machine markers the model sometimes echoes as the reply.
@@ -41,7 +41,7 @@ class AssistantCustomerText
 
     public static function leakedToolName(string $text): ?string
     {
-        if (preg_match('/\{\s*"(?:tool|name)"\s*:\s*"([a-z0-9_]+)"/u', $text, $matches))
+        if (preg_match('/\{\s*"(?:tool|name|tool_name)"\s*:\s*"([a-z0-9_]+)"/u', $text, $matches))
         {
             return $matches[1];
         }
@@ -62,7 +62,7 @@ class AssistantCustomerText
         }
 
         return (bool) preg_match(
-            '/dame un momento|un segundo|voy a (?:consultar|buscar)|déjame (?:revisar|consultar)|espera(?:me)? un momento|paso\s*\d+|let me (?:check|look)/u',
+            '/dame un momento|un segundo|voy a (?:consultar|buscar|traer)|déjame (?:revisar|consultar|traer)|te muestro|espera(?:me)? un momento|paso\s*\d+|let me (?:check|look)/u',
             $normalized,
         );
     }
@@ -80,10 +80,17 @@ class AssistantCustomerText
 
     private static function stripLeakedToolJson(string $text): string
     {
-        $text = preg_replace('/```(?:json|javascript|js)?\s*\{\s*"(?:tool|name)"\s*:[\s\S]*?\}\s*```/u', '', $text) ?? $text;
+        // XML-ish tool dumps some providers echo into the visible reply (closed or truncated).
+        $text = preg_replace('/<function_calls\b[^>]*>[\s\S]*?<\/function_calls>/iu', '', $text) ?? $text;
+        $text = preg_replace('/<function_calls\b[^>]*>[\s\S]*$/iu', '', $text) ?? $text;
+        $text = preg_replace('/<tool_call\b[^>]*>[\s\S]*?<\/tool_call>/iu', '', $text) ?? $text;
+        $text = preg_replace('/<tool_call\b[^>]*>[\s\S]*$/iu', '', $text) ?? $text;
+        $text = preg_replace('/```(?:json|javascript|js)?\s*\{\s*"(?:tool|name|tool_name)"\s*:[\s\S]*?\}\s*```/u', '', $text) ?? $text;
         $text = preg_replace('/```(?:json|javascript|js)?\s*(?:'.self::TOOL_NAME_PATTERN.')\s*\([^)]*\)\s*```/u', '', $text) ?? $text;
         $text = preg_replace('/\{\s*"tool"\s*:\s*"[a-z0-9_]+"[^{}]*\}/u', '', $text) ?? $text;
+        $text = preg_replace('/\{\s*"tool_name"\s*:\s*"[a-z0-9_]+"[^{}]*\}/u', '', $text) ?? $text;
         $text = preg_replace('/\{\s*"name"\s*:\s*"[a-z0-9_]+"\s*,\s*"arguments"\s*:\s*\{[^{}]*\}\s*\}/u', '', $text) ?? $text;
+        $text = preg_replace('/\[\s*\{\s*"tool_name"\s*:\s*"[a-z0-9_]+"[^\]]*\]/u', '', $text) ?? $text;
 
         return $text;
     }

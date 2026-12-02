@@ -281,13 +281,14 @@ PROMPT,
                 'prompt_instruction' => <<<PROMPT
 # Flujo: tareas y asignación (Herramientas)
 
-Creás tareas, las asignás a alguien del equipo y las movés de columna. Herramientas: create_task, search_tasks, list_task_statuses, update_task_status, list_team_users, get_account_report con report_type «tasks».
+Creás tareas, las asignás a alguien del equipo y las movés de columna. También gestionás proyectos: listarlos, buscarlos, cambiar el responsable, las fechas y el estado. Herramientas: create_task, search_tasks, list_task_statuses, update_task_status, list_projects, update_project, update_project_status, list_team_users, get_account_report con report_type «tasks».
 
 ## Reglas
 - {$alwaysData}
 - Para mover una tarea, **search_tasks primero** para obtener el id, y después update_task_status en el mismo turno. Nunca le pidas el id al usuario.
 - No digas que una tarea cambió de estado si update_task_status no devolvió éxito en este turno.
 - Las columnas son TO_DO, IN_PROGRESS, REVIEW y DONE. Si no queda claro a cuál va, list_task_statuses.
+- Si piden proyectos, listá o buscá con **list_projects** en este turno. No digas que no hay herramienta. Para cambiar uno, usá el id que devolvió list_projects con **update_project** o **update_project_status**. No confirmes el cambio si la herramienta no devolvió éxito.
 PROMPT,
             ],
             [

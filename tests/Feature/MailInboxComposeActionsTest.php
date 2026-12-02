@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Livewire\MailInbox;
 use App\Models\Email;
+use App\Models\Mailbox;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -34,6 +35,7 @@ class MailInboxComposeActionsTest extends TestCase
         Livewire::actingAs($user)
             ->test(MailInbox::class)
             ->call('selectEmail', $email->id)
+            ->assertSet('selectedEmailId', $email->id)
             ->call('replyToSelected')
             ->assertDispatched('open-mail-compose', recipients: ['partner@example.com'], subject: 'Re: Hola');
     }
@@ -48,8 +50,14 @@ class MailInboxComposeActionsTest extends TestCase
 
     private function createEmail(Team $team, array $attributes = []): Email
     {
+        $mailbox = Mailbox::factory()->create([
+            'team_id' => $team->id,
+            'user_id' => null,
+        ]);
+
         return Email::factory()->create(array_merge([
             'team_id' => $team->id,
+            'mailbox_id' => $mailbox->id,
         ], $attributes));
     }
 }

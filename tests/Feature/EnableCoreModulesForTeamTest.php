@@ -33,9 +33,9 @@ class EnableCoreModulesForTeamTest extends TestCase
         ]);
 
         $this->assertTrue($team->hasModule('dashboard'));
+        $this->assertTrue($team->hasModule('services'));
         $this->assertFalse($team->hasModule('tasks'));
         $this->assertFalse($team->hasModule('users'));
-        $this->assertFalse($team->hasModule('services'));
         $this->assertFalse($team->hasModule('projects'));
         $this->assertFalse($team->hasModule('notifications'));
     }

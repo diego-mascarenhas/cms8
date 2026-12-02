@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Enterprise;
 use App\Models\Project;
+use App\Models\ProjectStatus;
 use App\Models\Task;
 use App\Models\TaskBoard;
 use App\Models\TaskStatus;
@@ -234,6 +235,53 @@ class AssistantTaskToolsTest extends TestCase
         ]);
 
         $this->assertStringContainsString('already in status', $out);
+    }
+
+    public function test_project_tools_list_and_update_status(): void
+    {
+        $this->seed([
+            EnterpriseTypeSeeder::class,
+            EnterpriseStatusSeeder::class,
+            ProjectStatusSeeder::class,
+        ]);
+        $user = $this->createAdminWithTeam();
+        $teamId = $user->currentTeam->id;
+
+        $enterprise = Enterprise::withoutGlobalScopes()->create([
+            'team_id' => $teamId,
+            'type_id' => 1,
+            'status_id' => 1,
+            'name' => 'Fanyion',
+            'code' => 'FAN',
+            'creator_id' => $user->id,
+            'responsible_id' => $user->id,
+        ]);
+
+        $project = Project::withoutGlobalScopes()->create([
+            'team_id' => $teamId,
+            'enterprise_id' => $enterprise->id,
+            'name' => 'Fanyion Colab',
+            'description' => null,
+            'responsible_id' => $user->id,
+            'status_id' => ProjectStatus::STATUS_BUDGET,
+            'date_start' => now()->toDateString(),
+            'date_end' => now()->addMonth()->toDateString(),
+        ]);
+
+        $listed = $this->assistantTools($user)->execute('list_projects', ['query' => 'Colab']);
+
+        $this->assertStringContainsString('Found 1 project', $listed);
+        $this->assertStringContainsString('Fanyion Colab', $listed);
+        $this->assertStringContainsString('BUDGET', $listed);
+        $this->assertStringContainsString('Fanyion', $listed);
+
+        $updated = $this->assistantTools($user)->execute('update_project_status', [
+            'project_id' => $project->id,
+            'status' => 'En progreso',
+        ]);
+
+        $this->assertStringContainsString('Project status updated', $updated);
+        $this->assertSame(ProjectStatus::STATUS_IN_PROGRESS, (int) $project->fresh()->status_id);
     }
 
     private function assistantTools(User $user): AssistantToolsService

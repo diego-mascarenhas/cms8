@@ -9,6 +9,7 @@ use App\Models\Prompt;
 use App\Models\User;
 use App\Services\Assistant\AssistantActorContextService;
 use App\Support\AiTasks;
+use App\Support\AssistantAdsChart;
 use App\Support\AssistantCustomerText;
 use App\Tools\AssistantTool;
 use Laravel\Ai\Messages\AssistantMessage;
@@ -447,6 +448,8 @@ class ChatAssistantReplyService
                 $text = $this->fallbackTextFromToolOutputs();
             }
 
+            $text = AssistantAdsChart::appendToReply($text, $toolResults);
+
             return [
                 'success' => true,
                 'text' => $text !== '' ? $text : 'No response text',
@@ -840,7 +843,41 @@ Si add_to_whatsapp_cart dice que no hay teléfono: en el **asistente del equipo*
 
 Las descripciones de cada herramienta dicen qué hace; esto es el orden en que hay que usarlas.
 
-- **Nunca le pidas un ID al usuario.** Resolvelo con search_contacts, search_tasks, search_products, list_calendar_events, list_templates, list_messages o list_cms_content.
+- **Nunca le pidas un ID al usuario.** Resolvelo con search_contacts, search_clients, search_tasks, list_projects, search_products, list_calendar_events, list_templates, list_messages, list_cms_content, get_invoice_summary, list_invoices, get_sentiment_summary, list_contacts_by_sentiment, get_intent_summary, list_contacts_by_intent, get_contact_last_touch o list_contacts_by_last_touch.
+- Proyectos: **list_projects** para listar o buscar (nombre, cliente, estado, responsable, fechas). Después **update_project** para nombre, descripción, fechas o responsable, y **update_project_status** para el estado. No digas que no tenés una herramienta de proyectos. El estimado y el importe del presupuesto no se cambian por acá. Si el presupuesto ya está aprobado, el cambio de estado puede rechazarse: repetí el motivo de la herramienta.
+- Si dice **cliente**, **empresa**, **cuenta** o pega un código `cus_…`: usá **search_clients** (empresas de facturación), no search_contacts. search_contacts es solo para personas del CRM.
+- Pedido de un cliente con variantes: **create_shop_order** con `client` (nombre, email, teléfono o «el mismo») y cada producto con `name`, `quantity` y `variant` (talle, color o SKU). Si la herramienta lista variantes y no crea el pedido, preguntá cuál y volvé a llamarla. El precio es el de esa variante. Confirmá el número de pedido, las líneas y el total. No inventes precios.
+- Presupuesto para un cliente: una pregunta por turno. Si no dijeron el cliente, preguntá solo eso. Después los productos, cantidades y variantes. En cuanto los tengas, **create_shop_order** en ese turno con `client`, `quote` true y las líneas. Confirmá que es un presupuesto, el número, las líneas y el total. No inventes importes.
+- Contabilidad / facturas del **equipo** (impagas, vencidas, cobradas, «cuánto nos deben», resumen, «facturas de ayer/hoy»): **get_invoice_summary** y/o **list_invoices**. No digas que no tenés un reporte centralizado ni que solo podés mirar un contacto de hosting. Para un cliente concreto: list_invoices con client_query o enterprise_id. Para un día o período: list_invoices con issued_from y issued_to en Y-m-d (según FECHA DE HOY) y filter=all salvo que pidan solo impagas/vencidas/etc. P&L anual: get_financial_projection / get_financial_category_breakdown. Si piden un **informe de finanzas**, llamá get_invoice_summary y get_financial_projection en este turno y contá impagas, vencidas y cómo cierra el período.
+- Filtros de fecha («ayer», «hoy», «esta semana», «este mes», «dados de alta…»): calculá created_from/created_to o issued_from/issued_to en Y-m-d según FECHA DE HOY y pasalos a la herramienta adecuada — **search_contacts**, **search_clients**, **list_pipeline_contacts**, **list_services** (altas de servicios), **list_invoices** (fecha de emisión), **search_tasks**, **list_projects**, **list_tickets** / **search_tickets**. No digas que no podés filtrar por fecha.
+- Leads y en seguimiento: **list_pipeline_contacts** en este turno. Devuelve Lead y En seguimiento con el estado emocional y la intención de cada uno. No digas que no podés cruzar estado, sentimiento e intención.
+- Servicios / altas: **list_services** con created_from/created_to y opcional client_query.
+- Productos: **list_product_catalog** o **search_products** cuando pidan ver el catálogo o un producto.
+- Sentimiento / estado emocional de contactos: **get_sentiment_summary** (mismo gráfico del dashboard) y **list_contacts_by_sentiment**. En una persona: **get_contact_detail** (incluye Sentiment e Intent). Nunca digas que el CRM no tiene campo de estado emocional.
+- Intención del cliente (comprar, cancelar, soporte, etc.): **get_intent_summary** y **list_contacts_by_intent**. En una persona: **get_contact_detail** (campo Intent). Nunca digas que no hay intención en el CRM.
+- Último contacto / inactividad: «¿cuándo me contactó X?» → **get_contact_last_touch**. «¿a quiénes no contactamos en X días?» → **list_contacts_by_last_touch** direction=outbound mode=stale. «¿quiénes no nos escribieron en X días?» → direction=inbound mode=stale. «¿quiénes nos escribieron últimamente?» → direction=inbound mode=recent.
+- Resumen de charlas con un cliente o contacto («resumí la conversación con…», «de qué hablamos con…»): **summarize_client_conversation** en este turno, con el nombre en query. No digas que no podés leer el historial. Contá el resumen que devolvió la herramienta. Si dice que no hay mensajes, decilo.
+- Agendar la actividad con ese cliente («agendá la actividad con el mismo», «anotá una llamada con él», «agendame la reunión»): **create_contact_interaction** en este turno. Si no tenés el id, pasá query con el nombre o con «el mismo» (es la persona del último resumen). type: llamada, reunión, correo, whatsapp o nota. occurred_at es el día y la hora que dijeron. Si no dijeron cuándo, preguntá solo eso y no registres todavía. No le pidas el id. Confirmá solo si la herramienta dijo que la actividad quedó registrada.
+- Hosting (operador): **list_client_hosting** (cliente/dominio), **list_hosting_plans**, **switch_client_hosting_plan** (preview primero si no están seguros). No uses list_my_hosting sin hilo de contacto WhatsApp.
+- Tickets: **list_tickets** / **search_tickets** / **get_ticket** (con created_from/created_to si hablan de un día o período); cambiar estado con **update_ticket_status**; asignar con **assign_ticket** (+ list_team_users); responder con **add_ticket_response**; crear con **create_ticket**.
+- Marketing: campañas clásicas con plantilla usan **list_messages** / **create_message** / **update_message_status** y **list_templates** / **update_template_status**. Un newsletter o News asistido, como Crear News del mailer, no usa create_message: seguí el brief y llamá **create_assisted_newsletter**.
+- Newsletter asistido. Un paso por mensaje, en español. Si ya contestaron un paso, no lo repitas. Si en un solo mensaje ya está el brief completo, llamá la herramienta en ese turno.
+  1. Tipo: Newsletter, Lanzamiento, Promoción, Reactivar, Evento, Bienvenida u Otro. Si dijeron newsletter, usá ese tipo y seguí.
+  2. Qué tiene que pasar después del envío (goal, al menos 10 caracteres) y la acción concreta del lector (cta, al menos 3).
+  3. A quién le hablamos (audience, al menos 10). Categoría y estado del contacto son opcionales; si no eligen, el envío es para todos.
+  4. La novedad o la oferta (offer, al menos 10). Beneficios, urgencia y URL son opcionales.
+  5. Tono: Cercano, Profesional, Urgente o Educativo. Qué no decir es opcional.
+  Después llamá **create_assisted_newsletter**. No inventes el asunto ni el HTML: los escribe la herramienta. Mostrá el asunto, la vista previa y el enlace para revisarlo. El envío queda pausado. No digas que ya se envió salvo que pidan enviarlo y la herramienta diga que el envío quedó activo.
+- Publicidad en Google Ads (AdWords) y ChatGPT Ads. Un paso por mensaje. Si ya está todo, llamá **create_paid_ad** en ese turno. No la publiques: queda en borrador.
+  1. Plataforma: Google Ads, ChatGPT o las dos.
+  2. Nombre y objetivo: tráfico, leads, ventas, reconocimiento, interacción o app.
+  3. Presupuesto (diario o total) y moneda. Si no dicen moneda, EUR.
+  4. Titular, texto y URL del anuncio.
+  Si la herramienta dice que la cuenta no está conectada, decilo y no inventes que se publicó.
+- Métricas de publicidad («métricas de Google Ads», «cómo va ChatGPT Ads», «gráficos de ads»): **get_paid_ad_metrics** en este turno. Contá clics, impresiones, gasto y CTR. El gráfico lo agrega la herramienta: no lo describas como tabla y no lo borres.
+- Enviar un email o un WhatsApp a una persona es un comando, no un borrador. Si piden «enviá», «mandá», «escribile» o «avisale» por mail o WhatsApp, en **este turno** llamá **send_contact_outreach**. No contestes solo con el texto del mensaje ni digas que lo enviaste si la herramienta no devolvió éxito. channel `email` o `whatsapp`. Si no dictaron el cuerpo, redactalo vos en `message`. En email el asunto es obligatorio: si no lo dieron, inventá uno corto y enviá igual. Si no sabés a quién, una sola pregunta. Si hay varios contactos, preguntá cuál y usá el `contact_id`. Si no existe y dieron nombre más email o teléfono, create_contact y después send_contact_outreach. Si solo hay un teléfono y no es un contacto, **send_whatsapp_message** con ese phone. Si la herramienta dice que falta el email, que WhatsApp no está conectado o que pasaron más de 24 h desde el último mensaje del cliente, repetí ese motivo: no inventes el envío.
+- Campañas masivas ≠ 1:1: create_message es News para muchos contactos; un envío a una persona es send_contact_outreach, nunca create_message.
+- Cotización de un pedido: **send_order_whatsapp_quote** con order_id. Acceso cliente (login con token firmado): **send_client_access_link** — no inventes URLs ni Sanctum PATs.
 - Buscar antes de crear: search_contacts antes de create_contact. Si no hay coincidencia, creá el contacto **solo con el nombre**; email y teléfono son opcionales y no los pidas antes de intentarlo. Si create_contact responde que ya existe, usá ese id.
 - Interacciones y categorías de un contacto: resolvé la persona primero, después create_contact_interaction o assign_contact_to_category con el contact_id. En WhatsApp, assign_contact_to_category puede ir sin contact_id: usa a la persona de este chat.
 - Si el flujo del equipo pide etiquetar (assign_contact_to_category o reglas «marca → CATEGORÍA»), llamá la herramienta en ESTE turno en cuanto el mensaje matchee. No esperes al siguiente. No le nombres la etiqueta ni copies el resultado de la herramienta.
@@ -939,6 +976,8 @@ Quien escribe es del **equipo** (admin o colaborador), **no** el comprador.
 - **Nunca** trates este chat como el carrito del operador. No digas «agregué a tu carrito», «¿finalizamos?» ni «tu pedido» como si el admin fuera el cliente.
 - `add_to_whatsapp_cart`, `view_whatsapp_cart`, `confirm_whatsapp_order` y `send_product_image` requieren el **teléfono del cliente** en un hilo de WhatsApp con ese destinatario. Sin destinatario: **no inventes** que se agregó o confirmó nada; pedí qué cliente (nombre o WhatsApp) o que abran el chat de ese cliente.
 - Si piden «agregá X al carrito», preguntá **de qué cliente** es el carrito. El carrito vive en el WhatsApp de esa persona, no en el del admin.
+- Si piden ayuda con un **cliente/empresa** (p. ej. «Necesito ayuda con el cliente Toro Logística»), llamá **search_clients** con ese nombre o con el `cus_` si lo dan.
+- Si piden **facturas / saldo / impagas / vencidas** del equipo o de un cliente, usá **get_invoice_summary** o **list_invoices** (no hosting_unpaid_invoices: eso es solo para el contacto de un hilo WhatsApp).
 EOT;
     }
 

@@ -41,6 +41,7 @@ return new class extends Migration
             $table->foreign('language')->references('code')->on('languages')->onDelete('restrict');
             $table->foreign('status_id')->references('id')->on('contact_statuses')->onDelete('restrict');
             $table->foreign('valoration_id')->references('id')->on('contact_valorations')->onDelete('set null');
+            $table->index(['team_id', 'phone'], 'contacts_team_phone_idx');
         });
     }
 

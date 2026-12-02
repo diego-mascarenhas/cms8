@@ -296,4 +296,65 @@ class UserAssistantApiTest extends TestCase
         $response->assertJsonPath('attachments.0.name', 'receipt.jpg');
         $this->assertNotEmpty($response->json('attachments.0.url'));
     }
+
+    public function test_assistant_chat_accepts_a_document_attachment(): void
+    {
+        if (! Features::hasTeamFeatures())
+        {
+            $this->markTestSkipped('Jetstream team features disabled.');
+        }
+
+        $user = User::factory()->withPersonalTeam()->create();
+        $team = $user->currentTeam ?? $user->ownedTeams()->first();
+        $this->assertNotNull($team);
+        $user->forceFill(['current_team_id' => $team->id])->save();
+
+        $this->mock(ChatAssistantReplyService::class, function ($mock) use ($team, $user): void
+        {
+            $mock->shouldReceive('getReply')
+                ->once()
+                ->withArgs(function ($message, $history, $teamId, $withTools, $contextUserId) use ($team, $user): bool
+                {
+                    return str_contains((string) $message, 'factura.pdf')
+                        && $teamId === (int) $team->id
+                        && $withTools === true
+                        && $contextUserId === (int) $user->id;
+                })
+                ->andReturn([
+                    'success' => true,
+                    'text' => 'Documento recibido',
+                    'routed_to' => null,
+                    'usage' => [],
+                    'meta' => [],
+                    'tool_calls' => [],
+                    'tool_results' => [],
+                    'assistant_flow_routing_key_specified' => false,
+                    'assistant_flow_routing_key' => null,
+                ]);
+        });
+
+        $this->mock(AgentConversationContextService::class, function ($mock): void
+        {
+            $mock->shouldReceive('getHistoryForPrompt')
+                ->once()
+                ->andReturn([]);
+            $mock->shouldReceive('persistMessages')->once()->andReturnNull();
+            $mock->shouldReceive('getAssistantConversationForUser')->once()->andReturn(null);
+        });
+
+        $token = $user->createToken('test')->plainTextToken;
+
+        $response = $this->withHeader('Authorization', 'Bearer '.$token)
+            ->post('/api/assistant/chat', [
+                'attachment' => UploadedFile::fake()->create('factura.pdf', 12, 'application/pdf'),
+            ], [
+                'Accept' => 'application/json',
+            ]);
+
+        $response->assertStatus(200);
+        $response->assertJson([
+            'success' => true,
+            'response' => 'Documento recibido',
+        ]);
+    }
 }

@@ -3,26 +3,43 @@
 namespace App\Services;
 
 use App\Contracts\WhatsAppGateway;
+use App\Enums\AdConnectionStatus;
+use App\Enums\AdPlatform;
 use App\Enums\ContactInteractionType;
+use App\Enums\PaidAdObjective;
 use App\Enums\ProductCatalogStatus;
+use App\Helpers\Helpers;
 use App\Helpers\ShopCustomerPrices;
+use App\Helpers\TokenHelper;
 use App\Helpers\WhatsAppCartSessionKey;
 use App\Helpers\WhatsAppLastOfferedProduct;
 use App\Helpers\WhatsAppOutboundText;
 use App\Jobs\GenerateTemplateHtmlJob;
 use App\Jobs\PushCalendarEventToGoogleJob;
+use App\Models\AdPlatformConnection;
 use App\Models\CalendarEvent;
 use App\Models\Category;
 use App\Models\Contact;
+use App\Models\ContactIntent;
 use App\Models\ContactInteraction;
+use App\Models\ContactSentiment;
+use App\Models\ContactSentimentHistory;
 use App\Models\ContactStatus;
+use App\Models\Enterprise;
+use App\Models\Invoice;
 use App\Models\Message;
 use App\Models\Module;
 use App\Models\Opportunity;
 use App\Models\OpportunityStage;
+use App\Models\Order;
+use App\Models\PaidAdCampaign;
 use App\Models\Post;
 use App\Models\Product;
+use App\Models\ProductVariant;
+use App\Models\Project;
+use App\Models\ProjectStatus;
 use App\Models\Prompt;
+use App\Models\Service;
 use App\Models\Store;
 use App\Models\Task;
 use App\Models\TaskStatus;
@@ -31,15 +48,20 @@ use App\Models\Template;
 use App\Models\Ticket;
 use App\Models\TicketResponse;
 use App\Models\User;
+use App\Services\Contacts\ContactLastTouchService;
 use App\Services\Contacts\TeamContactMatcher;
 use App\Services\Finance\InvoiceAnalyticsService;
+use App\Services\Finance\InvoiceSummaryService;
 use App\Services\Hosting\RehearsalChatOutbox;
 use App\Services\WhatsApp\LocalWhatsAppGateway;
 use App\Services\WhatsApp\WhatsAppCustomerServiceWindow;
+use App\Support\AssistantAdsChart;
 use App\Support\AssistantCreatedMessageRedirect;
+use App\Support\AssistantDateRange;
 use App\Support\AssistantTaskStatusUpdate;
 use App\Support\CalendarEventDateTimeParser;
 use App\Support\MeetRoomLink;
+use App\Support\SearchNormalizer;
 use App\Support\TeamTaskBoardResolver;
 use App\Support\WhatsAppProductRelevanceSearch;
 use Illuminate\Support\Carbon;
@@ -314,6 +336,9 @@ class AssistantToolsService
             'add_to_whatsapp_cart',
             'send_whatsapp_message',
             'send_product_image',
+            'send_contact_outreach',
+            'send_client_access_link',
+            'send_order_whatsapp_quote',
         ], true))
         {
             return 'Ensayo. No cambié Stripe ni el servidor.';
@@ -472,19 +497,31 @@ class AssistantToolsService
             ],
             [
                 'name' => 'search_contacts',
-                'description' => 'Search CRM contacts by name, email, or phone. Use BEFORE create_contact or create_calendar_event when the user names a person (e.g. "Francisco Caballero") — returns id, full name, email, phone. Never ask the user for a contact id; use this tool instead.',
+                'description' => 'Search CRM contacts by name, email, or phone, and/or by creation date. Use BEFORE create_contact or create_calendar_event when the user names a person. For «contactos dados de alta ayer/esta semana» pass created_from/created_to (query optional). Never ask for a contact id. Do NOT use for company lookups: use search_clients.',
                 'input_schema' => [
                     'type' => 'object',
-                    'properties' => [
-                        'query' => ['type' => 'string', 'description' => 'Name, email, phone, or part of them to search'],
+                    'properties' => array_merge([
+                        'query' => ['type' => 'string', 'description' => 'Name, email, phone, or part of them. Optional when created_from/created_to are set.'],
                         'limit' => ['type' => 'integer', 'description' => 'Max results (default 10, max 25)'],
-                    ],
-                    'required' => ['query'],
+                    ], AssistantDateRange::createdSchemaProperties('contactos')),
+                    'required' => [],
+                ],
+            ],
+            [
+                'name' => 'search_clients',
+                'description' => 'Search billing clients / enterprises by name, email, phone, Stripe cus_…, and/or creation date. Use for «cliente», «empresa», «altas de clientes».',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => array_merge([
+                        'query' => ['type' => 'string', 'description' => 'Client name, email, phone, or Stripe code (cus_…). Optional when created_from/created_to are set.'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max results (default 10, max 25)'],
+                    ], AssistantDateRange::createdSchemaProperties('clientes')),
+                    'required' => [],
                 ],
             ],
             [
                 'name' => 'get_contact_detail',
-                'description' => 'Get detailed information for one CRM contact. Provide contact_id when available; otherwise pass query (name, email, or phone) to resolve one match and return full detail.',
+                'description' => 'Get detailed information for one CRM contact including status, categories, notes, emotional sentiment (estado emocional), and purchase/support intent (intención). Provide contact_id when available; otherwise pass query (name, email, or phone).',
                 'input_schema' => [
                     'type' => 'object',
                     'properties' => [
@@ -492,6 +529,112 @@ class AssistantToolsService
                         'query' => ['type' => 'string', 'description' => 'Name, email, or phone when contact_id is unknown'],
                     ],
                     'required' => [],
+                ],
+            ],
+            [
+                'name' => 'get_sentiment_summary',
+                'description' => 'Team-wide distribution of contact emotional sentiment (estado emocional): Muy Negativo, Negativo, Neutral, Positivo, Muy Positivo — same chart as the dashboard. Use when they ask about sentimiento, humor, mood, estado emocional, or how contacts feel overall. Never say the CRM has no emotional state field.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [],
+                    'required' => [],
+                ],
+            ],
+            [
+                'name' => 'list_contacts_by_sentiment',
+                'description' => 'List CRM contacts whose current sentiment matches a mood (id 1–5 or label like Negativo / Positivo). Use after get_sentiment_summary when they want who is angry, happy, etc.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'sentiment' => [
+                            'type' => 'string',
+                            'description' => 'Sentiment id (1-5) or label: Muy Negativo, Negativo, Neutral, Positivo, Muy Positivo (accents optional).',
+                        ],
+                        'limit' => ['type' => 'integer', 'description' => 'Max contacts (default 15, max 40)'],
+                    ],
+                    'required' => ['sentiment'],
+                ],
+            ],
+            [
+                'name' => 'get_intent_summary',
+                'description' => 'Team-wide distribution of contact intent (intención del cliente): Comprar, Actualizar, Resolver, Cancelar, Otro, Poco clara — same as the dashboard intent widgets. Use for «intención», «quieren comprar», «quién quiere cancelar». Never say the CRM has no intent field.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [],
+                    'required' => [],
+                ],
+            ],
+            [
+                'name' => 'list_pipeline_contacts',
+                'description' => 'List CRM contacts in Lead and En seguimiento, each with current sentiment and intent. Optional statuses and created_from/created_to for «leads de esta semana».',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => array_merge([
+                        'statuses' => ['type' => 'string', 'description' => 'Optional status names, for example "Lead, En seguimiento".'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max contacts (default 40, max 80)'],
+                    ], AssistantDateRange::createdSchemaProperties('leads')),
+                    'required' => [],
+                ],
+            ],
+            [
+                'name' => 'list_contacts_by_intent',
+                'description' => 'List CRM contacts whose current intent matches a key/label (buy/Comprar, update/Actualizar, work/Resolver, cancel/Cancelar, other/Otro, unclear/Poco clara). Use after get_intent_summary.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'intent' => [
+                            'type' => 'string',
+                            'description' => 'Intent id, key (buy, update, work, cancel, other, unclear) or Spanish label (Comprar, Actualizar, Resolver, Cancelar, Otro, Poco clara).',
+                        ],
+                        'limit' => ['type' => 'integer', 'description' => 'Max contacts (default 15, max 40)'],
+                    ],
+                    'required' => ['intent'],
+                ],
+            ],
+            [
+                'name' => 'summarize_client_conversation',
+                'description' => 'Summarize the chats with a client or contact (WhatsApp, email, calls, meetings, notes). Use when they ask for a recap: «resumen de la charla con…», «de qué hablamos con el cliente X», «resumí la conversación». Pass query (name, email, phone, or company) or contact_id. Call it in the same turn and answer with the summary it returns. Do not say you cannot read the history.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'contact_id' => ['type' => 'integer', 'description' => 'Contact ID when known'],
+                        'query' => ['type' => 'string', 'description' => 'Person or client name, email, or phone when contact_id is unknown'],
+                    ],
+                    'required' => [],
+                ],
+            ],
+            [
+                'name' => 'get_contact_last_touch',
+                'description' => 'When was the last time this person contacted us (inbound) and when we last contacted them (outbound). Use for «cuándo me contactó X», «última vez que hablamos con…», «hace cuánto que no nos escribe». Resolve by contact_id or query (name/email/phone).',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'contact_id' => ['type' => 'integer', 'description' => 'Contact ID when known'],
+                        'query' => ['type' => 'string', 'description' => 'Name, email, or phone when contact_id is unknown'],
+                    ],
+                    'required' => [],
+                ],
+            ],
+            [
+                'name' => 'list_contacts_by_last_touch',
+                'description' => 'List contacts by last inbound/outbound activity. direction=outbound + mode=stale: we have not contacted them in X days. direction=inbound + mode=stale: they have not contacted us in X days. mode=recent: touched within the last X days (e.g. who wrote to us recently).',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'direction' => [
+                            'type' => 'string',
+                            'description' => 'outbound (we contacted them) or inbound (they contacted us)',
+                            'enum' => ['outbound', 'inbound'],
+                        ],
+                        'days' => ['type' => 'integer', 'description' => 'Number of days (1-365)'],
+                        'mode' => [
+                            'type' => 'string',
+                            'description' => 'stale (no touch in that many days, default) or recent (touched within that many days)',
+                            'enum' => ['stale', 'recent'],
+                        ],
+                        'limit' => ['type' => 'integer', 'description' => 'Max contacts (default 20, max 40)'],
+                    ],
+                    'required' => ['direction', 'days'],
                 ],
             ],
             [
@@ -553,17 +696,18 @@ class AssistantToolsService
             ],
             [
                 'name' => 'create_contact_interaction',
-                'description' => 'Record an interaction/activity for a contact timeline. Required: contact_id and type. Optional: subject, body/details, occurred_at (date/time).',
+                'description' => 'Schedule or record an activity on a contact timeline (call, email, meeting, note, WhatsApp). Use when they ask to agendar la actividad, anotar una llamada, or schedule a follow-up. Pass contact_id, or query with the person name. If they say «con el mismo» after a conversation summary, pass query "el mismo" and omit contact_id. type accepts Spanish: llamada, correo, reunión, nota, whatsapp. occurred_at is when it is scheduled (Y-m-d H:i:s). If they did not say when, do not call this yet: ask for the day and time.',
                 'input_schema' => [
                     'type' => 'object',
                     'properties' => [
-                        'contact_id' => ['type' => 'integer', 'description' => 'Contact ID'],
-                        'type' => ['type' => 'string', 'description' => 'One of: call, email, meeting, note, whatsapp, cart_abandoned, order_paid, other'],
+                        'contact_id' => ['type' => 'integer', 'description' => 'Contact ID when known'],
+                        'query' => ['type' => 'string', 'description' => 'Person name, email, phone, or "el mismo" for the client of the last summary'],
+                        'type' => ['type' => 'string', 'description' => 'call, email, meeting, note, whatsapp, or Spanish: llamada, correo, reunión, nota'],
                         'subject' => ['type' => 'string', 'description' => 'Short title/subject (optional)'],
                         'body' => ['type' => 'string', 'description' => 'Details/notes for the interaction (optional)'],
-                        'occurred_at' => ['type' => 'string', 'description' => 'When it happened. Accepts Y-m-d H:i:s, Y-m-d, or ISO datetime (optional, default now)'],
+                        'occurred_at' => ['type' => 'string', 'description' => 'When it is scheduled. Accepts Y-m-d H:i:s, Y-m-d, or ISO datetime (optional, default now)'],
                     ],
-                    'required' => ['contact_id', 'type'],
+                    'required' => ['type'],
                 ],
             ],
             [
@@ -618,6 +762,43 @@ class AssistantToolsService
                         'year' => ['type' => 'integer', 'description' => 'Base year for averages (default: current year)'],
                     ],
                     'required' => ['multiplier'],
+                ],
+            ],
+            [
+                'name' => 'get_invoice_summary',
+                'description' => 'Team-wide accounting snapshot from local invoices: unpaid, overdue, collected (last 30 days), credit notes, and drafts — same KPI cards as the Facturas list. Use for «facturas impagas del equipo», «cuánto nos deben», «resumen de cobros», «estado de cuenta del mes» without naming a client.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [],
+                    'required' => [],
+                ],
+            ],
+            [
+                'name' => 'list_invoices',
+                'description' => 'List team invoices (sales by default) with optional status filter, optional client, and optional issue-date range (invoices.date). Use for unpaid/overdue/collected/draft lists, «facturas de ayer/hoy/esta semana», or a client account («facturas de Toro Logística»). When the user asks by calendar day/period, set issued_from and issued_to (Y-m-d) from FECHA DE HOY and prefer filter=all unless they also ask only unpaid/overdue/etc. Prefer this over hosting_unpaid_invoices in staff Agent. Never invent amounts or payment URLs — paste tool results.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'filter' => [
+                            'type' => 'string',
+                            'description' => 'unpaid (default when no dates), overdue, collected, credit_notes, draft, or all. When issued_from/issued_to are set and filter is omitted, all is used.',
+                            'enum' => ['unpaid', 'overdue', 'collected', 'credit_notes', 'draft', 'all'],
+                        ],
+                        ...AssistantDateRange::columnSchemaProperties('issued_from', 'issued_to', 'issue date (invoices.date)'),
+                        'client_query' => [
+                            'type' => 'string',
+                            'description' => 'Optional client/enterprise name, email, phone, or Stripe cus_ code (same as search_clients).',
+                        ],
+                        'enterprise_id' => [
+                            'type' => 'integer',
+                            'description' => 'Optional enterprise id when already known from search_clients.',
+                        ],
+                        'limit' => [
+                            'type' => 'integer',
+                            'description' => 'Max rows to return (default 15, max 40).',
+                        ],
+                    ],
+                    'required' => [],
                 ],
             ],
             [
@@ -691,7 +872,7 @@ class AssistantToolsService
             ],
             [
                 'name' => 'send_whatsapp_message',
-                'description' => 'Send a WhatsApp message to a contact. Provide either contact_id or phone (with country code, digits only).',
+                'description' => 'Send a WhatsApp now. Use when the user asks to send/message someone and you have a phone (digits with country code) but no CRM contact. If they are a contact, use send_contact_outreach instead. Call it in the same turn; do not only draft the text.',
                 'input_schema' => [
                     'type' => 'object',
                     'properties' => [
@@ -700,6 +881,57 @@ class AssistantToolsService
                         'message' => ['type' => 'string', 'description' => 'Message text to send'],
                     ],
                     'required' => ['message'],
+                ],
+            ],
+            [
+                'name' => 'send_contact_outreach',
+                'description' => 'Send a 1:1 email or WhatsApp to a CRM contact now and log it. Call this in the same turn the user asks to send, mail, or WhatsApp someone («enviá un mail», «mandale un WhatsApp», «avisale»). Not a draft and not a bulk campaign (create_message). Requires contact_id or query; channel email|whatsapp; message. For email, subject is required: if the user did not give one, invent a short subject and send.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'contact_id' => ['type' => 'integer'],
+                        'query' => ['type' => 'string', 'description' => 'Name/email/phone when contact_id unknown'],
+                        'channel' => [
+                            'type' => 'string',
+                            'enum' => ['email', 'whatsapp'],
+                        ],
+                        'message' => ['type' => 'string'],
+                        'subject' => ['type' => 'string', 'description' => 'Email subject (required for email)'],
+                    ],
+                    'required' => ['channel', 'message'],
+                ],
+            ],
+            [
+                'name' => 'send_client_access_link',
+                'description' => 'Create/link a client portal user for a contact and send a signed login token link (email or WhatsApp). Use for «enviá acceso al cliente», «mandale el link de login», «acceso vía token». Never invent the URL — the tool generates it. Contact needs a real email for user creation; WhatsApp channel still needs phone.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'contact_id' => ['type' => 'integer'],
+                        'query' => ['type' => 'string'],
+                        'channel' => [
+                            'type' => 'string',
+                            'enum' => ['email', 'whatsapp'],
+                            'description' => 'Default email',
+                        ],
+                        'hours_valid' => ['type' => 'integer', 'description' => 'Token lifetime in hours (default 72, max 720)'],
+                        'also_send_welcome_email' => [
+                            'type' => 'boolean',
+                            'description' => 'Also queue the password/welcome email (default false)',
+                        ],
+                    ],
+                    'required' => [],
+                ],
+            ],
+            [
+                'name' => 'send_order_whatsapp_quote',
+                'description' => 'Send a shop order quote/summary to the customer WhatsApp from an existing order_id. Use when they ask to send a pedido/cotización/orden by WhatsApp.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'order_id' => ['type' => 'integer', 'description' => 'Shop order id'],
+                    ],
+                    'required' => ['order_id'],
                 ],
             ],
             [
@@ -718,14 +950,14 @@ class AssistantToolsService
             ],
             [
                 'name' => 'search_tasks',
-                'description' => 'Search team tasks by title (partial match). Use BEFORE update_task_status when the user names a task without giving its id — returns id, title, and current status. Never ask the user for a task id; use this tool instead.',
+                'description' => 'Search team tasks by title and/or creation date. Use BEFORE update_task_status when the user names a task without an id. For «tareas creadas ayer» pass created_from/created_to (query optional).',
                 'input_schema' => [
                     'type' => 'object',
-                    'properties' => [
-                        'query' => ['type' => 'string', 'description' => 'Part of the task title to search'],
+                    'properties' => array_merge([
+                        'query' => ['type' => 'string', 'description' => 'Part of the task title. Optional when created_from/created_to are set.'],
                         'limit' => ['type' => 'integer', 'description' => 'Max results (default 10, max 25)'],
-                    ],
-                    'required' => ['query'],
+                    ], AssistantDateRange::createdSchemaProperties('tareas')),
+                    'required' => [],
                 ],
             ],
             [
@@ -750,6 +982,48 @@ class AssistantToolsService
                         ],
                     ],
                     'required' => ['task_id', 'status'],
+                ],
+            ],
+            [
+                'name' => 'list_projects',
+                'description' => 'List or search team projects. Optional query, status, created_from/created_to for «proyectos dados de alta esta semana». Returns id, client, status, responsible, and dates.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => array_merge([
+                        'query' => ['type' => 'string', 'description' => 'Part of the project name. Omit to list recent projects.'],
+                        'status' => ['type' => 'string', 'description' => 'Optional status filter, Spanish or key.'],
+                        'include_closed' => ['type' => 'boolean', 'description' => 'Include invoiced, not approved, and bonified projects. Default false.'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max results (default 15, max 30).'],
+                    ], AssistantDateRange::createdSchemaProperties('proyectos')),
+                    'required' => [],
+                ],
+            ],
+            [
+                'name' => 'update_project',
+                'description' => 'Update a project name, description, dates, or responsible. project_id comes from list_projects. Does not change the budget amount. responsible_email must be a team member.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'project_id' => ['type' => 'integer', 'description' => 'Project id from list_projects'],
+                        'name' => ['type' => 'string', 'description' => 'New project name'],
+                        'description' => ['type' => 'string', 'description' => 'New description'],
+                        'date_start' => ['type' => 'string', 'description' => 'Start date Y-m-d'],
+                        'date_end' => ['type' => 'string', 'description' => 'End date Y-m-d'],
+                        'responsible_email' => ['type' => 'string', 'description' => 'Email of the new responsible team member'],
+                    ],
+                    'required' => ['project_id'],
+                ],
+            ],
+            [
+                'name' => 'update_project_status',
+                'description' => 'Change a project status. project_id comes from list_projects. Status is a Spanish label or key (En progreso, Aprobado, Finalizado, Para facturar, IN_PROGRESS). After the budget is approved, only the allowed later statuses can be set.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'project_id' => ['type' => 'integer', 'description' => 'Project id from list_projects'],
+                        'status' => ['type' => 'string', 'description' => 'Target status in Spanish or as a key'],
+                    ],
+                    'required' => ['project_id', 'status'],
                 ],
             ],
             [
@@ -974,8 +1248,64 @@ class AssistantToolsService
                 ],
             ],
             [
+                'name' => 'create_assisted_newsletter',
+                'description' => 'Create a Mailer News the same way as Crear News: the user brief (goal, audience, offer, tone) is written by the mailer generator into subject, preview and HTML, then saved paused. Use for «crear un newsletter», «armame un News», «newsletter asistido». Do NOT use create_message for this. Required: goal_type (newsletter, launch, promo, reactivate, event, onboarding, other — Spanish labels ok), goal (min 10), cta (min 3), audience (min 10), offer (min 10), tone (close, professional, urgent, educational — Cercano, Profesional, Urgente, Educativo). Optional: benefits, urgency, url, avoid, category_name, contact_status_name, send (default false; true only if they explicitly ask to start sending). Ask the missing step before calling. After success, show the returned subject and preview and the edit link. Do not paste the HTML. Do not say it was sent.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'goal_type' => ['type' => 'string', 'description' => 'newsletter, launch, promo, reactivate, event, onboarding, other. Spanish: Newsletter, Lanzamiento, Promoción, Reactivar, Evento, Bienvenida, Otro.'],
+                        'goal' => ['type' => 'string', 'description' => 'What should happen after the send. Min 10 characters.'],
+                        'cta' => ['type' => 'string', 'description' => 'Concrete reader action. Min 3 characters.'],
+                        'audience' => ['type' => 'string', 'description' => 'Who the email talks to. Min 10 characters.'],
+                        'offer' => ['type' => 'string', 'description' => 'The news or the offer. Min 10 characters.'],
+                        'benefits' => ['type' => 'string', 'description' => 'Optional benefits.'],
+                        'urgency' => ['type' => 'string', 'description' => 'Optional deadline or scarcity.'],
+                        'url' => ['type' => 'string', 'description' => 'Optional link for the call to action.'],
+                        'tone' => ['type' => 'string', 'description' => 'close, professional, urgent, educational. Spanish: Cercano, Profesional, Urgente, Educativo.'],
+                        'avoid' => ['type' => 'string', 'description' => 'Optional things the email must not say.'],
+                        'category_name' => ['type' => 'string', 'description' => 'Optional contact category audience. Omit for everyone.'],
+                        'contact_status_name' => ['type' => 'string', 'description' => 'Optional CRM contact status audience. Omit for everyone.'],
+                        'send' => ['type' => 'boolean', 'description' => 'Start sending. Default false: the News is saved paused.'],
+                    ],
+                    'required' => ['goal_type', 'goal', 'cta', 'audience', 'offer', 'tone'],
+                ],
+            ],
+            [
+                'name' => 'create_paid_ad',
+                'description' => 'Create a draft paid ad for Google Ads (AdWords) and/or ChatGPT Ads, the same campaign the Ads app creates. Use when they ask to create an ad, campaña de Google, AddWords, or anuncio de ChatGPT. Required: platforms (google_ads, chatgpt, or both), name, objective (traffic, leads, sales, awareness, engagement, app_promotion; Spanish ok), budget_amount. Optional: budget_type daily|lifetime (default daily), currency (default EUR), headline, body, url, start_at, end_at. Does not publish. If the account is not connected, say so and do not invent a live ad.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'platforms' => ['type' => 'string', 'description' => 'google_ads, chatgpt, or both. Spanish: Google Ads, AdWords, ChatGPT.'],
+                        'name' => ['type' => 'string', 'description' => 'Campaign name.'],
+                        'objective' => ['type' => 'string', 'description' => 'traffic, leads, sales, awareness, engagement, app_promotion.'],
+                        'budget_amount' => ['type' => 'number', 'description' => 'Budget amount.'],
+                        'budget_type' => ['type' => 'string', 'description' => 'daily or lifetime. Default daily.'],
+                        'currency' => ['type' => 'string', 'description' => 'EUR, USD or ARS. Default EUR.'],
+                        'headline' => ['type' => 'string', 'description' => 'Ad headline.'],
+                        'body' => ['type' => 'string', 'description' => 'Ad text.'],
+                        'url' => ['type' => 'string', 'description' => 'Landing page URL.'],
+                        'start_at' => ['type' => 'string', 'description' => 'Optional start Y-m-d H:i:s.'],
+                        'end_at' => ['type' => 'string', 'description' => 'Optional end Y-m-d H:i:s.'],
+                    ],
+                    'required' => ['platforms', 'name', 'objective', 'budget_amount'],
+                ],
+            ],
+            [
+                'name' => 'get_paid_ad_metrics',
+                'description' => 'Return paid-ad metrics and a chart like analytics. Use for «métricas», «cómo van los ads», «gráfico de Google Ads» or ChatGPT Ads. Optional platforms (google_ads, chatgpt, or all) and days (default 7, max 90). The reply must keep the chart the tool attaches. Summarize clicks, impressions, spend and CTR in one or two sentences.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'platforms' => ['type' => 'string', 'description' => 'google_ads, chatgpt, both, or all. Default all.'],
+                        'days' => ['type' => 'integer', 'description' => 'How many days back. Default 7, max 90.'],
+                    ],
+                    'required' => [],
+                ],
+            ],
+            [
                 'name' => 'create_message',
-                'description' => 'Create a NEW campaign message (News / newsletter / bulk email or WhatsApp) only. Use ONLY when the user explicitly wants a new campaign ("crear mensaje", "crear newsletter", "crear email masivo", "crear campaña", "crear News"). Do NOT use to change an existing campaign — use update_message or update_message_status. BEFORE calling this tool: if the user has not already given all of (1) subject/title for the campaign, (2) recipient filters — optional contact category (category_name from list_contact_categories) and/or optional CRM contact status (contact_status_name from list_contact_statuses: Lead, En seguimiento, Conversión, Perdido, Cliente, Finalizado, etc.), or they clearly want all contacts with neither filter, and (3) what they want to communicate (short summary for the text / preview field), ask them in one friendly message — do not guess names. Map (1) to name, (3) to text (min 3 chars). Call list_templates first; pick template_id from the list (match channel to email vs whatsapp). If the user did not choose a template, you may use the first suitable active template for that channel after listing. Optional: category_name, contact_status_name, active (default false). After success, say they are being taken to the editor to continue. In user-facing summaries (especially Spanish), never label sending on/off as bare "Estado" — that is ambiguous with CRM contact status; say campaign sending on/off, envío activo/pausado, or campaña pausada.',
+                'description' => 'Create a classic campaign that already has a template. A guided newsletter (Crear News) uses create_assisted_newsletter, not this tool. Use ONLY when the user explicitly wants a new classic campaign ("crear mensaje", "crear email masivo", "crear campaña") and a template. Do NOT use for an assisted newsletter. Do NOT use to change an existing campaign — use update_message or update_message_status. BEFORE calling this tool: if the user has not already given all of (1) subject/title for the campaign, (2) recipient filters — optional contact category (category_name from list_contact_categories) and/or optional CRM contact status (contact_status_name from list_contact_statuses: Lead, En seguimiento, Conversión, Perdido, Cliente, Finalizado, etc.), or they clearly want all contacts with neither filter, and (3) what they want to communicate (short summary for the text / preview field), ask them in one friendly message — do not guess names. Map (1) to name, (3) to text (min 3 chars). Call list_templates first; pick template_id from the list (match channel to email vs whatsapp). If the user did not choose a template, you may use the first suitable active template for that channel after listing. Optional: category_name, contact_status_name, active (default false). After success, say they are being taken to the editor to continue. In user-facing summaries (especially Spanish), never label sending on/off as bare "Estado" — that is ambiguous with CRM contact status; say campaign sending on/off, envío activo/pausado, or campaña pausada.',
                 'input_schema' => [
                     'type' => 'object',
                     'properties' => [
@@ -1041,18 +1371,21 @@ class AssistantToolsService
             ],
             [
                 'name' => 'create_shop_order',
-                'description' => 'Create a shop order from the products the customer asked to quote. Pass each product name exactly as the customer wrote it, plus quantity. Prices come from the shop catalog, including drafts. Tell the customer the order number and the priced lines. If a line says it is not in the shop, say so. Do not ask the customer for a unit price.',
+                'description' => 'Open a shop order or a presupuesto for a client. For a presupuesto, set quote true and pass client (contact name, email, phone, or "el mismo") plus products with name, quantity, and variant (size, color, or SKU). Prices come from that variant. If a product has several variants and variant is missing, the tool lists them and does not create anything: ask which one. Without client, it quotes the written product names. Tell the number, each line, and the total. Do not invent prices.',
                 'input_schema' => [
                     'type' => 'object',
                     'properties' => [
+                        'client' => ['type' => 'string', 'description' => 'Client or contact name, email, phone, or "el mismo".'],
+                        'quote' => ['type' => 'boolean', 'description' => 'True when this is a presupuesto for the client, not a confirmed order.'],
                         'products' => [
                             'type' => 'array',
                             'description' => 'Products to put on the order.',
                             'items' => [
                                 'type' => 'object',
                                 'properties' => [
-                                    'name' => ['type' => 'string', 'description' => 'Product name exactly as the customer wrote it.'],
+                                    'name' => ['type' => 'string', 'description' => 'Product name.'],
                                     'quantity' => ['type' => 'number', 'description' => 'Quantity. Defaults to 1.'],
+                                    'variant' => ['type' => 'string', 'description' => 'Variant label or SKU, for example "Rojo / M" or "ROJO-M".'],
                                 ],
                                 'required' => ['name'],
                             ],
@@ -1314,6 +1647,133 @@ class AssistantToolsService
                     'required' => [],
                 ],
             ],
+            [
+                'name' => 'list_client_hosting',
+                'description' => 'Staff: list hosting subscriptions for a billing client by name/cus_ code, enterprise_id, contact_id, or domain. Use in admin Agent when there is no WhatsApp contact thread. Prefer this over list_my_hosting for operators.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'client_query' => ['type' => 'string', 'description' => 'Client/enterprise name or Stripe cus_ code'],
+                        'enterprise_id' => ['type' => 'integer', 'description' => 'Enterprise id from search_clients'],
+                        'contact_id' => ['type' => 'integer', 'description' => 'CRM contact id linked to the client'],
+                        'domain' => ['type' => 'string', 'description' => 'Hosting domain, e.g. acme.com'],
+                    ],
+                    'required' => [],
+                ],
+            ],
+            [
+                'name' => 'list_hosting_plans',
+                'description' => 'Staff: list available hosting upgrade/downgrade plans for a domain (Stripe + server packages). Does not change anything. Pass domain.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'domain' => ['type' => 'string', 'description' => 'Hosting domain, e.g. acme.com'],
+                    ],
+                    'required' => ['domain'],
+                ],
+            ],
+            [
+                'name' => 'switch_client_hosting_plan',
+                'description' => 'Staff: change hosting plan for a domain on Stripe and the server. Call list_hosting_plans first. Pass domain and plan name. Set preview true to simulate without changes.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'domain' => ['type' => 'string', 'description' => 'Hosting domain'],
+                        'plan' => ['type' => 'string', 'description' => 'Plan name from list_hosting_plans'],
+                        'preview' => ['type' => 'boolean', 'description' => 'If true, only preview (default false)'],
+                    ],
+                    'required' => ['domain'],
+                ],
+            ],
+            [
+                'name' => 'list_tickets',
+                'description' => 'Staff: list team support tickets. Filter by status, priority, assigned, and created_from/created_to («tickets de ayer»).',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => array_merge([
+                        'status' => [
+                            'type' => 'string',
+                            'enum' => ['open', 'in_progress', 'waiting_client', 'closed'],
+                        ],
+                        'priority' => [
+                            'type' => 'string',
+                            'enum' => ['low', 'medium', 'high', 'urgent'],
+                        ],
+                        'assigned' => [
+                            'type' => 'string',
+                            'description' => 'me, unassigned, or all (default all)',
+                            'enum' => ['me', 'unassigned', 'all'],
+                        ],
+                        'limit' => ['type' => 'integer', 'description' => 'Max rows (default 15, max 40)'],
+                    ], AssistantDateRange::createdSchemaProperties('tickets')),
+                    'required' => [],
+                ],
+            ],
+            [
+                'name' => 'search_tickets',
+                'description' => 'Staff: search tickets by subject/description and optional created_from/created_to.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => array_merge([
+                        'query' => ['type' => 'string', 'description' => 'Words to find in subject or description. Optional when created_from/created_to are set.'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max rows (default 15, max 40)'],
+                    ], AssistantDateRange::createdSchemaProperties('tickets')),
+                    'required' => [],
+                ],
+            ],
+            [
+                'name' => 'list_services',
+                'description' => 'List team services (altas / suscripciones de servicio) with optional client and created_from/created_to. Use for «servicios dados de alta ayer», «altas de este mes», «servicios de Acme».',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => array_merge([
+                        'client_query' => ['type' => 'string', 'description' => 'Optional client/enterprise name, email, phone, or cus_ code.'],
+                        'enterprise_id' => ['type' => 'integer', 'description' => 'Optional enterprise id when known.'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max rows (default 15, max 40)'],
+                    ], AssistantDateRange::createdSchemaProperties('servicios')),
+                    'required' => [],
+                ],
+            ],
+            [
+                'name' => 'get_ticket',
+                'description' => 'Staff: ticket detail plus recent replies. Pass ticket_id.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'ticket_id' => ['type' => 'integer', 'description' => 'Ticket id'],
+                    ],
+                    'required' => ['ticket_id'],
+                ],
+            ],
+            [
+                'name' => 'update_ticket_status',
+                'description' => 'Staff: set ticket status to open, in_progress, waiting_client, or closed.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'ticket_id' => ['type' => 'integer'],
+                        'status' => [
+                            'type' => 'string',
+                            'enum' => ['open', 'in_progress', 'waiting_client', 'closed'],
+                        ],
+                    ],
+                    'required' => ['ticket_id', 'status'],
+                ],
+            ],
+            [
+                'name' => 'assign_ticket',
+                'description' => 'Staff: assign a ticket to a team member (user_id from list_team_users, or assignee_email). Pass assigned_to null / omit with clear=true to unassign.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'ticket_id' => ['type' => 'integer'],
+                        'user_id' => ['type' => 'integer', 'description' => 'Assignee user id'],
+                        'assignee_email' => ['type' => 'string', 'description' => 'Assignee email if user_id unknown'],
+                        'clear' => ['type' => 'boolean', 'description' => 'If true, unassign the ticket'],
+                    ],
+                    'required' => ['ticket_id'],
+                ],
+            ],
         ];
     }
 
@@ -1363,7 +1823,16 @@ class AssistantToolsService
                 'list_contact_statuses' => $this->listContactStatuses(),
                 'get_contact_categories' => $this->getContactCategories($teamId, $user, $input),
                 'search_contacts' => $this->searchContacts($teamId, $user, $input),
+                'search_clients' => $this->searchClients($teamId, $user, $input),
                 'get_contact_detail' => $this->getContactDetail($teamId, $user, $input),
+                'get_sentiment_summary' => $this->getSentimentSummary($teamId, $user),
+                'list_contacts_by_sentiment' => $this->listContactsBySentiment($teamId, $user, $input),
+                'get_intent_summary' => $this->getIntentSummary($teamId, $user),
+                'list_pipeline_contacts' => $this->listPipelineContacts($teamId, $user, $input),
+                'list_contacts_by_intent' => $this->listContactsByIntent($teamId, $user, $input),
+                'summarize_client_conversation' => $this->summarizeClientConversation($teamId, $user, $input),
+                'get_contact_last_touch' => $this->getContactLastTouch($teamId, $user, $input),
+                'list_contacts_by_last_touch' => $this->listContactsByLastTouch($teamId, $user, $input),
                 'create_contact' => $this->createContact($teamId, $user, $input),
                 'assign_contact_to_category' => $this->assignContactToCategory($teamId, $user, $input),
                 'update_contact' => $this->updateContact($teamId, $user, $input),
@@ -1372,11 +1841,20 @@ class AssistantToolsService
                 'get_financial_projection' => $this->getFinancialProjection($teamId, $input),
                 'get_financial_category_breakdown' => $this->getFinancialCategoryBreakdown($teamId, $input),
                 'run_financial_growth_scenario' => $this->runFinancialGrowthScenario($teamId, $input),
+                'get_invoice_summary' => $this->getInvoiceSummary($teamId, $user),
+                'list_invoices' => $this->listInvoices($teamId, $user, $input),
+                'list_services' => $this->listServices($teamId, $user, $input),
                 'send_whatsapp_message' => $this->sendWhatsAppMessage($user, $input),
+                'send_contact_outreach' => $this->sendContactOutreach($teamId, $user, $input),
+                'send_client_access_link' => $this->sendClientAccessLink($teamId, $user, $input),
+                'send_order_whatsapp_quote' => $this->sendOrderWhatsAppQuote($teamId, $user, $input),
                 'create_task' => $this->createTask($teamId, $user->id, $input),
                 'search_tasks' => $this->searchTasks($teamId, $input),
                 'list_task_statuses' => $this->listTaskStatuses(),
                 'update_task_status' => $this->updateTaskStatus($teamId, $user, $input),
+                'list_projects' => $this->listProjects($teamId, $input),
+                'update_project' => $this->updateProject($teamId, $input),
+                'update_project_status' => $this->updateProjectStatus($teamId, $input),
                 'list_team_users' => $this->listTeamUsers($teamId),
                 'get_my_profile' => $this->getMyProfile($user, $teamId),
                 'commit_assistant_flow' => $this->commitAssistantFlow($teamId, $input),
@@ -1393,13 +1871,16 @@ class AssistantToolsService
                 'update_template_status' => $this->updateTemplateStatus($teamId, $user, $input),
                 'update_template' => $this->updateTemplate($teamId, $user, $input),
                 'list_messages' => $this->listMessages($teamId),
+                'create_assisted_newsletter' => $this->createAssistedNewsletter($teamId, $user, $input),
+                'create_paid_ad' => $this->createPaidAd($teamId, $user, $input),
+                'get_paid_ad_metrics' => $this->getPaidAdMetrics($teamId, $user, $input),
                 'create_message' => $this->createMessage($teamId, $user, $input),
                 'update_message_status' => $this->updateMessageStatus($teamId, $user, $input),
                 'update_message' => $this->updateMessage($teamId, $user, $input),
                 'list_product_catalog' => $this->listProductCatalog($teamId, $input),
                 'search_products' => $this->searchProducts($teamId, $input),
                 'price_shop_products' => $this->priceShopProducts($teamId, $input),
-                'create_shop_order' => $this->createShopOrder($teamId, $input),
+                'create_shop_order' => $this->createShopOrder($teamId, $user, $input),
                 'send_product_image' => $this->sendProductImage($teamId, $input),
                 'add_to_whatsapp_cart' => $this->addToWhatsAppCart($teamId, $input),
                 'view_whatsapp_cart' => $this->viewWhatsAppCart($teamId),
@@ -1415,6 +1896,25 @@ class AssistantToolsService
                 'hosting_google_mail' => app(\App\Services\Hosting\HostingCustomerAssistantService::class)->googleMailSetup($teamId, $this->contextContactId, isset($input['domain']) ? (string) $input['domain'] : null),
                 'hosting_unpaid_invoices' => app(\App\Services\Hosting\HostingCustomerAssistantService::class)->unpaidInvoices($teamId, $this->contextContactId, isset($input['limit']) ? (int) $input['limit'] : 5),
                 'request_hosting_upgrade' => app(\App\Services\Hosting\HostingCustomerAssistantService::class)->requestUpgrade($teamId, $this->contextContactId, $user, isset($input['domain']) ? (string) $input['domain'] : null, isset($input['plan']) ? (string) $input['plan'] : (isset($input['note']) ? (string) $input['note'] : null)),
+                'list_client_hosting' => app(\App\Services\Hosting\HostingCustomerAssistantService::class)->listClientHosting(
+                    $teamId,
+                    isset($input['client_query']) ? (string) $input['client_query'] : null,
+                    isset($input['domain']) ? (string) $input['domain'] : null,
+                    isset($input['enterprise_id']) ? (int) $input['enterprise_id'] : null,
+                    isset($input['contact_id']) ? (int) $input['contact_id'] : $this->contextContactId,
+                ),
+                'list_hosting_plans' => app(\App\Services\Hosting\HostingCustomerAssistantService::class)->listHostingPlansForDomain($teamId, (string) ($input['domain'] ?? '')),
+                'switch_client_hosting_plan' => app(\App\Services\Hosting\HostingCustomerAssistantService::class)->switchClientHostingPlan(
+                    $teamId,
+                    (string) ($input['domain'] ?? ''),
+                    isset($input['plan']) ? (string) $input['plan'] : null,
+                    (bool) ($input['preview'] ?? false),
+                ),
+                'list_tickets' => $this->listTickets($teamId, $user, $input),
+                'search_tickets' => $this->searchTickets($teamId, $user, $input),
+                'get_ticket' => $this->getTicket($teamId, $user, $input),
+                'update_ticket_status' => $this->updateTicketStatus($teamId, $user, $input),
+                'assign_ticket' => $this->assignTicket($teamId, $user, $input),
                 'list_cms_content' => $this->listCmsContent($teamId, $user, $input),
                 'get_cms_content' => $this->getCmsContent($teamId, $user, $input),
                 'create_cms_content' => $this->createCmsContent($teamId, $user, $input),
@@ -1484,6 +1984,94 @@ class AssistantToolsService
         return "CRM contact statuses (estado del contacto / lifecycle; use contact_status_name in create_message or update_message — exact name):\n".$lines;
     }
 
+    private function searchClients(int $teamId, User $user, array $input): string
+    {
+        Log::info('AssistantToolsService search_clients start', [
+            'team_id' => $teamId,
+            'user_id' => $user->id,
+            'query' => isset($input['query']) ? (string) $input['query'] : null,
+            'limit' => isset($input['limit']) ? (int) $input['limit'] : null,
+        ]);
+
+        if (! Gate::forUser($user)->allows('viewAny', Enterprise::class))
+        {
+            return 'You do not have permission to list clients.';
+        }
+
+        $query = trim((string) ($input['query'] ?? ''));
+        $createdFrom = isset($input['created_from']) ? (string) $input['created_from'] : null;
+        $createdTo = isset($input['created_to']) ? (string) $input['created_to'] : null;
+        $hasDates = AssistantDateRange::hasBounds($createdFrom, $createdTo);
+
+        if ($query === '' && ! $hasDates)
+        {
+            return 'Provide query (client name, email, phone, or Stripe cus_ code) and/or created_from/created_to.';
+        }
+
+        $limit = isset($input['limit']) ? (int) $input['limit'] : 10;
+        $limit = max(1, min(25, $limit));
+
+        $clientsQuery = Enterprise::query()
+            ->where('team_id', $teamId)
+            ->select(['id', 'name', 'code', 'email', 'phone', 'created_at']);
+
+        if ($query !== '')
+        {
+            SearchNormalizer::applyEnterpriseNavbarConditions($clientsQuery, $query);
+        }
+
+        AssistantDateRange::applyCreatedAt($clientsQuery, $createdFrom, $createdTo);
+
+        $clients = $clientsQuery->orderByDesc('created_at')->orderByDesc('id')->limit($limit)->get();
+
+        if ($clients->isEmpty())
+        {
+            Log::info('AssistantToolsService search_clients no matches', [
+                'team_id' => $teamId,
+                'user_id' => $user->id,
+                'query' => $query,
+            ]);
+
+            $scope = $query !== '' ? ' for "'.$query.'"' : '';
+            $dateScope = AssistantDateRange::label($createdFrom, $createdTo);
+
+            return $this->truncate('No clients found'.$scope.$dateScope.'. Try another spelling or the Stripe code (cus_…).');
+        }
+
+        $rows = $clients->map(function (Enterprise $client)
+        {
+            return [
+                'id' => (int) $client->id,
+                'name' => (string) $client->name,
+                'code' => (string) ($client->code ?: ''),
+                'email' => (string) ($client->email ?: ''),
+                'phone' => $client->phone ? (string) $client->phone : '',
+                'created_at' => $client->created_at?->toDateString(),
+                'url' => '/client/'.$client->id,
+            ];
+        })->values()->all();
+
+        $count = $clients->count();
+        $dateScope = trim(AssistantDateRange::label($createdFrom, $createdTo));
+        $header = $count === 1
+            ? 'Found 1 client'.($dateScope !== '' ? ' ('.$dateScope.')' : '').':'
+            : "Found {$count} clients".($dateScope !== '' ? ' ('.$dateScope.')' : '').':';
+
+        Log::info('AssistantToolsService search_clients success', [
+            'team_id' => $teamId,
+            'user_id' => $user->id,
+            'query' => $query,
+            'matches_count' => $count,
+            'match_ids' => $clients->pluck('id')->map(fn ($id) => (int) $id)->values()->all(),
+        ]);
+
+        return $this->structuredToolResult($header, [
+            'created_from' => AssistantDateRange::parse($createdFrom),
+            'created_to' => AssistantDateRange::parse($createdTo),
+            'clients' => $rows,
+        ]);
+    }
+
     private function searchContacts(int $teamId, User $user, array $input): string
     {
         Log::info('AssistantToolsService search_contacts start', [
@@ -1499,21 +2087,42 @@ class AssistantToolsService
         }
 
         $query = trim((string) ($input['query'] ?? ''));
-        if ($query === '')
+        $createdFrom = isset($input['created_from']) ? (string) $input['created_from'] : null;
+        $createdTo = isset($input['created_to']) ? (string) $input['created_to'] : null;
+        $hasDates = AssistantDateRange::hasBounds($createdFrom, $createdTo);
+
+        if ($query === '' && ! $hasDates)
         {
-            return 'query is required (name, email, or phone).';
+            return 'Provide query (name, email, or phone) and/or created_from/created_to.';
         }
 
         $limit = isset($input['limit']) ? (int) $input['limit'] : TeamContactMatcher::SEARCH_DEFAULT_LIMIT;
+        $limit = max(1, min(25, $limit));
 
         try
         {
-            $contacts = app(TeamContactMatcher::class)->search($teamId, $query, $limit);
+            if ($query !== '' && ! $hasDates)
+            {
+                $contacts = app(TeamContactMatcher::class)->search($teamId, $query, $limit);
+            } else
+            {
+                $contactsQuery = Contact::withoutGlobalScopes()
+                    ->where('team_id', $teamId)
+                    ->select(['id', 'name', 'surname', 'email', 'phone', 'created_at']);
+
+                if ($query !== '')
+                {
+                    SearchNormalizer::applyContactNavbarConditions($contactsQuery, $query);
+                }
+
+                AssistantDateRange::applyCreatedAt($contactsQuery, $createdFrom, $createdTo);
+                $contacts = $contactsQuery->orderByDesc('created_at')->orderByDesc('id')->limit($limit)->get();
+            }
         } catch (\Throwable $e)
         {
             report($e);
 
-            return 'Contact search failed for "'.$query.'". Do not mention database errors to the user. '
+            return 'Contact search failed'.($query !== '' ? ' for "'.$query.'"' : '').'. Do not mention database errors to the user. '
                 .'Call create_contact with that name if they asked to add someone, or use guest_name on create_calendar_event.';
         }
 
@@ -1525,9 +2134,15 @@ class AssistantToolsService
                 'query' => $query,
             ]);
 
-            return $this->truncate(
-                'No contacts found for "'.$query.'". Call create_contact with name "'.$query.'" now (email/phone optional) if the user asked to add this person — do not tell the user search is broken.',
-            );
+            $dateScope = AssistantDateRange::label($createdFrom, $createdTo);
+            if ($query !== '')
+            {
+                return $this->truncate(
+                    'No contacts found for "'.$query.'"'.$dateScope.'. Call create_contact with name "'.$query.'" now (email/phone optional) if the user asked to add this person — do not tell the user search is broken.',
+                );
+            }
+
+            return $this->truncate('No contacts found'.$dateScope.'.');
         }
 
         $rows = $contacts->map(function (Contact $contact)
@@ -1537,13 +2152,15 @@ class AssistantToolsService
                 'name' => trim($contact->name.' '.($contact->surname ?? '')),
                 'email' => (string) ($contact->email ?: ''),
                 'phone' => $contact->phone ? (string) $contact->phone : '',
+                'created_at' => $contact->created_at?->toDateString(),
             ];
         })->values()->all();
 
         $count = $contacts->count();
+        $dateScope = trim(AssistantDateRange::label($createdFrom, $createdTo));
         $header = $count === 1
-            ? 'Found 1 contact (use this id in guest_contact_ids or create_contact):'
-            : "Found {$count} contacts (pick the correct id for guest_contact_ids):";
+            ? 'Found 1 contact'.($dateScope !== '' ? ' ('.$dateScope.')' : '').' (use this id in guest_contact_ids or create_contact):'
+            : "Found {$count} contacts".($dateScope !== '' ? ' ('.$dateScope.')' : '').' (pick the correct id for guest_contact_ids):';
 
         Log::info('AssistantToolsService search_contacts success', [
             'team_id' => $teamId,
@@ -1553,7 +2170,11 @@ class AssistantToolsService
             'match_ids' => $contacts->pluck('id')->map(fn ($id) => (int) $id)->values()->all(),
         ]);
 
-        return $this->structuredToolResult($header, ['contacts' => $rows]);
+        return $this->structuredToolResult($header, [
+            'created_from' => AssistantDateRange::parse($createdFrom),
+            'created_to' => AssistantDateRange::parse($createdTo),
+            'contacts' => $rows,
+        ]);
     }
 
     private function getContactDetail(int $teamId, User $user, array $input): string
@@ -1572,7 +2193,7 @@ class AssistantToolsService
         {
             $contact = Contact::withoutGlobalScopes()
                 ->where('team_id', $teamId)
-                ->with(['status', 'categories:id,name'])
+                ->with(['status', 'categories:id,name', 'currentSentiment.sentiment', 'currentSentiment.intent'])
                 ->find($contactId);
         } else
         {
@@ -1608,7 +2229,7 @@ class AssistantToolsService
 
             $contact = Contact::withoutGlobalScopes()
                 ->where('team_id', $teamId)
-                ->with(['status', 'categories:id,name'])
+                ->with(['status', 'categories:id,name', 'currentSentiment.sentiment', 'currentSentiment.intent'])
                 ->find((int) $matches->first()->id);
         }
 
@@ -1631,11 +2252,21 @@ class AssistantToolsService
             ->values()
             ->all();
         $notes = is_object($contact->data ?? null) ? (string) ($contact->data->notes ?? '') : '';
+        $mood = $contact->currentSentiment?->sentiment;
+        $intent = $contact->currentSentiment?->intent;
+        $sentimentLabel = $mood !== null
+            ? trim(($mood->emoji ?? '').' '.(string) $mood->name)
+            : 'N/A';
+        $intentLabel = $intent instanceof ContactIntent
+            ? trim($intent->emoji.' '.$intent->displayName().' ('.$intent->key.')')
+            : 'N/A';
         $details = [
             "Contact detail: {$fullName} (id: {$contact->id})",
             'Email: '.($contact->email ?: 'N/A'),
             'Phone: '.($contact->phone ? (string) $contact->phone : 'N/A'),
             'Status: '.($contact->status->name ?? 'N/A'),
+            'Sentiment: '.$sentimentLabel,
+            'Intent: '.$intentLabel,
             'Categories: '.($categories !== [] ? implode(', ', $categories) : 'N/A'),
             'Notes: '.($notes !== '' ? $notes : 'N/A'),
             'Profile URL: '.route('contact.show', $contact->id),
@@ -1648,6 +2279,649 @@ class AssistantToolsService
         ]);
 
         return $this->truncate(implode("\n", $details));
+    }
+
+    private function getSentimentSummary(int $teamId, User $user): string
+    {
+        if (! Gate::forUser($user)->allows('viewAny', Contact::class))
+        {
+            return 'You do not have permission to list contacts.';
+        }
+
+        $team = Team::withoutGlobalScopes()->find($teamId);
+        if (! $team instanceof Team)
+        {
+            return 'Team not found.';
+        }
+
+        $chart = app(ContactDailySentimentService::class)->chartDataForTeam($team);
+        $rows = [];
+        $lines = ['Distribución de sentimiento (estado emocional) del equipo:'];
+
+        foreach ($chart as $index => $row)
+        {
+            $id = $index + 1;
+            $label = (string) ($row['label'] ?? '');
+            $count = (int) ($row['count'] ?? 0);
+            $emoji = match ($id)
+            {
+                1 => '😡',
+                2 => '🙁',
+                3 => '😐',
+                4 => '🙂',
+                5 => '🥳',
+                default => '🤔',
+            };
+            $lines[] = '- '.$emoji.' '.$label.': '.$count;
+            $rows[] = [
+                'id' => $id,
+                'label' => $label,
+                'emoji' => $emoji,
+                'count' => $count,
+            ];
+        }
+
+        $total = array_sum(array_column($rows, 'count'));
+        $lines[] = '';
+        $lines[] = 'Contactos con sentimiento registrado: '.$total.'. Para ver quiénes, usá list_contacts_by_sentiment.';
+
+        return $this->structuredToolResult(implode("\n", $lines), [
+            'sentiment' => $rows,
+            'total_with_sentiment' => $total,
+        ]);
+    }
+
+    private function listContactsBySentiment(int $teamId, User $user, array $input): string
+    {
+        if (! Gate::forUser($user)->allows('viewAny', Contact::class))
+        {
+            return 'You do not have permission to list contacts.';
+        }
+
+        $sentimentId = $this->resolveSentimentId((string) ($input['sentiment'] ?? ''));
+        if ($sentimentId === null)
+        {
+            return 'sentiment is required: use 1-5 or a label (Muy Negativo, Negativo, Neutral, Positivo, Muy Positivo).';
+        }
+
+        $mood = ContactSentiment::query()->find($sentimentId);
+        $moodLabel = $mood !== null
+            ? trim(($mood->emoji ?? '').' '.(string) $mood->name)
+            : (string) $sentimentId;
+
+        $limit = isset($input['limit']) ? (int) $input['limit'] : 15;
+        $limit = max(1, min(40, $limit));
+
+        $query = Contact::withoutGlobalScopes()
+            ->where('team_id', $teamId)
+            ->whereHas('currentSentiment', function ($q) use ($sentimentId): void
+            {
+                $q->where('sentiment_id', $sentimentId);
+            })
+            ->with(['status:id,name', 'currentSentiment.sentiment'])
+            ->orderBy('name')
+            ->orderBy('id');
+
+        $total = (int) (clone $query)->count();
+        $contacts = $query->limit($limit)->get(['id', 'name', 'surname', 'email', 'phone', 'status_id']);
+
+        if ($contacts->isEmpty())
+        {
+            return $this->truncate('No contacts currently marked as '.$moodLabel.'.');
+        }
+
+        $rows = $contacts->map(function (Contact $contact): array
+        {
+            $fullName = trim($contact->name.' '.($contact->surname ?? ''));
+
+            return [
+                'id' => (int) $contact->id,
+                'name' => $fullName,
+                'email' => (string) ($contact->email ?: ''),
+                'phone' => $contact->phone ? (string) $contact->phone : '',
+                'status' => (string) ($contact->status?->name ?? ''),
+                'url' => '/contact/'.$contact->id,
+            ];
+        })->values()->all();
+
+        return $this->structuredToolResult(
+            'Found '.$total.' contact(s) with sentiment '.$moodLabel.' (showing '.count($rows).'):',
+            [
+                'sentiment_id' => $sentimentId,
+                'sentiment' => $moodLabel,
+                'total_matching' => $total,
+                'contacts' => $rows,
+            ],
+        );
+    }
+
+    private function resolveSentimentId(string $raw): ?int
+    {
+        $value = Str::lower(trim($raw));
+        $value = str_replace(['á', 'é', 'í', 'ó', 'ú'], ['a', 'e', 'i', 'o', 'u'], $value);
+        $value = preg_replace('/\s+/u', ' ', $value) ?? $value;
+
+        if ($value === '')
+        {
+            return null;
+        }
+
+        if (ctype_digit($value))
+        {
+            $id = (int) $value;
+
+            return ($id >= 1 && $id <= 5) ? $id : null;
+        }
+
+        $value = preg_replace('/^[^\p{L}\p{N}]+/u', '', $value) ?? $value;
+
+        return match ($value)
+        {
+            'muy negativo', 'muy_negativo', 'very negative' => 1,
+            'negativo', 'negative' => 2,
+            'neutral', 'neutro' => 3,
+            'positivo', 'positive' => 4,
+            'muy positivo', 'muy_positivo', 'very positive' => 5,
+            default => null,
+        };
+    }
+
+    private function getIntentSummary(int $teamId, User $user): string
+    {
+        if (! Gate::forUser($user)->allows('viewAny', Contact::class))
+        {
+            return 'You do not have permission to list contacts.';
+        }
+
+        $latest = ContactSentimentHistory::query()
+            ->selectRaw('contact_id, MAX(id) as id')
+            ->whereIn('contact_id', Contact::withoutGlobalScopes()->where('team_id', $teamId)->select('id'))
+            ->groupBy('contact_id');
+
+        $counts = ContactSentimentHistory::query()
+            ->joinSub($latest, 'latest', function ($join): void
+            {
+                $join->on('latest.id', '=', 'contact_sentiment_histories.id');
+            })
+            ->whereNotNull('contact_sentiment_histories.intent_id')
+            ->selectRaw('contact_sentiment_histories.intent_id as intent_id, COUNT(*) as aggregate')
+            ->groupBy('contact_sentiment_histories.intent_id')
+            ->pluck('aggregate', 'intent_id');
+
+        $rows = ContactIntent::query()
+            ->orderBy('id')
+            ->get()
+            ->map(function (ContactIntent $intent) use ($counts): array
+            {
+                return [
+                    'id' => (int) $intent->id,
+                    'key' => (string) $intent->key,
+                    'label' => $intent->displayName(),
+                    'emoji' => $intent->emoji,
+                    'count' => (int) ($counts[(int) $intent->id] ?? $counts[(string) $intent->id] ?? 0),
+                ];
+            })
+            ->values()
+            ->all();
+
+        $lines = ['Distribución de intención del cliente (equipo):'];
+        foreach ($rows as $row)
+        {
+            $lines[] = '- '.$row['emoji'].' '.$row['label'].' ('.$row['key'].'): '.$row['count'];
+        }
+
+        $total = array_sum(array_column($rows, 'count'));
+        $lines[] = '';
+        $lines[] = 'Contactos con intención registrada: '.$total.'. Para ver quiénes, usá list_contacts_by_intent.';
+
+        return $this->structuredToolResult(implode("\n", $lines), [
+            'intents' => $rows,
+            'total_with_intent' => $total,
+        ]);
+    }
+
+    private function listPipelineContacts(int $teamId, User $user, array $input): string
+    {
+        if (! Gate::forUser($user)->allows('viewAny', Contact::class))
+        {
+            return 'You do not have permission to list contacts.';
+        }
+
+        $raw = trim((string) ($input['statuses'] ?? ''));
+        $names = $raw === ''
+            ? ['Lead', 'En seguimiento']
+            : array_values(array_filter(array_map(
+                fn (string $name): string => trim($name),
+                preg_split('/,|\s+y\s+/i', $raw) ?: [],
+            )));
+        if ($names === [])
+        {
+            $names = ['Lead', 'En seguimiento'];
+        }
+
+        $limit = isset($input['limit']) ? (int) $input['limit'] : 40;
+        $limit = max(1, min(80, $limit));
+        $createdFrom = isset($input['created_from']) ? (string) $input['created_from'] : null;
+        $createdTo = isset($input['created_to']) ? (string) $input['created_to'] : null;
+
+        $contactsQuery = Contact::withoutGlobalScopes()
+            ->where('team_id', $teamId)
+            ->whereHas('status', function ($query) use ($names): void
+            {
+                $query->where(function ($inner) use ($names): void
+                {
+                    foreach ($names as $name)
+                    {
+                        $inner->orWhereRaw('LOWER(name) = ?', [mb_strtolower($name)]);
+                    }
+                });
+            })
+            ->with(['status', 'currentSentiment.sentiment', 'currentSentiment.intent'])
+            ->orderBy('name');
+
+        AssistantDateRange::applyCreatedAt($contactsQuery, $createdFrom, $createdTo);
+
+        $contacts = $contactsQuery->limit($limit)->get();
+
+        if ($contacts->isEmpty())
+        {
+            $dateScope = AssistantDateRange::label($createdFrom, $createdTo);
+
+            return 'No hay contactos en '.implode(' ni ', $names).$dateScope.'.';
+        }
+
+        $dateScope = trim(AssistantDateRange::label($createdFrom, $createdTo));
+        $lines = ['Contactos en '.implode(' y ', $names).($dateScope !== '' ? ' ('.$dateScope.')' : '').', con estado emocional e intención:'];
+        foreach ($contacts as $contact)
+        {
+            $fullName = trim($contact->name.' '.($contact->surname ?? ''));
+            $mood = $contact->currentSentiment?->sentiment;
+            $intent = $contact->currentSentiment?->intent;
+            $sentiment = $mood !== null
+                ? trim(($mood->emoji ?? '').' '.(string) $mood->name)
+                : 'sin estado emocional';
+            $intention = $intent instanceof ContactIntent
+                ? trim($intent->emoji.' '.$intent->displayName())
+                : 'sin intención';
+            $lines[] = '- '.$fullName.' · '.($contact->status->name ?? 'sin estado').' · '.$sentiment.' · '.$intention;
+        }
+
+        return $this->truncate(implode("\n", $lines));
+    }
+
+    private function listContactsByIntent(int $teamId, User $user, array $input): string
+    {
+        if (! Gate::forUser($user)->allows('viewAny', Contact::class))
+        {
+            return 'You do not have permission to list contacts.';
+        }
+
+        $intent = $this->resolveIntent((string) ($input['intent'] ?? ''));
+        if (! $intent instanceof ContactIntent)
+        {
+            return 'intent is required: use key (buy, update, work, cancel, other, unclear), id, or label (Comprar, Actualizar, Resolver, Cancelar, Otro, Poco clara).';
+        }
+
+        $intentLabel = trim($intent->emoji.' '.$intent->displayName());
+        $limit = isset($input['limit']) ? (int) $input['limit'] : 15;
+        $limit = max(1, min(40, $limit));
+
+        $query = Contact::withoutGlobalScopes()
+            ->where('team_id', $teamId)
+            ->whereHas('currentSentiment', function ($q) use ($intent): void
+            {
+                $q->where('intent_id', $intent->id);
+            })
+            ->with(['status:id,name', 'currentSentiment.intent'])
+            ->orderBy('name')
+            ->orderBy('id');
+
+        $total = (int) (clone $query)->count();
+        $contacts = $query->limit($limit)->get(['id', 'name', 'surname', 'email', 'phone', 'status_id']);
+
+        if ($contacts->isEmpty())
+        {
+            return $this->truncate('No contacts currently marked with intent '.$intentLabel.'.');
+        }
+
+        $rows = $contacts->map(function (Contact $contact): array
+        {
+            $fullName = trim($contact->name.' '.($contact->surname ?? ''));
+
+            return [
+                'id' => (int) $contact->id,
+                'name' => $fullName,
+                'email' => (string) ($contact->email ?: ''),
+                'phone' => $contact->phone ? (string) $contact->phone : '',
+                'status' => (string) ($contact->status?->name ?? ''),
+                'url' => '/contact/'.$contact->id,
+            ];
+        })->values()->all();
+
+        return $this->structuredToolResult(
+            'Found '.$total.' contact(s) with intent '.$intentLabel.' (showing '.count($rows).'):',
+            [
+                'intent_id' => (int) $intent->id,
+                'intent_key' => (string) $intent->key,
+                'intent' => $intentLabel,
+                'total_matching' => $total,
+                'contacts' => $rows,
+            ],
+        );
+    }
+
+    private function resolveIntent(string $raw): ?ContactIntent
+    {
+        $value = Str::lower(trim($raw));
+        $value = str_replace(['á', 'é', 'í', 'ó', 'ú'], ['a', 'e', 'i', 'o', 'u'], $value);
+        $value = preg_replace('/\s+/u', ' ', $value) ?? $value;
+        $value = preg_replace('/^[^\p{L}\p{N}]+/u', '', $value) ?? $value;
+
+        if ($value === '')
+        {
+            return null;
+        }
+
+        if (ctype_digit($value))
+        {
+            return ContactIntent::query()->find((int) $value);
+        }
+
+        $key = match ($value)
+        {
+            'buy', 'comprar', 'compra', 'purchase' => 'buy',
+            'update', 'actualizar', 'actualizacion', 'upgrade' => 'update',
+            'work', 'resolver', 'soporte', 'support', 'arreglar' => 'work',
+            'cancel', 'cancelar', 'baja', 'churn' => 'cancel',
+            'other', 'otro', 'otra' => 'other',
+            'unclear', 'poco clara', 'poco claro', 'indefinida', 'indefinido' => 'unclear',
+            default => $value,
+        };
+
+        return ContactIntent::query()->where('key', $key)->first();
+    }
+
+    private function summarizeClientConversation(int $teamId, User $user, array $input): string
+    {
+        $contacts = $this->contactsForConversationSummary($teamId, $user, $input);
+        if (is_string($contacts))
+        {
+            return $contacts;
+        }
+
+        $team = Team::withoutGlobalScopes()->find($teamId);
+        if (! $team instanceof Team)
+        {
+            return 'Team not found.';
+        }
+
+        $blocks = [];
+        foreach ($contacts as $contact)
+        {
+            $name = trim($contact->name.' '.($contact->surname ?? ''));
+            try
+            {
+                $result = app(InboxConversationSummaryService::class)->summarize($team, $contact);
+            } catch (\InvalidArgumentException $exception)
+            {
+                $blocks[] = $name.': '.($exception->getMessage() !== '' ? $exception->getMessage() : 'No hay mensajes para resumir.');
+
+                continue;
+            }
+
+            $lines = [
+                'Resumen de la charla con '.$name.' (contact id '.$contact->id.'):',
+                (string) ($result['summary'] ?? ''),
+            ];
+            $intentName = trim((string) ($result['intent']['name'] ?? ''));
+            if ($intentName !== '')
+            {
+                $lines[] = 'Intención: '.$intentName;
+            }
+            $next = trim((string) ($result['suggestion']['body'] ?? ''));
+            if ($next !== '')
+            {
+                $channel = trim((string) ($result['suggestion']['channel'] ?? ''));
+                $lines[] = 'Próximo paso'.($channel !== '' ? ' ('.$channel.')' : '').': '.$next;
+            }
+            $blocks[] = implode("\n", $lines);
+        }
+
+        if (count($contacts) === 1)
+        {
+            $this->registerRecentContactId((int) $contacts[0]->id);
+        }
+
+        return $this->truncate(implode("\n\n", $blocks));
+    }
+
+    /**
+     * @return list<Contact>|string
+     */
+    private function contactsForConversationSummary(int $teamId, User $user, array $input): array|string
+    {
+        $query = trim((string) ($input['query'] ?? ''));
+        $contactId = (int) ($input['contact_id'] ?? 0);
+        if ($contactId <= 0 && $query === '' && $this->contextContactId !== null && $this->contextContactId > 0)
+        {
+            $input['contact_id'] = $this->contextContactId;
+        }
+
+        if ((int) ($input['contact_id'] ?? 0) <= 0 && $query === '')
+        {
+            return 'Decí de qué cliente o contacto querés el resumen.';
+        }
+
+        $resolved = $this->resolveContactForTools($teamId, $user, $input);
+        if ($resolved instanceof Contact)
+        {
+            return [$resolved];
+        }
+
+        if ($query === '' || ! str_starts_with($resolved, 'No contacts found'))
+        {
+            return $resolved;
+        }
+
+        if (! Gate::forUser($user)->allows('viewAny', Enterprise::class))
+        {
+            return $resolved;
+        }
+
+        $clientsQuery = Enterprise::query()->where('team_id', $teamId);
+        SearchNormalizer::applyEnterpriseNavbarConditions($clientsQuery, $query);
+        $clients = $clientsQuery->limit(2)->get();
+        if ($clients->count() !== 1)
+        {
+            return $resolved;
+        }
+
+        $enterprise = $clients->first();
+        if (! $enterprise instanceof Enterprise)
+        {
+            return $resolved;
+        }
+
+        $linked = $enterprise->contacts()
+            ->where('contacts.team_id', $teamId)
+            ->limit(3)
+            ->get()
+            ->all();
+
+        if ($linked === [])
+        {
+            $linked = Contact::withoutGlobalScopes()
+                ->where('team_id', $teamId)
+                ->where('current_enterprise_id', $enterprise->id)
+                ->limit(3)
+                ->get()
+                ->all();
+        }
+
+        $allowed = [];
+        foreach ($linked as $contact)
+        {
+            if ($contact instanceof Contact && Gate::forUser($user)->allows('view', $contact))
+            {
+                $allowed[] = $contact;
+            }
+        }
+
+        if ($allowed === [])
+        {
+            return 'El cliente '.$enterprise->name.' no tiene contactos para resumir.';
+        }
+
+        return $allowed;
+    }
+
+    private function getContactLastTouch(int $teamId, User $user, array $input): string
+    {
+        if (! Gate::forUser($user)->allows('viewAny', Contact::class))
+        {
+            return 'You do not have permission to list contacts.';
+        }
+
+        $contact = $this->resolveContactForTools($teamId, $user, $input);
+        if (is_string($contact))
+        {
+            return $contact;
+        }
+
+        $team = Team::withoutGlobalScopes()->find($teamId);
+        if (! $team instanceof Team)
+        {
+            return 'Team not found.';
+        }
+
+        $touch = app(ContactLastTouchService::class)->forContact($team, $contact);
+        $inbound = $touch['last_inbound'];
+        $outbound = $touch['last_outbound'];
+
+        $lines = [
+            'Último contacto con '.$touch['name'].' (id '.$touch['contact_id'].'):',
+            '- Ellos → nosotros (inbound): '.($inbound
+                ? $inbound['at'].' · '.$inbound['channel'].($inbound['summary'] !== '' ? ' · '.$inbound['summary'] : '').' (hace '.$touch['days_since_inbound'].' días)'
+                : 'sin registro'),
+            '- Nosotros → ellos (outbound): '.($outbound
+                ? $outbound['at'].' · '.$outbound['channel'].($outbound['summary'] !== '' ? ' · '.$outbound['summary'] : '').' (hace '.$touch['days_since_outbound'].' días)'
+                : 'sin registro'),
+        ];
+
+        return $this->structuredToolResult(implode("\n", $lines), $touch);
+    }
+
+    private function listContactsByLastTouch(int $teamId, User $user, array $input): string
+    {
+        if (! Gate::forUser($user)->allows('viewAny', Contact::class))
+        {
+            return 'You do not have permission to list contacts.';
+        }
+
+        $team = Team::withoutGlobalScopes()->find($teamId);
+        if (! $team instanceof Team)
+        {
+            return 'Team not found.';
+        }
+
+        $direction = strtolower(trim((string) ($input['direction'] ?? 'outbound')));
+        if (! in_array($direction, ['inbound', 'outbound'], true))
+        {
+            return 'direction must be inbound or outbound.';
+        }
+
+        $days = isset($input['days']) ? (int) $input['days'] : 0;
+        if ($days < 1)
+        {
+            return 'days is required (1-365).';
+        }
+
+        $mode = strtolower(trim((string) ($input['mode'] ?? 'stale')));
+        if (! in_array($mode, ['stale', 'recent'], true))
+        {
+            $mode = 'stale';
+        }
+
+        $limit = isset($input['limit']) ? (int) $input['limit'] : 20;
+        $rows = app(ContactLastTouchService::class)->listByTouch($team, $direction, $days, $mode, $limit);
+
+        $directionLabel = $direction === 'inbound' ? 'ellos → nosotros' : 'nosotros → ellos';
+        $modeLabel = $mode === 'recent'
+            ? 'con actividad en los últimos '.$days.' días'
+            : 'sin actividad en los últimos '.$days.' días';
+
+        if ($rows === [])
+        {
+            return $this->truncate('No contacts '.$modeLabel.' ('.$directionLabel.').');
+        }
+
+        return $this->structuredToolResult(
+            'Found '.count($rows).' contact(s) '.$modeLabel.' ('.$directionLabel.'):',
+            [
+                'direction' => $direction,
+                'mode' => $mode,
+                'days' => $days,
+                'contacts' => $rows,
+            ],
+        );
+    }
+
+    private function resolveContactForTools(int $teamId, User $user, array $input): Contact|string
+    {
+        $contactId = (int) ($input['contact_id'] ?? 0);
+        if ($contactId > 0)
+        {
+            $contact = Contact::withoutGlobalScopes()
+                ->where('team_id', $teamId)
+                ->find($contactId);
+            if (! $contact instanceof Contact)
+            {
+                return "Contact with id {$contactId} not found.";
+            }
+            if (! Gate::forUser($user)->allows('view', $contact))
+            {
+                return 'You do not have permission to view this contact.';
+            }
+
+            return $contact;
+        }
+
+        $query = trim((string) ($input['query'] ?? ''));
+        if ($query === '')
+        {
+            return 'Provide contact_id or query (name, email, or phone).';
+        }
+
+        $matches = app(TeamContactMatcher::class)->search($teamId, $query, 2);
+        if ($matches->isEmpty())
+        {
+            return 'No contacts found for "'.$query.'".';
+        }
+        if ($matches->count() > 1)
+        {
+            $options = $matches->map(function (Contact $match)
+            {
+                $fullName = trim($match->name.' '.($match->surname ?? ''));
+
+                return '  - id '.$match->id.': '.$fullName;
+            })->implode("\n");
+
+            return $this->truncate("Multiple contacts found for \"{$query}\". Use contact_id:\n".$options);
+        }
+
+        $contact = Contact::withoutGlobalScopes()
+            ->where('team_id', $teamId)
+            ->find((int) $matches->first()->id);
+        if (! $contact instanceof Contact)
+        {
+            return 'Contact not found.';
+        }
+        if (! Gate::forUser($user)->allows('view', $contact))
+        {
+            return 'You do not have permission to view this contact.';
+        }
+
+        return $contact;
     }
 
     private function createContact(int $teamId, User $user, array $input): string
@@ -1939,6 +3213,106 @@ class AssistantToolsService
         return $this->truncate("Contact {$contact->name} (id: {$contact->id}) updated: ".implode(', ', array_unique($updated)).'.');
     }
 
+    private function contactForScheduledActivity(int $teamId, User $user, array $input): Contact|string
+    {
+        $query = trim((string) ($input['query'] ?? ''));
+        $contactId = (int) ($input['contact_id'] ?? 0);
+
+        if ($contactId < 1 && $this->queryMeansSameContact($query))
+        {
+            $contactId = $this->sameContactId($teamId);
+            $query = '';
+        }
+
+        if ($contactId < 1 && $query === '' && count($this->recentContactIdsInRequest) === 1)
+        {
+            $contactId = (int) $this->recentContactIdsInRequest[0];
+        }
+
+        if ($contactId < 1 && $query === '')
+        {
+            return 'contact_id or query is required. Do not confirm activity registration.';
+        }
+
+        $lookup = $input;
+        if ($contactId > 0)
+        {
+            $lookup['contact_id'] = $contactId;
+            unset($lookup['query']);
+        } else
+        {
+            $lookup['query'] = $query;
+            unset($lookup['contact_id']);
+        }
+
+        $resolved = $this->resolveContactForTools($teamId, $user, $lookup);
+        if ($resolved instanceof Contact)
+        {
+            $this->registerRecentContactId((int) $resolved->id);
+
+            return $resolved;
+        }
+
+        return $resolved;
+    }
+
+    private function queryMeansSameContact(string $query): bool
+    {
+        $normalized = trim(Str::lower(Str::ascii($query)));
+
+        return in_array($normalized, [
+            'el mismo',
+            'la misma',
+            'mismo',
+            'misma',
+            'con el mismo',
+            'con la misma',
+            'ese',
+            'esa',
+            'ese cliente',
+            'esa cliente',
+            'el mismo cliente',
+            'la misma persona',
+        ], true);
+    }
+
+    private function sameContactId(int $teamId): int
+    {
+        if (count($this->recentContactIdsInRequest) === 1)
+        {
+            return (int) $this->recentContactIdsInRequest[0];
+        }
+
+        if ($this->contextContactId !== null && $this->contextContactId > 0)
+        {
+            return $this->contextContactId;
+        }
+
+        if ($this->contextUserId === null)
+        {
+            return 0;
+        }
+
+        return (int) (app(AgentConversationContextService::class)->latestSummarizedContactId($this->contextUserId, $teamId) ?? 0);
+    }
+
+    private function interactionTypeFromAlias(string $raw): ?ContactInteractionType
+    {
+        $key = trim(Str::lower(Str::ascii($raw)));
+        $mapped = match ($key)
+        {
+            'llamada', 'llamar', 'call' => 'call',
+            'correo', 'mail', 'email', 'e-mail' => 'email',
+            'reunion', 'cita', 'meeting' => 'meeting',
+            'nota', 'note' => 'note',
+            'whatsapp', 'wasap' => 'whatsapp',
+            'otro', 'other' => 'other',
+            default => $key,
+        };
+
+        return ContactInteractionType::tryFrom($mapped);
+    }
+
     private function createContactInteraction(int $teamId, User $user, array $input): string
     {
         Log::info('assistant.activity.create.start', [
@@ -1952,31 +3326,19 @@ class AssistantToolsService
             ],
         ]);
 
-        $contactId = (int) ($input['contact_id'] ?? 0);
-        if ($contactId < 1)
+        $contact = $this->contactForScheduledActivity($teamId, $user, $input);
+        if (is_string($contact))
         {
-            Log::info('assistant.activity.create.validation.missing_contact_id', [
+            Log::info('assistant.activity.create.validation.missing_contact', [
                 'team_id' => $teamId,
                 'user_id' => $user->id,
+                'message' => $contact,
             ]);
 
-            return 'contact_id is required.';
+            return $contact;
         }
 
-        $contact = Contact::withoutGlobalScopes()
-            ->where('team_id', $teamId)
-            ->find($contactId);
-
-        if (! $contact)
-        {
-            Log::info('assistant.activity.create.validation.contact_not_found', [
-                'team_id' => $teamId,
-                'user_id' => $user->id,
-                'contact_id' => $contactId,
-            ]);
-
-            return "Contact with id {$contactId} not found.";
-        }
+        $contactId = (int) $contact->id;
 
         if (! Gate::forUser($user)->allows('logInteraction', $contact))
         {
@@ -2001,7 +3363,7 @@ class AssistantToolsService
             return 'type is required. Do not confirm activity registration.';
         }
 
-        $type = ContactInteractionType::tryFrom(Str::lower($typeRaw));
+        $type = $this->interactionTypeFromAlias($typeRaw);
         if ($type === null)
         {
             Log::info('assistant.activity.create.validation.invalid_type', [
@@ -2056,7 +3418,7 @@ class AssistantToolsService
             $summary .= " with subject \"{$interaction->subject}\"";
         }
         $summary .= ' at '.$interaction->occurred_at->format('Y-m-d H:i:s');
-        $summary .= " (interaction id: {$interaction->id}).";
+        $summary .= " (interaction id: {$interaction->id}). Actividad registrada.";
 
         return $this->truncate($summary);
     }
@@ -2180,6 +3542,320 @@ class AssistantToolsService
         $scenario = $analytics->buildGrowthScenario($teamId, $year, $multiplier);
 
         return $this->truncate($analytics->formatGrowthScenarioForAssistant($scenario));
+    }
+
+    private function getInvoiceSummary(int $teamId, User $user): string
+    {
+        if (! Gate::forUser($user)->allows('viewAny', Invoice::class))
+        {
+            return 'You do not have permission to view invoices.';
+        }
+
+        $stats = app(InvoiceSummaryService::class)->buildIndexStats($teamId);
+
+        $lines = [
+            'Resumen de facturas del equipo (ventas):',
+            '- Impagas: '.$stats['unpaid']['count'].' · '.$stats['unpaid']['amount_label'],
+            '- Vencidas: '.$stats['overdue']['count'].' · '.$stats['overdue']['amount_label'],
+            '- Cobradas (últimos 30 días): '.$stats['collected']['count'].' · '.$stats['collected']['amount_label'],
+            '- Notas de crédito (últimos 30 días): '.$stats['credit_notes']['count'].' · '.$stats['credit_notes']['amount_label'],
+            '- Borradores: '.$stats['draft']['count'].' · '.$stats['draft']['amount_label'],
+            '',
+            'Para el detalle usá list_invoices con filter unpaid, overdue, collected, credit_notes o draft.',
+        ];
+
+        return $this->structuredToolResult(implode("\n", $lines), [
+            'summary' => [
+                'unpaid' => $stats['unpaid'],
+                'overdue' => $stats['overdue'],
+                'collected' => $stats['collected'],
+                'credit_notes' => $stats['credit_notes'],
+                'draft' => $stats['draft'],
+            ],
+        ]);
+    }
+
+    private function listInvoices(int $teamId, User $user, array $input): string
+    {
+        if (! Gate::forUser($user)->allows('viewAny', Invoice::class))
+        {
+            return 'You do not have permission to view invoices.';
+        }
+
+        $summary = app(InvoiceSummaryService::class);
+        [$issuedFrom, $issuedTo] = AssistantDateRange::normalize(
+            isset($input['issued_from']) ? (string) $input['issued_from'] : null,
+            isset($input['issued_to']) ? (string) $input['issued_to'] : null,
+        );
+
+        $filterProvided = array_key_exists('filter', $input) && trim((string) $input['filter']) !== '';
+        $requestedFilter = $filterProvided
+            ? strtolower(trim((string) $input['filter']))
+            : (($issuedFrom !== null || $issuedTo !== null) ? 'all' : 'unpaid');
+        $filter = $summary->resolveListFilter($requestedFilter);
+        if (! in_array($filter, array_merge(InvoiceSummaryService::SUMMARY_FILTERS, ['all']), true))
+        {
+            $filter = ($issuedFrom !== null || $issuedTo !== null) ? 'all' : 'unpaid';
+        }
+
+        $limit = isset($input['limit']) ? (int) $input['limit'] : 15;
+        $limit = max(1, min(40, $limit));
+
+        $enterpriseId = isset($input['enterprise_id']) ? (int) $input['enterprise_id'] : 0;
+        $clientQuery = trim((string) ($input['client_query'] ?? ''));
+        $clientLabel = null;
+
+        if ($enterpriseId < 1 && $clientQuery !== '')
+        {
+            $clientsQuery = Enterprise::query()
+                ->where('team_id', $teamId)
+                ->select(['id', 'name', 'code']);
+            SearchNormalizer::applyEnterpriseNavbarConditions($clientsQuery, $clientQuery);
+            $matches = $clientsQuery->limit(5)->get();
+
+            if ($matches->isEmpty())
+            {
+                return $this->truncate('No clients found for "'.$clientQuery.'". Try search_clients or another spelling.');
+            }
+
+            if ($matches->count() > 1)
+            {
+                $rows = $matches->map(fn (Enterprise $client): array => [
+                    'id' => (int) $client->id,
+                    'name' => (string) $client->name,
+                    'code' => (string) ($client->code ?: ''),
+                ])->values()->all();
+
+                return $this->structuredToolResult(
+                    'Several clients match "'.$clientQuery.'". Call list_invoices again with enterprise_id.',
+                    ['clients' => $rows],
+                );
+            }
+
+            $enterpriseId = (int) $matches->first()->id;
+            $clientLabel = (string) $matches->first()->name;
+        }
+
+        if ($enterpriseId > 0)
+        {
+            $enterprise = Enterprise::query()
+                ->where('team_id', $teamId)
+                ->whereKey($enterpriseId)
+                ->first(['id', 'name', 'code']);
+            if (! $enterprise instanceof Enterprise)
+            {
+                return 'Client not found in this team for enterprise_id '.$enterpriseId.'.';
+            }
+            $clientLabel = (string) $enterprise->name;
+        }
+
+        $query = Invoice::withoutGlobalScopes()
+            ->where('team_id', $teamId)
+            ->whereNull('deleted_at')
+            ->with(['enterprise:id,name,code', 'currency', 'stripeInvoiceSync']);
+
+        if ($enterpriseId > 0)
+        {
+            $query->where('enterprise_id', $enterpriseId);
+        }
+
+        $summary->applySummaryFilter($query, $filter);
+
+        if (in_array($filter, InvoiceSummaryService::ROLLING_SUMMARY_FILTERS, true))
+        {
+            // applySummaryFilter already applies rolling for collected; credit_notes uses applyRolling in metrics only.
+            // Explicit issue-date bounds replace the rolling window.
+            if ($filter === 'credit_notes' && $issuedFrom === null && $issuedTo === null)
+            {
+                $fromDate = Carbon::now()->subDays(InvoiceSummaryService::ROLLING_SUMMARY_DAYS)->startOfDay()->toDateString();
+                $query->whereDate('invoices.date', '>=', $fromDate);
+            }
+        }
+
+        if ($issuedFrom !== null)
+        {
+            $query->whereDate('invoices.date', '>=', $issuedFrom);
+        }
+        if ($issuedTo !== null)
+        {
+            $query->whereDate('invoices.date', '<=', $issuedTo);
+        }
+
+        $totalMatching = (int) (clone $query)->count();
+
+        $invoices = $query
+            ->orderByDesc('date')
+            ->orderByDesc('due_date')
+            ->orderByDesc('id')
+            ->limit($limit)
+            ->get();
+
+        if ($invoices->isEmpty())
+        {
+            $scope = $clientLabel !== null ? ' for '.$clientLabel : '';
+            $dateScope = AssistantDateRange::label($issuedFrom, $issuedTo, 'issued');
+
+            return $this->truncate('No invoices'.$scope.' for filter "'.$filter.'"'.$dateScope.'.');
+        }
+
+        $rows = $invoices->map(function (Invoice $invoice): array
+        {
+            $currency = strtoupper((string) ($invoice->currency_code ?: config('verifactu.default_currency', 'EUR')));
+            $balance = round((float) $invoice->balance, 2);
+            $total = round((float) $invoice->total_amount, 2);
+            $paymentUrl = $balance > 0 ? $invoice->stripeHostedInvoiceUrl() : null;
+
+            return [
+                'id' => (int) $invoice->id,
+                'number' => trim((string) $invoice->number) !== '' ? (string) $invoice->number : '#'.$invoice->id,
+                'client' => (string) ($invoice->enterprise?->name ?: ''),
+                'enterprise_id' => (int) ($invoice->enterprise_id ?: 0),
+                'date' => $invoice->date !== null ? Carbon::parse($invoice->date)->toDateString() : null,
+                'due_date' => $invoice->due_date !== null ? Carbon::parse($invoice->due_date)->toDateString() : null,
+                'status' => (string) $invoice->status_label,
+                'total' => Helpers::formatMoney($total, $currency),
+                'balance' => Helpers::formatMoney($balance, $currency),
+                'balance_amount' => $balance,
+                'currency' => $currency,
+                'payment_url' => is_string($paymentUrl) && $paymentUrl !== '' ? $paymentUrl : null,
+                'url' => '/invoice/'.$invoice->id,
+            ];
+        })->values()->all();
+
+        $headerParts = ['Found '.$totalMatching.' invoice(s)'];
+        if ($clientLabel !== null)
+        {
+            $headerParts[] = 'for '.$clientLabel;
+        }
+        $dateScope = trim(AssistantDateRange::label($issuedFrom, $issuedTo, 'issued'));
+        $headerParts[] = '(filter: '.$filter.($dateScope !== '' ? ', '.$dateScope : '').', showing '.count($rows).')';
+
+        return $this->structuredToolResult(implode(' ', $headerParts).':', [
+            'filter' => $filter,
+            'issued_from' => $issuedFrom,
+            'issued_to' => $issuedTo,
+            'total_matching' => $totalMatching,
+            'enterprise_id' => $enterpriseId > 0 ? $enterpriseId : null,
+            'client' => $clientLabel,
+            'invoices' => $rows,
+        ]);
+    }
+
+    private function listServices(int $teamId, User $user, array $input): string
+    {
+        if (! Gate::forUser($user)->allows('viewAny', Service::class))
+        {
+            return 'You do not have permission to list services.';
+        }
+
+        $limit = isset($input['limit']) ? (int) $input['limit'] : 15;
+        $limit = max(1, min(40, $limit));
+        $createdFrom = isset($input['created_from']) ? (string) $input['created_from'] : null;
+        $createdTo = isset($input['created_to']) ? (string) $input['created_to'] : null;
+        $enterpriseId = isset($input['enterprise_id']) ? (int) $input['enterprise_id'] : 0;
+        $clientQuery = trim((string) ($input['client_query'] ?? ''));
+        $clientLabel = null;
+
+        if ($enterpriseId < 1 && $clientQuery !== '')
+        {
+            $clientsQuery = Enterprise::query()
+                ->where('team_id', $teamId)
+                ->select(['id', 'name', 'code']);
+            SearchNormalizer::applyEnterpriseNavbarConditions($clientsQuery, $clientQuery);
+            $matches = $clientsQuery->limit(5)->get();
+
+            if ($matches->isEmpty())
+            {
+                return $this->truncate('No clients found for "'.$clientQuery.'". Try search_clients or another spelling.');
+            }
+
+            if ($matches->count() > 1)
+            {
+                $rows = $matches->map(fn (Enterprise $client): array => [
+                    'id' => (int) $client->id,
+                    'name' => (string) $client->name,
+                    'code' => (string) ($client->code ?: ''),
+                ])->values()->all();
+
+                return $this->structuredToolResult(
+                    'Several clients match "'.$clientQuery.'". Call list_services again with enterprise_id.',
+                    ['clients' => $rows],
+                );
+            }
+
+            $enterpriseId = (int) $matches->first()->id;
+            $clientLabel = (string) $matches->first()->name;
+        }
+
+        if ($enterpriseId > 0)
+        {
+            $enterprise = Enterprise::query()
+                ->where('team_id', $teamId)
+                ->whereKey($enterpriseId)
+                ->first(['id', 'name', 'code']);
+            if (! $enterprise instanceof Enterprise)
+            {
+                return 'Client not found in this team for enterprise_id '.$enterpriseId.'.';
+            }
+            $clientLabel = (string) $enterprise->name;
+        }
+
+        $query = Service::withoutGlobalScopes()
+            ->whereHas('client', fn ($q) => $q->where('team_id', $teamId))
+            ->with(['client:id,name,code', 'category:id,name', 'responsible:id,name'])
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
+
+        if ($enterpriseId > 0)
+        {
+            $query->where('enterprise_id', $enterpriseId);
+        }
+
+        AssistantDateRange::applyCreatedAt($query, $createdFrom, $createdTo);
+
+        $totalMatching = (int) (clone $query)->count();
+        $services = $query->limit($limit)->get();
+
+        if ($services->isEmpty())
+        {
+            $scope = $clientLabel !== null ? ' for '.$clientLabel : '';
+            $dateScope = AssistantDateRange::label($createdFrom, $createdTo);
+
+            return $this->truncate('No services found'.$scope.$dateScope.'.');
+        }
+
+        $rows = $services->map(function (Service $service): array
+        {
+            return [
+                'id' => (int) $service->id,
+                'description' => (string) ($service->description ?: ''),
+                'client' => (string) ($service->client?->name ?: ''),
+                'enterprise_id' => (int) ($service->enterprise_id ?: 0),
+                'category' => (string) ($service->category?->name ?: ''),
+                'status' => strip_tags((string) $service->status_label),
+                'price' => $service->price !== null ? (float) $service->price : null,
+                'responsible' => (string) ($service->responsible?->name ?: ''),
+                'created_at' => $service->created_at?->toDateString(),
+                'url' => '/service/'.$service->id,
+            ];
+        })->values()->all();
+
+        $headerParts = ['Found '.$totalMatching.' service(s)'];
+        if ($clientLabel !== null)
+        {
+            $headerParts[] = 'for '.$clientLabel;
+        }
+        $dateScope = trim(AssistantDateRange::label($createdFrom, $createdTo));
+        $headerParts[] = '('.($dateScope !== '' ? $dateScope.', ' : '').'showing '.count($rows).')';
+
+        return $this->structuredToolResult(implode(' ', $headerParts).':', [
+            'created_from' => AssistantDateRange::parse($createdFrom),
+            'created_to' => AssistantDateRange::parse($createdTo),
+            'total_matching' => $totalMatching,
+            'enterprise_id' => $enterpriseId > 0 ? $enterpriseId : null,
+            'client' => $clientLabel,
+            'services' => $rows,
+        ]);
     }
 
     private function getAccountReport(int $teamId, array $input): string
@@ -2310,6 +3986,175 @@ class AssistantToolsService
         return $this->truncate("WhatsApp message sent to {$phone}.");
     }
 
+    private function sendContactOutreach(int $teamId, User $user, array $input): string
+    {
+        $contact = $this->resolveContactForTools($teamId, $user, $input);
+        if (is_string($contact))
+        {
+            return $contact;
+        }
+
+        $channel = strtolower(trim((string) ($input['channel'] ?? '')));
+        if (! in_array($channel, ['email', 'whatsapp'], true))
+        {
+            return 'channel must be email or whatsapp.';
+        }
+
+        $message = trim((string) ($input['message'] ?? ''));
+        if ($message === '')
+        {
+            return 'message is required.';
+        }
+
+        $subject = isset($input['subject']) ? trim((string) $input['subject']) : null;
+        if ($channel === 'email' && ($subject === null || $subject === ''))
+        {
+            return 'subject is required for email outreach.';
+        }
+
+        try
+        {
+            $interaction = app(ContactOutreachService::class)->send(
+                $user,
+                $contact,
+                $channel,
+                $message,
+                $subject,
+            );
+        } catch (\Illuminate\Validation\ValidationException $e)
+        {
+            $first = collect($e->errors())->flatten()->first();
+
+            return is_string($first) && $first !== '' ? $first : 'Could not send outreach.';
+        }
+
+        $name = trim($contact->name.' '.($contact->surname ?? ''));
+
+        return $this->truncate(
+            ucfirst($channel).' sent to '.$name.' (contact id '.$contact->id.', interaction id '.$interaction->id.').',
+        );
+    }
+
+    private function sendClientAccessLink(int $teamId, User $user, array $input): string
+    {
+        $contact = $this->resolveContactForTools($teamId, $user, $input);
+        if (is_string($contact))
+        {
+            return $contact;
+        }
+
+        $team = Team::withoutGlobalScopes()->find($teamId);
+        if (! $team instanceof Team)
+        {
+            return 'Team not found.';
+        }
+
+        if (! Gate::forUser($user)->allows('update', $contact))
+        {
+            return 'You do not have permission to manage access for this contact.';
+        }
+
+        $channel = strtolower(trim((string) ($input['channel'] ?? 'email')));
+        if (! in_array($channel, ['email', 'whatsapp'], true))
+        {
+            $channel = 'email';
+        }
+
+        $hours = isset($input['hours_valid']) ? (int) $input['hours_valid'] : 72;
+        $hours = max(1, min(720, $hours));
+        $alsoWelcome = (bool) ($input['also_send_welcome_email'] ?? false);
+
+        try
+        {
+            $access = app(InboxContactAccessService::class)->apply(
+                $team,
+                $contact,
+                null,
+                $alsoWelcome,
+            );
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e)
+        {
+            return $e->getMessage() !== '' ? $e->getMessage() : 'Could not create client access.';
+        }
+
+        $clientUser = User::query()->find((int) ($access['user']['id'] ?? 0));
+        if (! $clientUser instanceof User)
+        {
+            return 'Client user was not created.';
+        }
+
+        $token = TokenHelper::generateSignedToken($clientUser, 'assistant_client_access', $hours);
+        $loginUrl = url(route('login.token', ['token' => $token], false));
+        $name = trim($contact->name.' '.($contact->surname ?? ''));
+        $body = 'Hola '.$name.', este es tu acceso a '.$team->name.': '.$loginUrl
+            .' (válido '.$hours.' horas).';
+        $subject = 'Acceso a '.$team->name;
+
+        try
+        {
+            app(ContactOutreachService::class)->send($user, $contact, $channel, $body, $subject);
+        } catch (\Illuminate\Validation\ValidationException $e)
+        {
+            $first = collect($e->errors())->flatten()->first();
+
+            return 'User ready (id '.$clientUser->id.') but could not send the link: '
+                .(is_string($first) && $first !== '' ? $first : 'send failed');
+        }
+
+        return $this->structuredToolResult(
+            'Client access link sent by '.$channel.' to '.$name.'.',
+            [
+                'contact_id' => (int) $contact->id,
+                'user_id' => (int) $clientUser->id,
+                'email' => (string) $clientUser->email,
+                'channel' => $channel,
+                'hours_valid' => $hours,
+                'created' => (bool) ($access['created'] ?? false),
+                'welcome_email_queued' => $alsoWelcome,
+                'login_url' => $loginUrl,
+            ],
+        );
+    }
+
+    private function sendOrderWhatsAppQuote(int $teamId, User $user, array $input): string
+    {
+        $orderId = (int) ($input['order_id'] ?? 0);
+        if ($orderId < 1)
+        {
+            return 'order_id is required.';
+        }
+
+        $order = Order::withoutGlobalScopes()
+            ->where('team_id', $teamId)
+            ->with(['contact', 'currency', 'store'])
+            ->find($orderId);
+
+        if (! $order instanceof Order)
+        {
+            return "Order with id {$orderId} not found in this team.";
+        }
+
+        try
+        {
+            $result = app(ShopOrderWhatsAppQuoteService::class)->send($order, $user);
+        } catch (\Illuminate\Validation\ValidationException $e)
+        {
+            $first = collect($e->errors())->flatten()->first();
+
+            return is_string($first) && $first !== '' ? $first : 'Could not send order WhatsApp quote.';
+        }
+
+        return $this->structuredToolResult(
+            'Order quote sent by WhatsApp to '.$result['phone'].'.',
+            [
+                'order_id' => (int) $order->id,
+                'order_number' => (string) ($order->order_number ?? ''),
+                'phone' => (string) $result['phone'],
+                'message_preview' => mb_substr((string) $result['message'], 0, 280),
+            ],
+        );
+    }
+
     private function createTask(int $teamId, int $currentUserId, array $input): string
     {
         $title = trim((string) ($input['title'] ?? ''));
@@ -2376,25 +4221,37 @@ class AssistantToolsService
     private function searchTasks(int $teamId, array $input): string
     {
         $query = trim((string) ($input['query'] ?? ''));
-        if ($query === '')
+        $createdFrom = isset($input['created_from']) ? (string) $input['created_from'] : null;
+        $createdTo = isset($input['created_to']) ? (string) $input['created_to'] : null;
+        $hasDates = AssistantDateRange::hasBounds($createdFrom, $createdTo);
+
+        if ($query === '' && ! $hasDates)
         {
-            return 'Search query is required.';
+            return 'Provide query and/or created_from/created_to.';
         }
 
         $limit = isset($input['limit']) ? (int) $input['limit'] : 10;
         $limit = max(1, min(25, $limit));
 
-        $tasks = Task::withoutGlobalScopes()
+        $tasksQuery = Task::withoutGlobalScopes()
             ->with('status')
-            ->where('team_id', $teamId)
-            ->where('title', 'like', '%'.$query.'%')
-            ->orderByDesc('updated_at')
-            ->limit($limit)
-            ->get();
+            ->where('team_id', $teamId);
+
+        if ($query !== '')
+        {
+            $tasksQuery->where('title', 'like', '%'.$query.'%');
+        }
+
+        AssistantDateRange::applyCreatedAt($tasksQuery, $createdFrom, $createdTo);
+
+        $tasks = $tasksQuery->orderByDesc('updated_at')->limit($limit)->get();
 
         if ($tasks->isEmpty())
         {
-            return 'No tasks found matching "'.$query.'".';
+            $scope = $query !== '' ? ' matching "'.$query.'"' : '';
+            $dateScope = AssistantDateRange::label($createdFrom, $createdTo);
+
+            return 'No tasks found'.$scope.$dateScope.'.';
         }
 
         $lines = $tasks->map(function (Task $task): string
@@ -2406,8 +4263,246 @@ class AssistantToolsService
         })->implode("\n");
 
         $count = $tasks->count();
+        $dateScope = trim(AssistantDateRange::label($createdFrom, $createdTo));
 
-        return $this->truncate("Found {$count} task(s):\n".$lines);
+        return $this->truncate(
+            "Found {$count} task(s)".($dateScope !== '' ? ' ('.$dateScope.')' : '').":\n".$lines,
+        );
+    }
+
+    private function listProjects(int $teamId, array $input): string
+    {
+        $limit = isset($input['limit']) ? (int) $input['limit'] : 15;
+        $limit = max(1, min(30, $limit));
+        $query = trim((string) ($input['query'] ?? ''));
+        $includeClosed = filter_var($input['include_closed'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
+        $projects = Project::withoutGlobalScopes()
+            ->with(['status', 'client', 'responsible'])
+            ->where('team_id', $teamId);
+
+        if ($query !== '')
+        {
+            $projects->where('name', 'like', '%'.$query.'%');
+        }
+
+        $status = $this->resolveProjectStatus(trim((string) ($input['status'] ?? '')));
+        if (trim((string) ($input['status'] ?? '')) !== '' && $status === null)
+        {
+            return 'Unknown project status "'.trim((string) $input['status']).'". Use a Spanish label such as Presupuesto, En progreso, Aprobado or Finalizado.';
+        }
+
+        if ($status !== null)
+        {
+            $projects->where('status_id', $status->id);
+        } elseif (! $includeClosed)
+        {
+            $projects->whereNotIn('status_id', ProjectStatus::hiddenFromDefaultListStatusIds());
+        }
+
+        $createdFrom = isset($input['created_from']) ? (string) $input['created_from'] : null;
+        $createdTo = isset($input['created_to']) ? (string) $input['created_to'] : null;
+        AssistantDateRange::applyCreatedAt($projects, $createdFrom, $createdTo);
+
+        $rows = $projects->orderByDesc('updated_at')->limit($limit)->get();
+
+        if ($rows->isEmpty())
+        {
+            $dateScope = AssistantDateRange::label($createdFrom, $createdTo);
+
+            return $query !== ''
+                ? 'No projects found matching "'.$query.'"'.$dateScope.'.'
+                : 'No projects found'.$dateScope.'.';
+        }
+
+        $lines = $rows->map(fn (Project $project): string => $this->projectLine($project))->implode("\n");
+        $dateScope = trim(AssistantDateRange::label($createdFrom, $createdTo));
+
+        return $this->truncate(
+            'Found '.$rows->count().' project(s)'.($dateScope !== '' ? ' ('.$dateScope.')' : '').":\n".$lines,
+        );
+    }
+
+    private function updateProject(int $teamId, array $input): string
+    {
+        $project = $this->projectForAssistant($teamId, (int) ($input['project_id'] ?? 0));
+        if (! $project instanceof Project)
+        {
+            return $project;
+        }
+
+        $changes = [];
+
+        if (array_key_exists('name', $input))
+        {
+            $name = trim((string) $input['name']);
+            if ($name === '')
+            {
+                return 'Project name cannot be empty.';
+            }
+            $project->name = $name;
+            $changes[] = 'name';
+        }
+
+        if (array_key_exists('description', $input))
+        {
+            $project->description = trim((string) $input['description']);
+            $changes[] = 'description';
+        }
+
+        foreach (['date_start', 'date_end'] as $dateField)
+        {
+            if (! array_key_exists($dateField, $input))
+            {
+                continue;
+            }
+
+            $value = trim((string) $input[$dateField]);
+            if ($value !== '' && strtotime($value) === false)
+            {
+                return $dateField.' must be a date (Y-m-d).';
+            }
+
+            $project->{$dateField} = $value !== '' ? $value : null;
+            $changes[] = $dateField;
+        }
+
+        if (array_key_exists('responsible_email', $input))
+        {
+            $email = trim((string) $input['responsible_email']);
+            $responsible = User::withoutGlobalScopes()
+                ->whereHas('teams', fn ($teams) => $teams->where('teams.id', $teamId))
+                ->where('email', $email)
+                ->first();
+
+            if ($responsible === null)
+            {
+                return 'No team member found with email '.$email.'.';
+            }
+
+            $project->responsible_id = $responsible->id;
+            $changes[] = 'responsible';
+        }
+
+        if ($changes === [])
+        {
+            return 'Nothing to update. Pass name, description, date_start, date_end, or responsible_email.';
+        }
+
+        $project->save();
+        $project->load(['status', 'client', 'responsible']);
+
+        return $this->truncate('Project updated ('.implode(', ', $changes).'): '.$this->projectLine($project));
+    }
+
+    private function updateProjectStatus(int $teamId, array $input): string
+    {
+        $project = $this->projectForAssistant($teamId, (int) ($input['project_id'] ?? 0));
+        if (! $project instanceof Project)
+        {
+            return $project;
+        }
+
+        $statusInput = trim((string) ($input['status'] ?? ''));
+        if ($statusInput === '')
+        {
+            return 'status is required.';
+        }
+
+        $status = $this->resolveProjectStatus($statusInput);
+        if ($status === null)
+        {
+            return 'Unknown project status "'.$statusInput.'". Use a Spanish label such as Presupuesto, En progreso, Aprobado or Finalizado.';
+        }
+
+        if ($project->isBudgetContentLocked() && ! $project->canTransitionToStatus((int) $status->id))
+        {
+            return 'Este presupuesto aprobado ya no admite ese estado. Solo se puede pasar a un estado posterior permitido.';
+        }
+
+        if ((int) $project->status_id === (int) $status->id)
+        {
+            return $this->truncate('Project "'.$project->name.'" (id: '.$project->id.') is already '.$status->translated_name.'.');
+        }
+
+        $project->status_id = $status->id;
+        $project->save();
+        $project->load(['status', 'client', 'responsible']);
+
+        return $this->truncate('Project status updated: '.$this->projectLine($project));
+    }
+
+    private function projectForAssistant(int $teamId, int $projectId): Project|string
+    {
+        if ($projectId < 1)
+        {
+            return 'project_id is required. Call list_projects first.';
+        }
+
+        $project = Project::withoutGlobalScopes()
+            ->with(['status', 'client', 'responsible'])
+            ->where('team_id', $teamId)
+            ->find($projectId);
+
+        return $project ?? 'Project with id '.$projectId.' not found in this team.';
+    }
+
+    private function projectLine(Project $project): string
+    {
+        $statusKey = $project->status?->name ?? 'UNKNOWN';
+        $statusLabel = $project->status?->translated_name ?? $statusKey;
+        $client = $project->client?->name ?? 'Sin cliente';
+        $responsible = $project->responsible?->name ?? 'Sin responsable';
+        $start = $project->date_start?->format('Y-m-d') ?? '—';
+        $end = $project->date_end?->format('Y-m-d') ?? '—';
+
+        return '  - '.$project->name.' (id: '.$project->id.', client: '.$client.', status: '.$statusKey.' / '.$statusLabel.', responsible: '.$responsible.', start: '.$start.', end: '.$end.')';
+    }
+
+    private function resolveProjectStatus(string $input): ?ProjectStatus
+    {
+        $needle = mb_strtolower(trim($input));
+        if ($needle === '')
+        {
+            return null;
+        }
+
+        $map = [
+            'presupuesto' => ProjectStatus::STATUS_BUDGET,
+            'budget' => ProjectStatus::STATUS_BUDGET,
+            'presupuestado' => ProjectStatus::STATUS_BUDGETED,
+            'budgeted' => ProjectStatus::STATUS_BUDGETED,
+            'autorizado' => ProjectStatus::STATUS_AUTHORIZED,
+            'authorized' => ProjectStatus::STATUS_AUTHORIZED,
+            'enviado' => ProjectStatus::STATUS_SENT,
+            'sent' => ProjectStatus::STATUS_SENT,
+            'recibido' => ProjectStatus::STATUS_RECEIVED,
+            'received' => ProjectStatus::STATUS_RECEIVED,
+            'aprobado' => ProjectStatus::STATUS_APPROVED,
+            'approved' => ProjectStatus::STATUS_APPROVED,
+            'esperando respuesta' => ProjectStatus::STATUS_WAITING_FOR_RESPONSE,
+            'en progreso' => ProjectStatus::STATUS_IN_PROGRESS,
+            'in progress' => ProjectStatus::STATUS_IN_PROGRESS,
+            'in_progress' => ProjectStatus::STATUS_IN_PROGRESS,
+            'finalizado' => ProjectStatus::STATUS_FINISHED,
+            'finished' => ProjectStatus::STATUS_FINISHED,
+            'para facturar' => ProjectStatus::STATUS_TO_INVOICE,
+            'facturado' => ProjectStatus::STATUS_INVOICED,
+            'invoiced' => ProjectStatus::STATUS_INVOICED,
+            'no aprobado' => ProjectStatus::STATUS_NOT_APPROVED,
+            'bonificado' => ProjectStatus::STATUS_BONIFIED,
+        ];
+
+        if (isset($map[$needle]))
+        {
+            return ProjectStatus::query()->find($map[$needle]);
+        }
+
+        return ProjectStatus::query()->get()->first(function (ProjectStatus $status) use ($needle): bool
+        {
+            return mb_strtolower((string) $status->name) === $needle
+                || mb_strtolower($status->translated_name) === $needle;
+        });
     }
 
     private function listTaskStatuses(): string
@@ -3141,6 +5236,315 @@ class AssistantToolsService
         return $this->truncate("{$type} added to ticket #{$ticket->id} ({$ticket->subject}).{$statusNote}");
     }
 
+    private function listTickets(int $teamId, User $user, array $input): string
+    {
+        $team = Team::withoutGlobalScopes()->find($teamId);
+        if (! $team || ! $team->hasModule('tickets'))
+        {
+            return 'Tickets module is not enabled for this team.';
+        }
+
+        if (! Gate::forUser($user)->allows('viewAny', Ticket::class))
+        {
+            return 'You do not have permission to list tickets.';
+        }
+
+        $limit = isset($input['limit']) ? (int) $input['limit'] : 15;
+        $limit = max(1, min(40, $limit));
+
+        $query = Ticket::withoutGlobalScopes()
+            ->where('team_id', $teamId)
+            ->with(['user:id,name,email', 'assignedTo:id,name,email'])
+            ->orderByDesc('updated_at')
+            ->orderByDesc('id');
+
+        $status = isset($input['status']) ? (string) $input['status'] : '';
+        if (in_array($status, ['open', 'in_progress', 'waiting_client', 'closed'], true))
+        {
+            $query->where('status', $status);
+        }
+
+        $priority = isset($input['priority']) ? (string) $input['priority'] : '';
+        if (in_array($priority, ['low', 'medium', 'high', 'urgent'], true))
+        {
+            $query->where('priority', $priority);
+        }
+
+        $assigned = strtolower(trim((string) ($input['assigned'] ?? 'all')));
+        if ($assigned === 'me')
+        {
+            $query->where('assigned_to', $user->id);
+        } elseif ($assigned === 'unassigned')
+        {
+            $query->whereNull('assigned_to');
+        }
+
+        $createdFrom = isset($input['created_from']) ? (string) $input['created_from'] : null;
+        $createdTo = isset($input['created_to']) ? (string) $input['created_to'] : null;
+        AssistantDateRange::applyCreatedAt($query, $createdFrom, $createdTo);
+
+        $total = (int) (clone $query)->count();
+        $tickets = $query->limit($limit)->get();
+
+        if ($tickets->isEmpty())
+        {
+            $dateScope = AssistantDateRange::label($createdFrom, $createdTo);
+
+            return 'No tickets matched those filters'.$dateScope.'.';
+        }
+
+        $rows = $tickets->map(fn (Ticket $ticket): array => $this->ticketRow($ticket))->values()->all();
+        $dateScope = trim(AssistantDateRange::label($createdFrom, $createdTo));
+
+        return $this->structuredToolResult(
+            'Found '.$total.' ticket(s)'.($dateScope !== '' ? ' ('.$dateScope.')' : '').' (showing '.count($rows).'):',
+            [
+                'created_from' => AssistantDateRange::parse($createdFrom),
+                'created_to' => AssistantDateRange::parse($createdTo),
+                'total_matching' => $total,
+                'tickets' => $rows,
+            ],
+        );
+    }
+
+    private function searchTickets(int $teamId, User $user, array $input): string
+    {
+        $team = Team::withoutGlobalScopes()->find($teamId);
+        if (! $team || ! $team->hasModule('tickets'))
+        {
+            return 'Tickets module is not enabled for this team.';
+        }
+
+        if (! Gate::forUser($user)->allows('viewAny', Ticket::class))
+        {
+            return 'You do not have permission to list tickets.';
+        }
+
+        $needle = trim((string) ($input['query'] ?? ''));
+        $createdFrom = isset($input['created_from']) ? (string) $input['created_from'] : null;
+        $createdTo = isset($input['created_to']) ? (string) $input['created_to'] : null;
+        $hasDates = AssistantDateRange::hasBounds($createdFrom, $createdTo);
+
+        if ($needle === '' && ! $hasDates)
+        {
+            return 'Provide query and/or created_from/created_to.';
+        }
+
+        $limit = isset($input['limit']) ? (int) $input['limit'] : 15;
+        $limit = max(1, min(40, $limit));
+
+        $ticketsQuery = Ticket::withoutGlobalScopes()
+            ->where('team_id', $teamId)
+            ->with(['user:id,name,email', 'assignedTo:id,name,email']);
+
+        if ($needle !== '')
+        {
+            $ticketsQuery->where(function ($q) use ($needle): void
+            {
+                $q->where('subject', 'like', '%'.$needle.'%')
+                    ->orWhere('description', 'like', '%'.$needle.'%');
+            });
+        }
+
+        AssistantDateRange::applyCreatedAt($ticketsQuery, $createdFrom, $createdTo);
+
+        $tickets = $ticketsQuery->orderByDesc('updated_at')->limit($limit)->get();
+
+        if ($tickets->isEmpty())
+        {
+            $scope = $needle !== '' ? ' for "'.$needle.'"' : '';
+            $dateScope = AssistantDateRange::label($createdFrom, $createdTo);
+
+            return 'No tickets found'.$scope.$dateScope.'.';
+        }
+
+        $rows = $tickets->map(fn (Ticket $ticket): array => $this->ticketRow($ticket))->values()->all();
+        $dateScope = trim(AssistantDateRange::label($createdFrom, $createdTo));
+        $header = 'Found '.count($rows).' ticket(s)'
+            .($needle !== '' ? ' for "'.$needle.'"' : '')
+            .($dateScope !== '' ? ' ('.$dateScope.')' : '').':';
+
+        return $this->structuredToolResult($header, [
+            'created_from' => AssistantDateRange::parse($createdFrom),
+            'created_to' => AssistantDateRange::parse($createdTo),
+            'tickets' => $rows,
+        ]);
+    }
+
+    private function getTicket(int $teamId, User $user, array $input): string
+    {
+        $team = Team::withoutGlobalScopes()->find($teamId);
+        if (! $team || ! $team->hasModule('tickets'))
+        {
+            return 'Tickets module is not enabled for this team.';
+        }
+
+        $ticketId = (int) ($input['ticket_id'] ?? 0);
+        $ticket = Ticket::withoutGlobalScopes()
+            ->where('team_id', $teamId)
+            ->with([
+                'user:id,name,email',
+                'assignedTo:id,name,email',
+                'responses' => fn ($q) => $q->orderByDesc('created_at')->limit(5)->with('user:id,name'),
+            ])
+            ->find($ticketId);
+
+        if (! $ticket instanceof Ticket)
+        {
+            return "Ticket with id {$ticketId} not found.";
+        }
+
+        if (! Gate::forUser($user)->allows('view', $ticket))
+        {
+            return 'You do not have permission to view this ticket.';
+        }
+
+        $replies = $ticket->responses->map(function (TicketResponse $response): array
+        {
+            return [
+                'at' => optional($response->created_at)?->toDateTimeString(),
+                'author' => (string) ($response->user?->name ?? ''),
+                'internal' => (bool) $response->is_internal_note,
+                'message' => mb_substr(trim((string) $response->message), 0, 280),
+            ];
+        })->values()->all();
+
+        $payload = $this->ticketRow($ticket) + [
+            'description' => (string) $ticket->description,
+            'recent_replies' => $replies,
+            'url' => '/ticket/'.$ticket->id,
+        ];
+
+        $lines = [
+            'Ticket #'.$ticket->id.': '.$ticket->subject,
+            'Status: '.$ticket->status.' · Priority: '.$ticket->priority,
+            'Assignee: '.($ticket->assignedTo?->name ?? 'sin asignar'),
+            'Description: '.mb_substr(trim((string) $ticket->description), 0, 400),
+        ];
+
+        return $this->structuredToolResult(implode("\n", $lines), $payload);
+    }
+
+    private function updateTicketStatus(int $teamId, User $user, array $input): string
+    {
+        $team = Team::withoutGlobalScopes()->find($teamId);
+        if (! $team || ! $team->hasModule('tickets'))
+        {
+            return 'Tickets module is not enabled for this team.';
+        }
+
+        $ticketId = (int) ($input['ticket_id'] ?? 0);
+        $status = (string) ($input['status'] ?? '');
+        if (! in_array($status, ['open', 'in_progress', 'waiting_client', 'closed'], true))
+        {
+            return 'status must be open, in_progress, waiting_client, or closed.';
+        }
+
+        $ticket = Ticket::withoutGlobalScopes()->where('team_id', $teamId)->find($ticketId);
+        if (! $ticket instanceof Ticket)
+        {
+            return "Ticket with id {$ticketId} not found.";
+        }
+
+        if (! Gate::forUser($user)->allows('update', $ticket))
+        {
+            return 'You do not have permission to update this ticket.';
+        }
+
+        $data = ['status' => $status];
+        if ($status === 'closed')
+        {
+            $data['closed_at'] = now();
+        } elseif ($ticket->status === 'closed')
+        {
+            $data['closed_at'] = null;
+        }
+
+        $ticket->update($data);
+
+        return $this->truncate('Ticket #'.$ticket->id.' status set to '.$status.'.');
+    }
+
+    private function assignTicket(int $teamId, User $user, array $input): string
+    {
+        $team = Team::withoutGlobalScopes()->find($teamId);
+        if (! $team || ! $team->hasModule('tickets'))
+        {
+            return 'Tickets module is not enabled for this team.';
+        }
+
+        $ticketId = (int) ($input['ticket_id'] ?? 0);
+        $ticket = Ticket::withoutGlobalScopes()->where('team_id', $teamId)->find($ticketId);
+        if (! $ticket instanceof Ticket)
+        {
+            return "Ticket with id {$ticketId} not found.";
+        }
+
+        if (! Gate::forUser($user)->allows('update', $ticket))
+        {
+            return 'You do not have permission to assign this ticket.';
+        }
+
+        if ((bool) ($input['clear'] ?? false))
+        {
+            $ticket->update([
+                'assigned_to' => null,
+                'status' => $ticket->status === 'closed' ? 'closed' : 'open',
+            ]);
+
+            return $this->truncate('Ticket #'.$ticket->id.' unassigned.');
+        }
+
+        $assigneeId = isset($input['user_id']) ? (int) $input['user_id'] : 0;
+        if ($assigneeId < 1 && ! empty($input['assignee_email']))
+        {
+            $email = trim((string) $input['assignee_email']);
+            $assignee = User::query()
+                ->whereHas('teams', fn ($q) => $q->where('teams.id', $teamId))
+                ->where('email', $email)
+                ->first();
+            $assigneeId = $assignee ? (int) $assignee->id : 0;
+        }
+
+        if ($assigneeId < 1)
+        {
+            return 'Provide user_id or assignee_email (from list_team_users), or clear=true to unassign.';
+        }
+
+        $assignee = User::query()
+            ->whereHas('teams', fn ($q) => $q->where('teams.id', $teamId))
+            ->whereKey($assigneeId)
+            ->first();
+        if (! $assignee instanceof User)
+        {
+            return 'That user is not on this team.';
+        }
+
+        $ticket->update([
+            'assigned_to' => $assignee->id,
+            'status' => $ticket->status === 'closed' ? 'in_progress' : ($ticket->status === 'open' ? 'in_progress' : $ticket->status),
+        ]);
+
+        return $this->truncate('Ticket #'.$ticket->id.' assigned to '.$assignee->name.' (id '.$assignee->id.').');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function ticketRow(Ticket $ticket): array
+    {
+        return [
+            'id' => (int) $ticket->id,
+            'subject' => (string) $ticket->subject,
+            'status' => (string) $ticket->status,
+            'priority' => (string) $ticket->priority,
+            'requester' => (string) ($ticket->user?->name ?? ''),
+            'assignee' => (string) ($ticket->assignedTo?->name ?? ''),
+            'updated_at' => optional($ticket->updated_at)?->toDateTimeString(),
+            'url' => '/ticket/'.$ticket->id,
+        ];
+    }
+
     private function listTemplates(int $teamId): string
     {
         $templates = Template::withoutGlobalScopes()
@@ -3285,6 +5689,394 @@ class AssistantToolsService
         })->implode("\n");
 
         return "Campaign messages (News):\n".$lines;
+    }
+
+    private function createPaidAd(int $teamId, User $user, array $input): string
+    {
+        if (! Gate::forUser($user)->allows('create', PaidAdCampaign::class))
+        {
+            return 'No tienes permiso para crear publicidad.';
+        }
+
+        $team = Team::withoutGlobalScopes()->find($teamId);
+        if (! $team instanceof Team || ! $team->hasModule('paid_ads'))
+        {
+            return 'Este equipo no tiene el módulo de publicidad activo.';
+        }
+
+        $platforms = $this->adPlatformsFromInput($input['platforms'] ?? '');
+        if ($platforms === [])
+        {
+            return 'Elegí la plataforma: Google Ads, ChatGPT o las dos.';
+        }
+
+        $name = trim((string) ($input['name'] ?? ''));
+        if (mb_strlen($name) < 3)
+        {
+            return 'El anuncio necesita un nombre.';
+        }
+
+        $objective = $this->adObjectiveFromInput((string) ($input['objective'] ?? ''));
+        if ($objective === null)
+        {
+            return 'Elegí el objetivo: tráfico, leads, ventas, reconocimiento, interacción o app.';
+        }
+
+        $amount = $input['budget_amount'] ?? null;
+        if (! is_numeric($amount) || (float) $amount <= 0)
+        {
+            return 'Decí el presupuesto, mayor que cero.';
+        }
+
+        $budgetType = strtolower(trim((string) ($input['budget_type'] ?? 'daily')));
+        if (! in_array($budgetType, ['daily', 'lifetime'], true))
+        {
+            $budgetType = match (Str::lower(Str::ascii($budgetType)))
+            {
+                'diario', 'day' => 'daily',
+                'total', 'vida' => 'lifetime',
+                default => 'daily',
+            };
+        }
+
+        $currency = strtoupper(trim((string) ($input['currency'] ?? 'EUR')));
+        if (! in_array($currency, ['EUR', 'USD', 'ARS'], true))
+        {
+            return 'La moneda tiene que ser EUR, USD o ARS.';
+        }
+
+        $connections = AdPlatformConnection::query()
+            ->where('team_id', $teamId)
+            ->where('status', AdConnectionStatus::Active->value)
+            ->whereIn('platform', $platforms)
+            ->get();
+
+        $connected = $connections->map(fn (AdPlatformConnection $connection) => $connection->platform->value)->all();
+        $missing = array_values(array_diff($platforms, $connected));
+        if ($missing !== [])
+        {
+            $labels = array_map(
+                fn (string $platform) => AdPlatform::tryFrom($platform)?->label() ?? $platform,
+                $missing,
+            );
+
+            return 'Falta conectar '.implode(' y ', $labels).' en Ads. El anuncio no se creó.';
+        }
+
+        $creative = array_filter([
+            'headline' => trim((string) ($input['headline'] ?? '')),
+            'body' => trim((string) ($input['body'] ?? '')),
+            'url' => trim((string) ($input['url'] ?? '')),
+        ], fn (string $value) => $value !== '');
+
+        $payload = [
+            'name' => $name,
+            'objective' => $objective,
+            'budget_type' => $budgetType,
+            'budget_amount' => round((float) $amount, 2),
+            'currency' => $currency,
+            'creative' => $creative,
+        ];
+        foreach (['start_at', 'end_at'] as $when)
+        {
+            $value = trim((string) ($input[$when] ?? ''));
+            if ($value !== '')
+            {
+                $payload[$when] = $value;
+            }
+        }
+
+        $campaign = app(\App\Services\PaidAds\PaidAdCampaignApiService::class)->create(
+            $team,
+            $user->id,
+            $payload,
+            $connections->pluck('id')->map(fn ($id) => (int) $id)->all(),
+            [],
+        );
+
+        $labels = $connections
+            ->map(fn (AdPlatformConnection $connection) => $connection->platform->label())
+            ->implode(' y ');
+        $url = rtrim((string) config('services.ads.url'), '/').'/campaigns/'.$campaign->id;
+
+        return 'Anuncio en borrador: '.$campaign->name.' (id: '.$campaign->id.') en '.$labels
+            .'. Presupuesto '.$payload['budget_amount'].' '.$currency.' '.($budgetType === 'daily' ? 'diario' : 'total')
+            .'. No está publicado. Revisalo en '.$url;
+    }
+
+    private function getPaidAdMetrics(int $teamId, User $user, array $input): string
+    {
+        if (! Gate::forUser($user)->allows('viewAny', PaidAdCampaign::class))
+        {
+            return 'No tienes permiso para ver las métricas de publicidad.';
+        }
+
+        $team = Team::withoutGlobalScopes()->find($teamId);
+        if (! $team instanceof Team || ! $team->hasModule('paid_ads'))
+        {
+            return 'Este equipo no tiene el módulo de publicidad activo.';
+        }
+
+        $requested = trim((string) ($input['platforms'] ?? 'all'));
+        $platforms = in_array(Str::lower(Str::ascii($requested)), ['', 'all', 'todas', 'todos'], true)
+            ? [AdPlatform::GoogleAds->value, AdPlatform::ChatGpt->value]
+            : $this->adPlatformsFromInput($requested);
+        if ($platforms === [])
+        {
+            return 'Elegí Google Ads, ChatGPT o las dos.';
+        }
+
+        $days = isset($input['days']) ? (int) $input['days'] : 7;
+        $days = max(1, min(90, $days));
+        $series = app(PaidAdMetricsAggregator::class)->dailySeries($teamId, $platforms, $days);
+        $totals = $series['totals'];
+        $ctr = $totals['impressions'] > 0
+            ? round(($totals['clicks'] / $totals['impressions']) * 100, 1)
+            : 0.0;
+        $labels = array_map(
+            fn (string $platform) => AdPlatform::tryFrom($platform)?->label() ?? $platform,
+            $platforms,
+        );
+        $title = implode(' y ', $labels).' · '.$days.' días';
+        $chart = [
+            'title' => $title,
+            'labels' => $series['labels'],
+            'series' => [
+                ['name' => 'Clics', 'data' => $series['clicks']],
+                ['name' => 'Impresiones', 'data' => $series['impressions']],
+            ],
+        ];
+
+        return $title.'. Clics: '.$totals['clicks'].'. Impresiones: '.$totals['impressions']
+            .'. Gasto: '.number_format($totals['spend'], 2, ',', '.').'. CTR: '.str_replace('.', ',', (string) $ctr).'%.'
+            ."\n".AssistantAdsChart::line($chart);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function adPlatformsFromInput(mixed $raw): array
+    {
+        $parts = is_array($raw) ? $raw : (preg_split('/,|\s+y\s+|\s+and\s+/i', (string) $raw) ?: []);
+        $platforms = [];
+        foreach ($parts as $part)
+        {
+            $key = trim(Str::lower(Str::ascii((string) $part)));
+            $platform = match (true)
+            {
+                $key === '' => null,
+                str_contains($key, 'chat') => AdPlatform::ChatGpt->value,
+                str_contains($key, 'google') || str_contains($key, 'adword') || str_contains($key, 'addword') => AdPlatform::GoogleAds->value,
+                $key === 'both' || $key === 'ambas' || $key === 'las dos' || $key === 'los dos' => 'both',
+                default => null,
+            };
+            if ($platform === 'both')
+            {
+                $platforms[] = AdPlatform::GoogleAds->value;
+                $platforms[] = AdPlatform::ChatGpt->value;
+            } elseif (is_string($platform))
+            {
+                $platforms[] = $platform;
+            }
+        }
+
+        return array_values(array_unique($platforms));
+    }
+
+    private function adObjectiveFromInput(string $raw): ?string
+    {
+        $key = trim(Str::lower(Str::ascii($raw)));
+
+        return match (true)
+        {
+            $key === '' => null,
+            str_contains($key, 'lead') => PaidAdObjective::Leads->value,
+            str_contains($key, 'venta') || str_contains($key, 'sale') || str_contains($key, 'conversion') => PaidAdObjective::Sales->value,
+            str_contains($key, 'recon') || str_contains($key, 'aware') || str_contains($key, 'marca') => PaidAdObjective::Awareness->value,
+            str_contains($key, 'interac') || str_contains($key, 'engage') => PaidAdObjective::Engagement->value,
+            str_contains($key, 'app') => PaidAdObjective::AppPromotion->value,
+            str_contains($key, 'traf') || $key === 'traffic' => PaidAdObjective::Traffic->value,
+            default => PaidAdObjective::tryFrom($key)?->value,
+        };
+    }
+
+    private function createAssistedNewsletter(int $teamId, User $user, array $input): string
+    {
+        $canCreate = $user->hasRole('admin') || $user->hasRole('root') || $user->can('message.create');
+        if (! $canCreate)
+        {
+            return 'You do not have permission to create campaign messages.';
+        }
+
+        $team = Team::withoutGlobalScopes()->find($teamId);
+        if (! $team instanceof Team)
+        {
+            return 'Team not found.';
+        }
+
+        if (! $team->hasModule('mailer'))
+        {
+            return 'Este equipo no tiene el mailer activo.';
+        }
+
+        $goalType = $this->newsletterGoalType((string) ($input['goal_type'] ?? ''));
+        if ($goalType === null)
+        {
+            return 'Elegí el tipo: Newsletter, Lanzamiento, Promoción, Reactivar, Evento, Bienvenida u Otro.';
+        }
+
+        $goal = trim((string) ($input['goal'] ?? ''));
+        if (mb_strlen($goal) < 10)
+        {
+            return 'Contá qué tienen que lograr con este News (al menos 10 caracteres).';
+        }
+
+        $cta = trim((string) ($input['cta'] ?? ''));
+        if (mb_strlen($cta) < 3)
+        {
+            return 'Decí qué tiene que hacer el lector.';
+        }
+
+        $audience = trim((string) ($input['audience'] ?? ''));
+        if (mb_strlen($audience) < 10)
+        {
+            return 'Contá a quién le hablamos (al menos 10 caracteres).';
+        }
+
+        $offer = trim((string) ($input['offer'] ?? ''));
+        if (mb_strlen($offer) < 10)
+        {
+            return 'Contá la novedad o la oferta (al menos 10 caracteres).';
+        }
+
+        $tone = $this->newsletterTone((string) ($input['tone'] ?? ''));
+        if ($tone === null)
+        {
+            return 'Elegí el tono: Cercano, Profesional, Urgente o Educativo.';
+        }
+
+        $categoryResolution = $this->resolveContactCategoryIdsFromInput($teamId, $input);
+        if ($categoryResolution['error'] !== null)
+        {
+            return $categoryResolution['error'];
+        }
+
+        $contactStatusName = isset($input['contact_status_name']) ? trim((string) $input['contact_status_name']) : '';
+        $contactStatusId = null;
+        if ($contactStatusName !== '')
+        {
+            $contactStatus = ContactStatus::query()->where('name', $contactStatusName)->first()
+                ?? ContactStatus::query()->whereRaw('LOWER(name) = ?', [strtolower($contactStatusName)])->first();
+            if ($contactStatus === null)
+            {
+                return "CRM contact status \"{$contactStatusName}\" not found. Use list_contact_statuses for exact names.";
+            }
+            $contactStatusId = $contactStatus->id;
+        }
+
+        $brief = [
+            'goal_type' => $goalType,
+            'goal' => $goal,
+            'cta' => $cta,
+            'audience' => $audience,
+            'offer' => $offer,
+            'tone' => $tone,
+        ];
+        foreach (['benefits', 'urgency', 'url', 'avoid'] as $optional)
+        {
+            $value = trim((string) ($input[$optional] ?? ''));
+            if ($value !== '')
+            {
+                $brief[$optional] = $value;
+            }
+        }
+
+        try
+        {
+            $generated = app(\App\Services\Mail\MailerNewsGenerationService::class)->generate($team, $brief, true);
+        } catch (\RuntimeException $exception)
+        {
+            return $exception->getMessage() !== ''
+                ? $exception->getMessage()
+                : 'No se pudo generar el News. Probá de nuevo.';
+        }
+
+        $name = trim((string) ($generated['name'] ?? ''));
+        $text = trim((string) ($generated['text'] ?? ''));
+        $html = trim((string) ($generated['html'] ?? ''));
+        if (mb_strlen($name) < 3 || mb_strlen($text) < 3 || $html === '')
+        {
+            return 'La IA no devolvió un News completo. Probá de nuevo.';
+        }
+        if (mb_strlen($text) > 255)
+        {
+            $text = mb_substr($text, 0, 255);
+        }
+
+        $send = filter_var($input['send'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
+        $message = Message::withoutGlobalScopes()->create([
+            'team_id' => $teamId,
+            'name' => $name,
+            'type_id' => 1,
+            'contact_status_id' => $contactStatusId,
+            'template_id' => null,
+            'text' => $text,
+            'mail_html' => $html,
+            'status_id' => $send ? 1 : 0,
+            'show_unsubscribe' => 1,
+            'enable_open_tracking' => 1,
+            'enable_click_tracking' => 1,
+            'min_hours_between_emails' => 48,
+        ]);
+        $message->syncMessageCategories($categoryResolution['ids']);
+
+        $editUrl = url()->route('message.edit', $message->id);
+        $out = 'Newsletter creado: '.$message->name.' (id: '.$message->id.'). Vista previa: '.$text.'. '
+            .($send
+                ? 'El envío quedó activo.'
+                : 'El envío quedó pausado. No se envió.')
+            .' Revisalo en: '.$editUrl;
+
+        $suffix = "\n".AssistantCreatedMessageRedirect::SENTINEL_LINE_PREFIX.$message->id;
+        $maxMain = max(0, self::MAX_TOOL_RESULT_LENGTH - mb_strlen($suffix));
+        if (mb_strlen($out) > $maxMain)
+        {
+            $out = mb_substr($out, 0, max(0, $maxMain - 20))."\n...(truncated)";
+        }
+
+        return $out.$suffix;
+    }
+
+    private function newsletterGoalType(string $raw): ?string
+    {
+        $key = trim(Str::lower(Str::ascii($raw)));
+
+        return match ($key)
+        {
+            'newsletter', 'novedades' => 'newsletter',
+            'launch', 'lanzamiento' => 'launch',
+            'promo', 'promocion' => 'promo',
+            'reactivate', 'reactivar' => 'reactivate',
+            'event', 'evento' => 'event',
+            'onboarding', 'bienvenida' => 'onboarding',
+            'other', 'otro' => 'other',
+            default => null,
+        };
+    }
+
+    private function newsletterTone(string $raw): ?string
+    {
+        $key = trim(Str::lower(Str::ascii($raw)));
+
+        return match ($key)
+        {
+            'close', 'cercano' => 'close',
+            'professional', 'profesional' => 'professional',
+            'urgent', 'urgente' => 'urgent',
+            'educational', 'educativo' => 'educational',
+            default => null,
+        };
     }
 
     private function createMessage(int $teamId, User $user, array $input): string
@@ -4175,7 +6967,7 @@ class AssistantToolsService
         );
     }
 
-    private function createShopOrder(int $teamId, array $input): string
+    private function createShopOrder(int $teamId, User $user, array $input): string
     {
         if (! $this->teamHasProductsModule($teamId))
         {
@@ -4186,6 +6978,12 @@ class AssistantToolsService
         if (! $team)
         {
             return 'Team not found.';
+        }
+
+        $client = trim((string) ($input['client'] ?? ''));
+        if ($client !== '')
+        {
+            return $this->createClientShopOrder($team, $user, $input, $client);
         }
 
         $lines = $this->shopQuoteLines($input);
@@ -4236,6 +7034,182 @@ class AssistantToolsService
         }
 
         return implode("\n", $chunks);
+    }
+
+    private function createClientShopOrder(Team $team, User $user, array $input, string $client): string
+    {
+        $lookup = $this->queryMeansSameContact($client)
+            ? ['contact_id' => $this->sameContactId((int) $team->id)]
+            : ['query' => $client];
+        $contact = $this->resolveContactForTools((int) $team->id, $user, $lookup);
+        if (! $contact instanceof Contact)
+        {
+            return $contact;
+        }
+
+        $resolved = [];
+        foreach ($this->clientOrderRows($input) as $row)
+        {
+            $line = $this->resolveClientOrderLine((int) $team->id, $row);
+            if (is_string($line))
+            {
+                return $line;
+            }
+            $resolved[] = $line;
+        }
+
+        if ($resolved === [])
+        {
+            return 'Each product needs a name.';
+        }
+
+        $asQuote = filter_var($input['quote'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $order = app(ShopBriefOrderService::class)->createBlank($team, (int) $contact->id);
+        if ($asQuote)
+        {
+            $order->notes = 'Presupuesto armado desde el asistente.';
+            $order->save();
+        }
+        app(ShopOrderItemsService::class)->sync($order, $resolved);
+        $order->refresh();
+
+        $who = trim($contact->name.' '.($contact->surname ?? ''));
+        $chunks = [
+            ($asQuote ? 'Presupuesto armado para ' : 'Pedido abierto para ').$who.'.',
+            'Order number: '.$order->order_number,
+        ];
+        foreach ($order->metadata['items'] ?? [] as $item)
+        {
+            if (! is_array($item))
+            {
+                continue;
+            }
+            $chunks[] = ($item['name'] ?? 'Producto').': '.($item['quantity'] ?? 1).' x '.($item['unit_price'] ?? 0);
+        }
+        $chunks[] = 'Total: '.$order->total_amount;
+
+        return implode("\n", $chunks);
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return list<array{name: string, quantity: float, variant: string}>
+     */
+    private function clientOrderRows(array $input): array
+    {
+        $rows = $input['products'] ?? [];
+        if (! is_array($rows))
+        {
+            return [];
+        }
+
+        $lines = [];
+        foreach ($rows as $row)
+        {
+            if (! is_array($row))
+            {
+                continue;
+            }
+            $name = trim((string) ($row['name'] ?? ''));
+            $quantity = is_numeric($row['quantity'] ?? null) ? (float) $row['quantity'] : 1.0;
+            if ($name === '' || $quantity <= 0)
+            {
+                continue;
+            }
+            $lines[] = [
+                'name' => $name,
+                'quantity' => $quantity,
+                'variant' => trim((string) ($row['variant'] ?? '')),
+            ];
+        }
+
+        return $lines;
+    }
+
+    /**
+     * @param  array{name: string, quantity: float, variant: string}  $row
+     * @return array<string, mixed>|string
+     */
+    private function resolveClientOrderLine(int $teamId, array $row): array|string
+    {
+        $name = $row['name'];
+        $product = Product::withoutGlobalScope('team')
+            ->where('team_id', $teamId)
+            ->where(function ($query) use ($name): void
+            {
+                $query->where('name', $name)->orWhere('name', 'like', '%'.$name.'%');
+            })
+            ->with(['variants.optionValues.option', 'category'])
+            ->orderByRaw('case when name = ? then 0 else 1 end', [$name])
+            ->first();
+
+        if (! $product instanceof Product)
+        {
+            return $name.': not in the shop.';
+        }
+
+        $quantity = max(1, (int) round($row['quantity']));
+        $variants = $product->variants;
+        if ($variants->isEmpty())
+        {
+            return [
+                'product_id' => $product->id,
+                'name' => $product->name,
+                'quantity' => $quantity,
+            ];
+        }
+
+        $asked = Str::lower(Str::ascii($row['variant']));
+        $match = null;
+        if ($asked !== '')
+        {
+            $match = $variants->first(function (ProductVariant $variant) use ($asked): bool
+            {
+                $label = Str::lower(Str::ascii($variant->optionLabel()));
+                $sku = Str::lower(Str::ascii((string) $variant->sku));
+
+                return ($label !== '' && ($label === $asked || str_contains($label, $asked)))
+                    || ($sku !== '' && ($sku === $asked || str_contains($sku, $asked)));
+            });
+            if (! $match instanceof ProductVariant)
+            {
+                return $product->name.' no tiene la variante "'.$row['variant'].'". Variantes: '.$this->variantChoices($variants).'.';
+            }
+        } elseif ($variants->count() === 1)
+        {
+            $match = $variants->first();
+        } else
+        {
+            return $product->name.' tiene variantes. Elegí una: '.$this->variantChoices($variants).'.';
+        }
+
+        if (! $match instanceof ProductVariant)
+        {
+            return $product->name.' tiene variantes. Elegí una: '.$this->variantChoices($variants).'.';
+        }
+
+        return [
+            'product_id' => $product->id,
+            'variant_id' => $match->id,
+            'name' => $match->displayName($product->name),
+            'quantity' => $quantity,
+            'unit_price' => $match->currentSellingPrice(),
+        ];
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, ProductVariant>  $variants
+     */
+    private function variantChoices($variants): string
+    {
+        return $variants
+            ->map(function (ProductVariant $variant): string
+            {
+                $label = $variant->optionLabel();
+
+                return $label !== '' ? $label : (string) ($variant->sku ?: '#'.$variant->id);
+            })
+            ->implode(', ');
     }
 
     /**

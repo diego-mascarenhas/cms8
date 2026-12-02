@@ -522,8 +522,8 @@ class WeeklyWorkPlanTest extends TestCase
             ->assertSee('ti-target', false)
             ->assertDontSee('ti-arrow-left', false)
             ->assertDontSee(__('app.weekly_plan_strategy_advance'), false)
-            ->assertSee('col-12', false)
-            ->assertDontSee('col-md-6', false);
+            ->assertSee('data-strategy-item="storytelling"', false)
+            ->assertSee('col-12" data-strategy-item="storytelling"', false);
 
         $this->get(route('strategy.level', ['level' => 2]))
             ->assertOk()

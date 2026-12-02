@@ -214,7 +214,7 @@ class InvoiceShowDocumentLinksTest extends TestCase
             ->assertSee('22-07-2026', false)
             ->assertSee(__('Due Date'), false)
             ->assertSee('30717198561', false)
-            ->assertSee($taxStatus->name, false)
+            ->assertSee($taxStatus->label(), false)
             ->assertSee('MercadoPago', false)
             ->assertSee(__('invoice_payment.type'), false);
     }

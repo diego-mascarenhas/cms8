@@ -4,11 +4,13 @@ namespace App\Services;
 
 use App\Models\CalendarEvent;
 use App\Models\Contact;
+use App\Models\Enterprise;
 use App\Models\Invoice;
 use App\Models\Opportunity;
 use App\Models\Post;
 use App\Models\Product;
 use App\Models\Prompt;
+use App\Models\Service;
 use App\Models\Team;
 use App\Models\Ticket;
 use App\Models\User;
@@ -110,6 +112,15 @@ class AssistantToolAuthorizationService
         'list_contact_categories' => ['viewAny', Contact::class],
         'list_contact_statuses' => ['viewAny', Contact::class],
         'search_contacts' => ['viewAny', Contact::class],
+        'search_clients' => ['viewAny', Enterprise::class],
+        'get_sentiment_summary' => ['viewAny', Contact::class],
+        'list_contacts_by_sentiment' => ['viewAny', Contact::class],
+        'get_intent_summary' => ['viewAny', Contact::class],
+        'list_contacts_by_intent' => ['viewAny', Contact::class],
+        'list_pipeline_contacts' => ['viewAny', Contact::class],
+        'get_contact_last_touch' => ['viewAny', Contact::class],
+        'summarize_client_conversation' => ['viewAny', Contact::class],
+        'list_contacts_by_last_touch' => ['viewAny', Contact::class],
         'create_contact' => ['create', Contact::class],
         'get_contact_categories' => ['viewAny', Contact::class],
         'assign_contact_to_category' => ['update', Contact::class],
@@ -119,6 +130,9 @@ class AssistantToolAuthorizationService
         'list_calendar_events' => ['viewAny', CalendarEvent::class],
         'update_calendar_event' => ['update', CalendarEvent::class],
         'create_ticket' => ['create', Ticket::class],
+        'list_tickets' => ['viewAny', Ticket::class],
+        'search_tickets' => ['viewAny', Ticket::class],
+        'get_ticket' => ['viewAny', Ticket::class],
         'list_opportunity_stages' => ['viewAny', Opportunity::class],
         'create_opportunity' => ['create', Opportunity::class],
         'list_templates' => ['viewAny', Prompt::class],
@@ -137,6 +151,9 @@ class AssistantToolAuthorizationService
         'get_financial_projection' => ['viewAny', Invoice::class],
         'get_financial_category_breakdown' => ['viewAny', Invoice::class],
         'run_financial_growth_scenario' => ['viewAny', Invoice::class],
+        'get_invoice_summary' => ['viewAny', Invoice::class],
+        'list_invoices' => ['viewAny', Invoice::class],
+        'list_services' => ['viewAny', Service::class],
     ];
 
     /**
@@ -151,7 +168,21 @@ class AssistantToolAuthorizationService
         'search_tasks',
         'list_task_statuses',
         'update_task_status',
+        'list_projects',
+        'update_project',
+        'update_project_status',
         'add_ticket_response',
+        'update_ticket_status',
+        'assign_ticket',
+        'list_client_hosting',
+        'list_hosting_plans',
+        'switch_client_hosting_plan',
+        'create_assisted_newsletter',
+        'create_paid_ad',
+        'get_paid_ad_metrics',
+        'send_contact_outreach',
+        'send_client_access_link',
+        'send_order_whatsapp_quote',
     ];
 
     public function prepareTeamContext(User $user, int $teamId): void
@@ -186,6 +217,13 @@ class AssistantToolAuthorizationService
         }
 
         $this->prepareTeamContext($user, $teamId);
+
+        // Jetstream/Spatie "client" may still Gate::allow Contact viewAny/create for
+        // their own record — that must not unlock staff CRM tools (list_team_users, etc.).
+        if ($user->actsAsClientOnTeam($user->currentTeam))
+        {
+            return false;
+        }
 
         return Gate::forUser($user)->allows('viewAny', Contact::class)
             && Gate::forUser($user)->allows('create', Contact::class);
@@ -451,5 +489,197 @@ class AssistantToolAuthorizationService
     private function whatsappCustomerDenialMessage(): string
     {
         return 'Esa acción no está disponible en este chat. Pedile a alguien del equipo que la complete en Humano.';
+    }
+
+    /**
+     * Static rule metadata for the /permissions matrix (group, policy, surfaces).
+     *
+     * @param  list<string>  $definedNames
+     * @return list<array{
+     *     name: string,
+     *     group: string,
+     *     group_label: string,
+     *     rule: string,
+     *     ability: ?string,
+     *     model: ?string,
+     *     surfaces: array{staff_backend_api: string, whatsapp_customer: string, catalog_flow: string}
+     * }>
+     */
+    public function toolRuleCatalog(array $definedNames): array
+    {
+        $names = array_values(array_unique(array_filter(
+            $definedNames,
+            fn ($name) => is_string($name) && $name !== '',
+        )));
+        sort($names);
+
+        $catalog = [];
+        foreach ($names as $name)
+        {
+            $catalog[] = $this->describeToolRule($name);
+        }
+
+        return $catalog;
+    }
+
+    /**
+     * @return array{
+     *     name: string,
+     *     group: string,
+     *     group_label: string,
+     *     rule: string,
+     *     ability: ?string,
+     *     model: ?string,
+     *     surfaces: array{staff_backend_api: string, whatsapp_customer: string, catalog_flow: string}
+     * }
+     */
+    public function describeToolRule(string $toolName): array
+    {
+        if (in_array($toolName, self::ALWAYS_ALLOWED_TOOLS, true))
+        {
+            return $this->toolRuleRow(
+                $toolName,
+                'always',
+                'Siempre permitidas',
+                'Disponible para cualquier miembro resuelto del equipo (perfil, flujo, reply WhatsApp).',
+                null,
+                null,
+                'Permitida (misma regla session/Sanctum).',
+                'Permitida si está en allowlist de cliente WhatsApp o siempre.',
+                'Solo si entra en el allowlist de catálogo/embudo.',
+            );
+        }
+
+        if (in_array($toolName, self::WHATSAPP_CART_TOOLS, true))
+        {
+            return $this->toolRuleRow(
+                $toolName,
+                'whatsapp_cart',
+                'Carrito / catálogo WhatsApp',
+                'Abierta en canales de venta WhatsApp (sin exigir ProductPolicy al cliente).',
+                null,
+                null,
+                'Permitida en staff y API de usuario.',
+                'Permitida (allowlist cliente).',
+                'Núcleo del allowlist de catálogo.',
+            );
+        }
+
+        if (in_array($toolName, self::CMS_READ_TOOLS, true))
+        {
+            return $this->toolRuleRow(
+                $toolName,
+                'cms_read',
+                'CMS lectura',
+                'Lectura CMS en todos los canales; el tool filtra contenido publicado para no-managers.',
+                null,
+                null,
+                'Permitida.',
+                'Permitida (allowlist cliente).',
+                'No incluida en catálogo estrecho.',
+            );
+        }
+
+        if (isset(self::TOOL_POLICY[$toolName]))
+        {
+            [$ability, $modelClass] = self::TOOL_POLICY[$toolName];
+            $short = class_basename($modelClass);
+
+            return $this->toolRuleRow(
+                $toolName,
+                'policy',
+                'Policy Laravel',
+                sprintf('%sPolicy::%s (Gate::forUser) — backend Blade/Livewire y API Sanctum usan la misma policy.', $short, $ability),
+                $ability,
+                $modelClass,
+                'Permitida si Gate/policy lo permite en el currentTeam.',
+                in_array($toolName, self::WHATSAPP_INBOUND_CUSTOMER_TOOLS, true)
+                    ? 'Permitida vía allowlist de cliente WhatsApp (no evalúa Spatie del comprador).'
+                    : 'Denegada en hilo cliente WhatsApp salvo allowlist.',
+                in_array($toolName, self::CATALOG_SALES_CONTACT_TOOLS, true)
+                    ? 'Incluida en embudo/catálogo WhatsApp.'
+                    : 'Omitida en flujo catálogo (schemas staff no se envían).',
+            );
+        }
+
+        if (in_array($toolName, self::STAFF_CRM_TOOLS, true))
+        {
+            return $this->toolRuleRow(
+                $toolName,
+                'staff_crm',
+                'Staff CRM',
+                'hasFullAssistantToolAccess: admin/root, pivot admin/editor/collaborator, o Contact viewAny+create.',
+                null,
+                null,
+                'Permitida solo con perfil staff CRM completo.',
+                'Denegada (no está en allowlist de cliente).',
+                'Omitida en catálogo.',
+            );
+        }
+
+        if (in_array($toolName, self::WHATSAPP_INBOUND_CUSTOMER_TOOLS, true))
+        {
+            return $this->toolRuleRow(
+                $toolName,
+                'whatsapp_customer',
+                'Cliente WhatsApp',
+                'Allowlist de inbound customer; en staff cae a “sin regla explícita” (permitida).',
+                null,
+                null,
+                'Sin mapping policy/staff → permitida por defecto en denyReasonForTool.',
+                'Permitida (allowlist).',
+                'Solo contact tools de catálogo si aplica.',
+            );
+        }
+
+        return $this->toolRuleRow(
+            $toolName,
+            'unmapped',
+            'Sin regla explícita',
+            'No está en always/cart/CMS/policy/staff — denyReasonForTool la deja pasar; exposedToolNames la incluye para staff.',
+            null,
+            null,
+            'Permitida (default open).',
+            'Denegada salvo que esté en allowlist de cliente.',
+            'Omitida salvo allowlist de catálogo.',
+        );
+    }
+
+    /**
+     * @param  class-string|null  $modelClass
+     * @return array{
+     *     name: string,
+     *     group: string,
+     *     group_label: string,
+     *     rule: string,
+     *     ability: ?string,
+     *     model: ?string,
+     *     surfaces: array{staff_backend_api: string, whatsapp_customer: string, catalog_flow: string}
+     * }
+     */
+    private function toolRuleRow(
+        string $name,
+        string $group,
+        string $groupLabel,
+        string $rule,
+        ?string $ability,
+        ?string $modelClass,
+        string $staffSurface,
+        string $whatsappSurface,
+        string $catalogSurface,
+    ): array {
+        return [
+            'name' => $name,
+            'group' => $group,
+            'group_label' => $groupLabel,
+            'rule' => $rule,
+            'ability' => $ability,
+            'model' => $modelClass !== null ? class_basename($modelClass) : null,
+            'surfaces' => [
+                'staff_backend_api' => $staffSurface,
+                'whatsapp_customer' => $whatsappSurface,
+                'catalog_flow' => $catalogSurface,
+            ],
+        ];
     }
 }

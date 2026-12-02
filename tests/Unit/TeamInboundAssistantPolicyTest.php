@@ -546,7 +546,7 @@ class TeamInboundAssistantPolicyTest extends TestCase
         }
     }
 
-    public function test_estimator_with_saved_card_is_paid_without_subscription(): void
+    public function test_estimator_with_saved_card_still_needs_subscription_when_catalog_is_paid(): void
     {
         config([
             'humano_pricing.plan_access_team_ids' => [],
@@ -558,11 +558,13 @@ class TeamInboundAssistantPolicyTest extends TestCase
             'pm_type' => 'card',
             'pm_last_four' => '4242',
         ]);
+        $this->consumeAppTrial($team, 'estimator');
 
         $access = app(AssistantSubscriptionService::class)->accessForCatalog($team, 'estimator');
 
-        $this->assertTrue($access['active']);
-        $this->assertSame('paid', $access['status']);
+        // Paid catalogs unlock via subscription (or complimentary whitelist), not card-on-file alone.
+        $this->assertFalse($access['active']);
+        $this->assertSame('expired', $access['status']);
     }
 
     private function consumeAppTrial(Team $team, string $catalog): void

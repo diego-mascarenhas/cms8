@@ -241,6 +241,8 @@ class ExpenseController extends Controller
         $data['documentFlow']['page_title'] = 'Editar proforma';
         $data['documentFlow']['subtitle'] = 'Sustituí el número y los importes por la factura del proveedor, y guardá el gasto.';
         $data['documentFlow']['submit_label'] = 'Guardar factura';
+        $storedSupplierDocument = app(ManualInvoiceDocumentService::class)->storedRelativePath($invoice);
+        $data['supplierDocumentName'] = is_string($storedSupplierDocument) ? basename($storedSupplierDocument) : '';
 
         return view('expense.create', $data);
     }
@@ -743,6 +745,18 @@ class ExpenseController extends Controller
             $documentFile,
             $teamId,
         );
+
+        if ($documentFile instanceof UploadedFile)
+        {
+            $detectedData = array_merge(
+                $detectedData,
+                ExpenseDocumentDetectionService::documentKind(
+                    $detectedData,
+                    $documentFile->getClientOriginalName(),
+                    $documentFile->getMimeType(),
+                ),
+            );
+        }
 
         return response()->json([
             'success' => true,

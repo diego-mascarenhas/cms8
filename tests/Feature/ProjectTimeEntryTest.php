@@ -149,6 +149,7 @@ class ProjectTimeEntryTest extends TestCase
             'responsible_id' => $user->id,
             'board_id' => $board->id,
             'status_id' => ProjectStatus::STATUS_APPROVED,
+            'discount' => null,
             'name' => 'Dashboard Innovación — 4 secciones',
             'real_name' => 'Dashboard Innovación — 4 secciones',
             'data' => [
@@ -167,6 +168,8 @@ class ProjectTimeEntryTest extends TestCase
             ],
         ]));
 
+        $project->participants()->syncWithoutDetaching([$user->id]);
+
         return [$user, $project];
     }
 
@@ -181,6 +184,7 @@ class ProjectTimeEntryTest extends TestCase
         $collaborator = User::factory()->create();
         $team->users()->attach($collaborator, ['role' => 'editor']);
         $collaborator->forceFill(['current_team_id' => $team->id])->save();
+        $project->participants()->syncWithoutDetaching([$admin->id, $collaborator->id]);
 
         $statusId = TaskStatus::query()->orderBy('id')->value('id');
         $task = Task::withoutGlobalScopes()->create([

@@ -75,4 +75,15 @@ class AssistantCustomerTextTest extends TestCase
         $this->assertStringNotContainsString('**', $stripped);
         $this->assertTrue(AssistantCustomerText::looksLikeToolStall($stripped));
     }
+
+    public function test_strips_function_calls_xml_and_detects_tool_name(): void
+    {
+        $raw = 'Hola, te muestro lo que tenemos disponible. Déjame traerte el catálogo: <function_calls> [{"tool_name": "list_product_catalog", "parameters": {}}] </function_calls> <function_calls> [{"tool_name": "';
+
+        $this->assertSame('list_product_catalog', AssistantCustomerText::leakedToolName($raw));
+        $stripped = AssistantCustomerText::stripMachineMarkers($raw);
+        $this->assertStringNotContainsString('function_calls', $stripped);
+        $this->assertStringNotContainsString('list_product_catalog', $stripped);
+        $this->assertTrue(AssistantCustomerText::looksLikeToolStall($stripped));
+    }
 }

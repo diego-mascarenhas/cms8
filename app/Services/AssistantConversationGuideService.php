@@ -17,7 +17,7 @@ class AssistantConversationGuideService
     /**
      * @return array{title: string, copy: string, flow_routing_key: string|null, items: list<array{label: string, message: string}>, placeholders: list<string>}
      */
-    public function forTeam(?int $teamId, ?string $flowRoutingKey = null, ?string $teamName = null): array
+    public function forTeam(?int $teamId, ?string $flowRoutingKey = null, ?string $teamName = null, ?string $nextExample = null): array
     {
         $title = trim((string) $teamName);
         if ($title === '')
@@ -26,12 +26,51 @@ class AssistantConversationGuideService
         }
 
         $key = $flowRoutingKey !== null ? trim($flowRoutingKey) : '';
-        if ($key !== '' && $teamId !== null)
+        $guide = $key !== '' && $teamId !== null
+            ? $this->flowGuide($teamId, $key, $title)
+            : $this->rootGuide($teamId, $title);
+
+        $example = is_string($nextExample) ? trim($nextExample) : '';
+        if ($example !== '')
         {
-            return $this->flowGuide($teamId, $key, $title);
+            $guide['placeholders'] = array_values(array_unique([$example, ...$guide['placeholders']]));
         }
 
-        return $this->rootGuide($teamId, $title);
+        return $guide;
+    }
+
+    /**
+     * First suggested step in an assistant reply, as a composer example.
+     */
+    public function exampleFromAssistantReply(string $content): ?string
+    {
+        $content = trim($content);
+        if ($content === '')
+        {
+            return null;
+        }
+
+        foreach (preg_split("/\r\n|\n|\r/", $content) ?: [] as $line)
+        {
+            $line = trim((string) $line);
+            if (! preg_match('/^(?:[-*]|\d+\.)\s+(.+)$/u', $line, $matches))
+            {
+                continue;
+            }
+
+            $action = trim((string) preg_replace('/[*_]+/u', '', $matches[1]));
+            if ($action === '')
+            {
+                continue;
+            }
+
+            $first = mb_substr($action, 0, 1);
+            $rest = mb_substr($action, 1);
+
+            return 'Ej.: '.mb_strtolower($first).$rest;
+        }
+
+        return null;
     }
 
     /**
@@ -39,21 +78,11 @@ class AssistantConversationGuideService
      */
     private function rootGuide(?int $teamId, string $teamName): array
     {
-        $items = $this->promptSuggestions($teamId, null, 6);
-        if ($items === [])
-        {
-            $items = [
-                ['label' => 'Pedí tu estado de cuenta', 'message' => 'Quiero ver el estado de cuenta'],
-                ['label' => 'Gestioná tus servicios', 'message' => 'Quiero gestionar mis servicios'],
-                ['label' => 'Consultá la audiencia', 'message' => 'Quiero consultar la audiencia'],
-                ['label' => 'Hacé un seguimiento', 'message' => 'Quiero hacer un seguimiento'],
-                ['label' => 'Consultanos lo que necesites', 'message' => 'Necesito ayuda'],
-            ];
-        }
+        $items = $this->dailyWorkItems();
 
         return [
             'title' => $teamName,
-            'copy' => 'Podés decirlo con tus palabras.',
+            'copy' => 'La operativa del día, en una frase.',
             'flow_routing_key' => null,
             'items' => $items,
             'placeholders' => $this->placeholdersFor(null),
@@ -135,14 +164,39 @@ class AssistantConversationGuideService
                 'Ej.: marcá como hecha la tarea de seguimiento',
             ],
             'assistant_campanas' => [
-                'Ej.: ¿cómo viene la campaña de abril?',
-                'Ej.: pausá la campaña de reactivación',
+                'Ej.: listá las campañas activas del equipo',
+                'Ej.: creá un newsletter para la categoría Clientes',
+                'Ej.: pausá el envío de la campaña de reactivación',
+                'Ej.: listá las plantillas de email y activá la de bienvenida',
+                'Ej.: ¿quiénes están en List60 para contactar hoy?',
                 'Ej.: mostrame el rendimiento del último envío',
             ],
             'assistant_hosting' => [
+                'Ej.: ¿qué suscripciones de hosting tiene Acme?',
+                'Ej.: mostrame los planes disponibles para acme.com',
+                'Ej.: pasá acme.com al plan Business anual',
                 'Ej.: ¿cómo está el hosting de acme.com?',
-                'Ej.: renovamos el plan de hosting de Acme',
                 'Ej.: revisá el uso de disco del servidor',
+            ],
+            'assistant_tickets', 'tickets' => [
+                'Ej.: ¿qué tickets tengo abiertos?',
+                'Ej.: buscá el ticket de la campaña que no envía',
+                'Ej.: mostrame el detalle del ticket 128',
+                'Ej.: asigname el ticket 128 a María',
+                'Ej.: cerrá el ticket 128',
+            ],
+            'assistant_administracion', 'administracion', 'admin' => [
+                'Ej.: ¿cuánto nos deben en facturas impagas?',
+                'Ej.: ¿quiénes tienen facturas vencidas?',
+                'Ej.: resumen de sentimiento del equipo',
+                'Ej.: ¿quiénes quieren comprar?',
+                'Ej.: ¿a quiénes no contactamos en 30 días?',
+                'Ej.: ¿cuándo me contactó el cliente Ana?',
+                'Ej.: listá el hosting de Toro Logística',
+                'Ej.: ¿qué tickets están sin asignar?',
+                'Ej.: mandale un email a Ana con el recordatorio de pago',
+                'Ej.: enviá a Ana el acceso al portal por WhatsApp',
+                'Ej.: mandá la cotización del pedido 42 por WhatsApp',
             ],
             'seguimiento', 'primer_contacto', 'alta' => [
                 'Ej.: armá un seguimiento para este lead',
@@ -160,13 +214,39 @@ class AssistantConversationGuideService
                 'Ej.: pedí confirmación de la reunión',
             ],
             default => [
-                'Ej.: quiero ver cómo viene la facturación de este mes',
-                'Ej.: ¿cómo están mis servicios este mes?',
-                'Ej.: mostrame la audiencia activa',
-                'Ej.: armá un seguimiento para este lead',
-                'Ej.: necesito ayuda con un cliente',
+                'Ej.: cargá esta factura del proveedor',
+                'Ej.: mandale un email a Ana por el saldo',
+                'Ej.: resumí la charla con el cliente',
+                'Ej.: agendá una cita con Ana mañana a las 15',
+                'Ej.: abrí un pedido para Ana con la remera roja talle M',
+                'Ej.: hacé un presupuesto para Ana',
+                'Ej.: armá el newsletter de este mes',
+                'Ej.: mostrame las métricas de Google Ads',
+                'Ej.: mostrame los productos del catálogo',
+                'Ej.: pasame el informe de finanzas del mes',
+                'Ej.: mostrame los leads y los que están en seguimiento',
             ],
         };
+    }
+
+    /**
+     * @return list<array{label: string, message: string}>
+     */
+    private function dailyWorkItems(): array
+    {
+        return [
+            ['label' => 'Cargar una factura', 'message' => 'Quiero cargar una factura de un proveedor'],
+            ['label' => 'Mostrar productos', 'message' => 'Mostrame los productos del catálogo'],
+            ['label' => 'Informe de finanzas', 'message' => 'Pasame el informe de finanzas: facturas impagas, vencidas y cómo cierra el mes'],
+            ['label' => 'Leads y seguimiento', 'message' => 'Mostrame los leads y los que están en seguimiento, con su estado emocional y su intención'],
+            ['label' => 'Escribirle a un cliente', 'message' => 'Quiero mandarle un email o un WhatsApp a un cliente'],
+            ['label' => 'Resumir una charla', 'message' => 'Resumí la charla con un cliente'],
+            ['label' => 'Agendar cita o actividad', 'message' => 'Agendá una cita y registrá la actividad con un cliente'],
+            ['label' => 'Abrir un pedido', 'message' => 'Abrí un pedido para un cliente y sumale un producto con su variante'],
+            ['label' => 'Hacer un presupuesto', 'message' => 'Quiero hacer un presupuesto para un cliente'],
+            ['label' => 'Armar un newsletter', 'message' => 'Quiero crear un newsletter'],
+            ['label' => 'Publicidad y métricas', 'message' => 'Quiero crear una publicidad en Google Ads y ver las métricas'],
+        ];
     }
 
     /**

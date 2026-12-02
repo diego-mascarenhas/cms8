@@ -1285,14 +1285,17 @@ class ProjectController extends Controller
     public function updateStatus(Request $request, string $id)
     {
         $project = Project::findOrFail($id);
-        $this->authorize('update', $project);
 
         if ((int) $project->status_id === ProjectStatus::STATUS_INVOICED)
         {
+            $this->authorize('view', $project);
+
             return redirect()
                 ->route('project.show', $project->id)
                 ->with('error', __('An invoiced project cannot change status.'));
         }
+
+        $this->authorize('update', $project);
 
         if (! $project->isBudgetContentLocked())
         {

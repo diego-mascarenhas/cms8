@@ -158,7 +158,7 @@ class ChatAssistantReplyForcedPromptTest extends TestCase
         $this->assertNotContains('get_account_report', $service->lastToolNames);
         $this->assertNotContains('create_message', $service->lastToolNames);
         $this->assertNotContains('send_whatsapp_message', $service->lastToolNames);
-        $this->assertLessThan(16, count($service->lastToolNames));
+        $this->assertLessThan(18, count($service->lastToolNames));
         $this->assertStringContainsString('Vendé el catálogo real.', $service->lastInstructions);
         $this->assertStringContainsString('No vuelvas a listar el catálogo', $service->lastInstructions);
         $this->assertStringContainsString('assign_contact_to_category', $service->lastInstructions);

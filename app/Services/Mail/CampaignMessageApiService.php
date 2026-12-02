@@ -286,11 +286,13 @@ class CampaignMessageApiService
         $opened = (int) ($message->opened_count ?? 0);
         $openRate = $this->openRate($opened, $delivered, $sent);
         $team->loadMissing('settings');
+        $sender = $message->resolvedMailerSender($team);
 
         return [
             'id' => $message->id,
             'name' => $message->name,
-            'sender_name' => $message->resolvedMailerSender($team)['from_name'],
+            'sender_name' => $sender['from_name'],
+            'sender_email' => $sender['from_address'],
             'status' => $this->listStatus($message),
             'contact_categories' => $this->formatContactCategories($message),
             'contact_categories_label' => $message->contactCategoriesLabel(),

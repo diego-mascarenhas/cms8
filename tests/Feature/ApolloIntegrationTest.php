@@ -162,10 +162,11 @@ class ApolloIntegrationTest extends TestCase
         $contact = Contact::withoutGlobalScopes()->where('team_id', $user->currentTeam->id)->latest('id')->first();
         $this->assertNotNull($contact);
         $this->assertSame('VP Sales', $contact->title);
-        $this->assertNull($contact->person_id);
+        $this->assertNotNull($contact->person_id);
         $enrichment = PersonEnrichment::query()->where('external_id', 'apollo-person-123')->first();
         $this->assertNotNull($enrichment);
         $this->assertSame('apollo', $enrichment->source);
+        $this->assertSame((int) $contact->person_id, (int) $enrichment->person_id);
         $this->assertSame('Acme Inc', $enrichment->payload['organization_name'] ?? null);
     }
 

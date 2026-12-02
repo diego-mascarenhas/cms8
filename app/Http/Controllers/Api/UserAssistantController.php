@@ -39,10 +39,11 @@ class UserAssistantController extends Controller
         AssistantConversationGuideService $guideService,
     ): JsonResponse {
         $request->validate([
-            'message' => 'nullable|required_without_all:image,audio|string|max:16000',
+            'message' => 'nullable|required_without_all:image,audio,attachment|string|max:16000',
             'prompt_key' => 'nullable|string|max:255',
             'image' => 'nullable|file|mimes:jpeg,jpg,png,gif,webp,bmp,svg|max:20480',
             'audio' => 'nullable|file|mimes:mp3,wav,m4a,webm,ogg,mp4,mpeg|max:25600',
+            'attachment' => 'nullable|file|max:25600',
             'respond_with_voice' => 'nullable|boolean',
         ], [
             'image.mimes' => __('El archivo debe ser una imagen (JPG, PNG, GIF, WebP, BMP o SVG).'),
@@ -80,6 +81,13 @@ class UserAssistantController extends Controller
         $message = trim((string) $request->input('message', ''));
         $image = $request->file('image');
         $audio = $request->file('audio');
+        $attachment = $request->file('attachment');
+        if ($attachment instanceof UploadedFile)
+        {
+            $this->storeAssistantUpload($attachment);
+            $note = '📎 Documento adjunto: '.$attachment->getClientOriginalName();
+            $message = $message !== '' ? $message."\n\n".$note : $note;
+        }
         $respondWithVoice = $request->boolean('respond_with_voice');
         $teamIdInt = (int) $teamId;
 
@@ -127,7 +135,6 @@ class UserAssistantController extends Controller
             );
 
             $active = $conversationContext->getAssistantConversationForUser($user->id, $teamIdInt);
-            $flowKey = $active?->assistant_tool_flow_routing_key;
 
             $payload = [
                 'success' => true,
@@ -135,7 +142,12 @@ class UserAssistantController extends Controller
                 'routed_to' => $result['routed_to'] ?? null,
                 'attachments' => $userAttachments,
                 'conversation' => $active ? $conversationContext->conversationPayload($active) : null,
-                'guide' => $guideService->forTeam($teamIdInt, is_string($flowKey) ? $flowKey : null, $team->name),
+                'guide' => $guideService->forTeam(
+                    $teamIdInt,
+                    $active?->assistant_tool_flow_routing_key,
+                    $team->name,
+                    $guideService->exampleFromAssistantReply((string) ($result['response'] ?? '')),
+                ),
             ];
             if (! empty($result['audio_base64']))
             {
@@ -192,8 +204,6 @@ class UserAssistantController extends Controller
         );
 
         $active = $conversationContext->getAssistantConversationForUser($user->id, $teamIdInt);
-        $flowKey = $active?->assistant_tool_flow_routing_key
-            ?? ($replyResponse['assistant_flow_routing_key'] ?? null);
 
         $payload = [
             'success' => true,
@@ -201,7 +211,12 @@ class UserAssistantController extends Controller
             'routed_to' => $replyResponse['routed_to'] ?? null,
             'assistant_attachments' => $assistantAttachments,
             'conversation' => $active ? $conversationContext->conversationPayload($active) : null,
-            'guide' => $guideService->forTeam($teamIdInt, is_string($flowKey) ? $flowKey : null, $team->name),
+            'guide' => $guideService->forTeam(
+                $teamIdInt,
+                $active?->assistant_tool_flow_routing_key,
+                $team->name,
+                $guideService->exampleFromAssistantReply($assistantText),
+            ),
         ];
 
         if ($respondWithVoice && $assistantText !== '' && config('ai.providers.eleven.key'))

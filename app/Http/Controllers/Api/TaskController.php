@@ -821,7 +821,7 @@ class TaskController extends Controller
     {
         $task = Task::findOrFail($id);
 
-        if ($task->responsible_id !== $request->user()->id && ! $request->user()->hasRole(['admin', 'root']))
+        if (! $this->userMayTrackTime($request->user()))
         {
             return response()->json([
                 'success' => false,
@@ -898,7 +898,7 @@ class TaskController extends Controller
     {
         $task = Task::findOrFail($id);
 
-        if ($task->responsible_id !== $request->user()->id && ! $request->user()->hasRole(['admin', 'root']))
+        if (! $this->userMayTrackTime($request->user()))
         {
             return response()->json([
                 'success' => false,
@@ -957,6 +957,16 @@ class TaskController extends Controller
                 ],
             ],
         ]);
+    }
+
+    private function userMayTrackTime(User $user): bool
+    {
+        if ($user->hasAnyRole(['admin', 'root', 'collaborator', 'employee', 'developer', 'technical', 'editor']))
+        {
+            return true;
+        }
+
+        return ! $user->hasRole('client');
     }
 
     private function collaboratorSeesProjectTasks(User $user): bool
@@ -1259,7 +1269,8 @@ class TaskController extends Controller
             ], 403);
         }
 
-        if (array_key_exists('due_date', $validated) && $this->dueDateIsAfterProjectEnd($validated['due_date'], $task->project()->value('date_end')))
+        $projectEnd = $task->project()->withoutGlobalScopes()->value('date_end');
+        if (array_key_exists('due_date', $validated) && $this->dueDateIsAfterProjectEnd($validated['due_date'], $projectEnd))
         {
             return response()->json([
                 'success' => false,

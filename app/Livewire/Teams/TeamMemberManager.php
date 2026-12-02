@@ -118,7 +118,10 @@ class TeamMemberManager extends JetstreamTeamMemberManager
 
         if ($search !== '')
         {
-            SearchNormalizer::applyColumnsNavbarConditions($query, ['name', 'email'], $search);
+            $query->where(function ($builder) use ($search): void
+            {
+                SearchNormalizer::applyColumnsNavbarConditions($builder, ['name', 'email'], $search);
+            });
         }
 
         return $query->with(['ownedTeams' => function ($builder): void

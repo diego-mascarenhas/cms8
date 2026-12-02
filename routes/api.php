@@ -266,6 +266,9 @@ Route::post('task-complete-by-context-key', [TaskController::class, 'taskComplet
 
 Route::middleware('auth.api')->group(function ()
 {
+    Route::get('/roles-permissions', [RolePermissionController::class, 'index']);
+    Route::get('/permissions', [RolePermissionController::class, 'index']);
+
     Route::get('projects/funnel/chat-prompt', [ProjectFunnelController::class, 'showChatPrompt'])
         ->name('api.projects.funnel.chat-prompt.show');
     Route::put('projects/funnel/chat-prompt', [ProjectFunnelController::class, 'updateChatPrompt'])
@@ -844,11 +847,12 @@ Route::middleware('auth.api')->group(function ()
     Route::post('assistant/conversations/activate', [ChatController::class, 'activateAssistantConversation'])->name('api.assistant.conversations.activate');
     Route::post('assistant/conversations/close', [ChatController::class, 'closeAssistantConversation'])->name('api.assistant.conversations.close');
     Route::post('assistant/reset-context', [ChatController::class, 'resetAssistantContext'])->name('api.assistant.reset-context');
+
+    Route::get('sections/{key}', [\App\Http\Controllers\Api\SectionListController::class, 'show'])
+        ->name('api.sections.show');
 });
 
 Route::post('/register-application', [LicenseController::class, 'register']);
-
-Route::get('/roles-permissions', [RolePermissionController::class, 'index']);
 
 // Team API routes protected by team token
 Route::middleware('team.token')->prefix('team')->group(function ()
