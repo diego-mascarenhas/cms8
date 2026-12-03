@@ -2123,7 +2123,7 @@ class ChatController extends Controller
         }
 
         $phoneQuery = preg_replace('/\D/', '', (string) $request->query('q', '')) ?? '';
-        $listIndex = strlen($phoneQuery) >= 4
+        $listIndex = strlen($phoneQuery) >= 3
             ? $this->filterWhatsAppIndexByPhone($index, $phoneQuery)
             : $index;
 

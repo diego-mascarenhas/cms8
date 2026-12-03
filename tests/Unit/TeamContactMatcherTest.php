@@ -98,6 +98,8 @@ class TeamContactMatcherTest extends TestCase
 
         $this->assertCount(1, $results);
         $this->assertSame('Pepe', $results->first()->name);
+        $this->assertCount(1, $matcher->search($team->id, '678'));
+        $this->assertCount(0, $matcher->search($team->id, '67'));
     }
 
     public function test_find_existing_requires_surname_when_provided(): void

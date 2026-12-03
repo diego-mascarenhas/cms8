@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Conversation;
 use App\Models\Team;
 use App\Models\User;
+use App\Models\WhatsAppChatArchive;
 use Database\Seeders\CountrySeeder;
 use Database\Seeders\LanguageSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -127,6 +128,54 @@ class ApiChatWhatsAppListPaginationTest extends TestCase
         $response->assertOk();
         $response->assertJsonPath('total', 1);
         $this->assertSame(['34600000001'], $this->phonesIn($response->json('contacts')));
+    }
+
+    public function test_three_digit_phone_fragment_finds_a_chat_past_the_first_page(): void
+    {
+        [$token] = $this->inboxWithConversations(5);
+
+        $response = $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/chat/whatsapp-list?limit=2&q=001');
+
+        $response->assertOk();
+        $response->assertJsonPath('total', 1);
+        $this->assertSame(['34600000001'], $this->phonesIn($response->json('contacts')));
+    }
+
+    public function test_two_digit_query_does_not_filter_the_list_by_phone(): void
+    {
+        [$token] = $this->inboxWithConversations(5);
+
+        $response = $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/chat/whatsapp-list?limit=2&q=00');
+
+        $response->assertOk();
+        $response->assertJsonPath('total', 5);
+        $this->assertSame(['34600000005', '34600000004'], $this->phonesIn($response->json('contacts')));
+    }
+
+    public function test_archived_phone_fragment_stays_in_the_archived_list(): void
+    {
+        [$token, $user] = $this->inboxWithConversations(5);
+
+        WhatsAppChatArchive::factory()->create([
+            'team_id' => $user->currentTeam->id,
+            'phone' => '34600000001',
+        ]);
+
+        $archived = $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/chat/whatsapp-list?archived=1&limit=2&q=001');
+
+        $archived->assertOk();
+        $archived->assertJsonPath('total', 1);
+        $this->assertSame(['34600000001'], $this->phonesIn($archived->json('contacts')));
+
+        $inbox = $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/chat/whatsapp-list?limit=2&q=001');
+
+        $inbox->assertOk();
+        $inbox->assertJsonPath('total', 0);
+        $this->assertSame([], $this->phonesIn($inbox->json('contacts')));
     }
 
     public function test_list_keeps_the_later_activity_across_both_directions(): void

@@ -111,7 +111,7 @@ class TeamContactMatcher
                     ->orWhereRaw(SearchNormalizer::contactFullNameLowerSql($connection).' like ?', [$term])
                     ->orWhereRaw(SearchNormalizer::contactTextColumnLowerSql('email', $connection).' like ?', [$term]);
 
-                if (strlen($phoneDigits) >= 4)
+                if (strlen($phoneDigits) >= 3)
                 {
                     $builder->orWhereRaw(SearchNormalizer::contactPhoneLikeSql($connection).' like ?', ['%'.$phoneDigits.'%']);
                 }
