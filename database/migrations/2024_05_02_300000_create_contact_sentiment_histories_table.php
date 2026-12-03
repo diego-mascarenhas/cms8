@@ -12,6 +12,7 @@ return new class extends Migration
         {
             $table->id();
             $table->foreignId('contact_id')->constrained('contacts')->onDelete('cascade');
+            $table->index(['contact_id', 'id'], 'contact_sentiment_histories_contact_id_idx');
             $table->unsignedTinyInteger('sentiment_id');
             $table->foreign('sentiment_id')->references('id')->on('contact_sentiments')->onDelete('restrict');
             $table->foreignId('intent_id')->nullable()->constrained('contact_intents')->nullOnDelete();
