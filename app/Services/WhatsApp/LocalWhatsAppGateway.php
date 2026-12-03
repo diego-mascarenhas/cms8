@@ -95,17 +95,19 @@ class LocalWhatsAppGateway implements WhatsAppGateway
             $cleanFrom = $teamNumber !== null && $teamNumber !== '' ? preg_replace('/[^0-9]/', '', (string) $teamNumber) : '';
         }
 
-        Conversation::create([
-            'message_sid' => $messageSid,
-            'channel' => 'whatsapp',
-            'from' => $cleanFrom,
-            'to' => $cleanTo,
-            'body' => $message,
-            'status' => 'sent',
-            'direction' => 'outbound',
-            'user_id' => $userId ?? auth()->id(),
-            'metadata' => array_merge($metadata ?? [], ['source' => 'local_whatsapp']),
-        ]);
+        Conversation::query()->firstOrCreate(
+            ['message_sid' => $messageSid],
+            [
+                'channel' => 'whatsapp',
+                'from' => $cleanFrom,
+                'to' => $cleanTo,
+                'body' => $message,
+                'status' => 'sent',
+                'direction' => 'outbound',
+                'user_id' => $userId ?? auth()->id(),
+                'metadata' => array_merge($metadata ?? [], ['source' => 'local_whatsapp']),
+            ],
+        );
 
         $this->recordWhatsAppAttempt($cleanTo, $message, null, true);
 
