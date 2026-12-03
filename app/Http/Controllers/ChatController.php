@@ -64,6 +64,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use InvalidArgumentException;
@@ -269,7 +270,6 @@ class ChatController extends Controller
         // Every conversation asks the team for the same handful of settings.
         $team->loadMissing('settings');
 
-        $query = $this->conversationQueryForTeam();
         $teamNumber = preg_replace('/[^0-9]/', '', (string) $team->getWhatsAppFrom());
         $allowedPhones = $this->allowedExternalPhonesForChat();
         $inboundPolicy = app(TeamInboundAssistantPolicy::class);
@@ -278,28 +278,18 @@ class ChatController extends Controller
         $unread = [];
         $phones = [];
 
-        $collect = function (Collection $rows) use (&$lastAt, &$phones): void
+        foreach ($this->whatsAppInboxLastActivity($teamNumber) as $row)
         {
-            foreach ($rows as $row)
+            $digits = preg_replace('/[^0-9]/', '', $this->normalizePhoneForList((string) $row->phone));
+            if ($digits === '')
             {
-                $digits = preg_replace('/[^0-9]/', '', $this->normalizePhoneForList((string) $row->phone));
-                if ($digits === '')
-                {
-                    continue;
-                }
-                $timestamp = strtotime((string) $row->last_at) ?: 0;
-                if (! isset($lastAt[$digits]) || $timestamp > $lastAt[$digits])
-                {
-                    $lastAt[$digits] = $timestamp;
-                }
-                $phones[$digits] ??= $this->normalizePhoneForList((string) $row->phone);
+                continue;
             }
-        };
+            $lastAt[$digits] = strtotime((string) $row->last_at) ?: 0;
+            $phones[$digits] = $this->normalizePhoneForList((string) $row->phone);
+        }
 
-        $collect($this->whatsAppConversationAggregate($query, 'inbound', 'from'));
-        $collect($this->whatsAppConversationAggregate($query, 'outbound', 'to'));
-
-        foreach ($this->whatsAppConversationAggregate($query, 'inbound', 'from', unreadOnly: true) as $row)
+        foreach ($this->whatsAppInboxUnread($teamNumber) as $row)
         {
             $digits = preg_replace('/[^0-9]/', '', $this->normalizePhoneForList((string) $row->phone));
             if ($digits !== '')
@@ -392,25 +382,63 @@ class ChatController extends Controller
     }
 
     /**
-     * One grouped row per counterpart phone: its latest message time, or its unread tally.
+     * Latest activity per counterpart, one index scan per direction.
      *
-     * @param  \Illuminate\Database\Eloquent\Builder<\App\Models\Conversation>  $query
-     * @return Collection<int, object{phone: string, last_at: ?string, unread: int}>
+     * Inbound rows keep the contact in "from" and the team number in "to".
+     * Outbound rows are the reverse. Grouping each side on its own column lets
+     * Postgres walk conversations_inbound_party_idx and conversations_outbound_party_idx.
+     *
+     * @return Collection<int, object{phone: string, last_at: ?string}>
      */
-    private function whatsAppConversationAggregate($query, string $direction, string $column, bool $unreadOnly = false): Collection
+    private function whatsAppInboxLastActivity(string $teamNumber): Collection
     {
-        $scoped = (clone $query)->where('direction', $direction);
-        if ($unreadOnly)
-        {
-            $scoped->where('status', 'received');
-        }
+        $grammar = Conversation::query()->getQuery()->getGrammar();
+        $from = $grammar->wrap('from');
+        $to = $grammar->wrap('to');
 
-        $base = $scoped->toBase();
-        $wrapped = $base->getGrammar()->wrap($column);
+        $inbound = Conversation::query()
+            ->where('channel', 'whatsapp')
+            ->where('direction', 'inbound')
+            ->whereNull('deleted_at')
+            ->where('to', $teamNumber)
+            ->selectRaw("{$from} as phone, MAX(created_at) as last_at")
+            ->groupBy('from');
 
-        return $base
-            ->selectRaw("{$wrapped} as phone, MAX(created_at) as last_at, COUNT(*) as unread")
-            ->groupBy($column)
+        $outbound = Conversation::query()
+            ->where('channel', 'whatsapp')
+            ->where('direction', 'outbound')
+            ->whereNull('deleted_at')
+            ->where('from', $teamNumber)
+            ->selectRaw("{$to} as phone, MAX(created_at) as last_at")
+            ->groupBy('to');
+
+        return DB::query()
+            ->fromSub($inbound->unionAll($outbound), 'threads')
+            ->selectRaw('phone, MAX(last_at) as last_at')
+            ->groupBy('phone')
+            ->get()
+            ->filter(fn ($row) => (string) $row->phone !== '')
+            ->values();
+    }
+
+    /**
+     * Unread stays separate: status is not in the activity indexes, so counting it
+     * in the same scan would make Postgres read every message body.
+     *
+     * @return Collection<int, object{phone: string, unread: int}>
+     */
+    private function whatsAppInboxUnread(string $teamNumber): Collection
+    {
+        $from = Conversation::query()->getQuery()->getGrammar()->wrap('from');
+
+        return Conversation::query()
+            ->where('channel', 'whatsapp')
+            ->where('direction', 'inbound')
+            ->where('status', 'received')
+            ->whereNull('deleted_at')
+            ->where('to', $teamNumber)
+            ->selectRaw("{$from} as phone, COUNT(*) as unread")
+            ->groupBy('from')
             ->get()
             ->filter(fn ($row) => (string) $row->phone !== '')
             ->values();
