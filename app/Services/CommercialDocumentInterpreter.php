@@ -562,7 +562,7 @@ class CommercialDocumentInterpreter
                 {
                     $rows[] = $row;
                     $pending = [];
-                    if (count($rows) >= 2000)
+                    if (count($rows) >= 4000)
                     {
                         break;
                     }
@@ -577,13 +577,16 @@ class CommercialDocumentInterpreter
                 $pending = [];
             }
 
-            $row = $this->pricedRow($line);
-            if ($row !== null)
+            $found = $this->pricedRows($line);
+            if ($found !== [])
             {
-                $rows[] = $row;
-                if (count($rows) >= 2000)
+                foreach ($found as $row)
                 {
-                    break;
+                    $rows[] = $row;
+                    if (count($rows) >= 4000)
+                    {
+                        break 2;
+                    }
                 }
 
                 continue;
@@ -605,7 +608,7 @@ class CommercialDocumentInterpreter
         if ($pending !== [])
         {
             $row = $this->pricedRow(implode(' ', $pending));
-            if ($row !== null && count($rows) < 2000)
+            if ($row !== null && count($rows) < 4000)
             {
                 $rows[] = $row;
             }
@@ -1163,32 +1166,46 @@ class CommercialDocumentInterpreter
      */
     private function pricedRow(string $line): ?array
     {
+        return $this->pricedRows($line)[0] ?? null;
+    }
+
+    /**
+     * @return list<array{code: string, name: string, cost: float, quantity: null, unit: null, barcode: ?string, oem: null}>
+     */
+    private function pricedRows(string $line): array
+    {
         $line = trim(preg_replace('/[ \t]+/', ' ', $line) ?? $line);
-        // LISTA REVENTA prints "$1229,98". Older sheets omit the dollar sign.
-        $price = '(?:\$\s*)?(?:\d{1,3}(?:\.\d{3})+,\d{2}|\d{1,3}(?:,\d{3})+\.\d{2}|\d+[.,]\d{2})';
-        if (preg_match('/^(\d{5,14})\s+(.+?)\s+('.$price.')(?:\s+('.$price.'))?$/u', $line, $match) !== 1)
+        // LISTA REVENTA prints "$1229,98" or "$1296,184". A layout extract puts two products on one line.
+        $price = '(?:\$\s*)?(?:\d{1,3}(?:\.\d{3})+,\d{2,4}|\d{1,3}(?:,\d{3})+\.\d{2,4}|\d+[.,]\d{2,4})';
+        $pattern = '/(?:^|\s)(\d{5,14})\s+(.+?)\s+('.$price.')(?:\s+'.$price.')?(?=\s+\d{5,14}\s|\s*$)/u';
+        if (preg_match_all($pattern, $line, $matches, PREG_SET_ORDER) < 1)
         {
-            return null;
+            return [];
         }
 
-        $name = trim($match[2]);
-        $cost = $this->number($match[3]);
-        if ($name === '' || $cost === null)
+        $rows = [];
+        foreach ($matches as $match)
         {
-            return null;
+            $name = trim($match[2]);
+            $cost = $this->number($match[3]);
+            if ($name === '' || $cost === null)
+            {
+                continue;
+            }
+
+            $code = $match[1];
+            $rows[] = [
+                'code' => $code,
+                'name' => $name,
+                'cost' => $cost,
+                'quantity' => null,
+                'unit' => null,
+                'barcode' => strlen($code) >= 8 ? $code : null,
+                'oem' => null,
+            ];
         }
 
-        $code = $match[1];
-
-        return [
-            'code' => $code,
-            'name' => $name,
-            'cost' => $cost,
-            'quantity' => null,
-            'unit' => null,
-            'barcode' => strlen($code) >= 8 ? $code : null,
-            'oem' => null,
-        ];
+        return $rows;
     }
 
     public function promptFor(string $text, ?int $teamId = null): string
