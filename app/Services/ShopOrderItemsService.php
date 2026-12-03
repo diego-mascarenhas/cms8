@@ -15,6 +15,10 @@ class ShopOrderItemsService
     {
         $metadata = is_array($order->metadata) ? $order->metadata : [];
         $items = is_array($metadata['items'] ?? null) ? $metadata['items'] : [];
+        $quotes->prepareCatalogTranslations((int) $order->team_id, array_values(array_filter(
+            $items,
+            fn (mixed $row): bool => is_array($row),
+        )));
         $synced = [];
 
         foreach ($items as $row)

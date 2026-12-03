@@ -314,6 +314,8 @@ class OrderController extends Controller
         }
 
         $this->authorize('update', $order);
+        ignore_user_abort(true);
+        set_time_limit(180);
 
         $items->refreshPrices($order, $quotes);
         $order->refresh()->load(['contact', 'currency', 'store']);

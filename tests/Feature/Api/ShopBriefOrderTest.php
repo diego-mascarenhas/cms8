@@ -12,6 +12,7 @@ use App\Models\ProductVariant;
 use App\Models\User;
 use App\Services\AssistantToolsService;
 use App\Services\EstimatorProductQuoteService;
+use App\Services\ProductNameTranslator;
 use Database\Seeders\ContactStatusSeeder;
 use Database\Seeders\CurrencySeeder;
 use Database\Seeders\LanguageSeeder;
@@ -55,7 +56,7 @@ class ShopBriefOrderTest extends TestCase
         {
             $mock->shouldReceive('quote')->once()->andReturnUsing(function (string $brief, $team): array
             {
-                return (new EstimatorProductQuoteService)->present($team, [
+                return (new EstimatorProductQuoteService(app(ProductNameTranslator::class)))->present($team, [
                     'title' => 'Pedido',
                     'summary' => 'Tres espárragos.',
                     'lines' => [
@@ -312,6 +313,75 @@ class ShopBriefOrderTest extends TestCase
         $order->refresh();
         $this->assertSame($product->id, $order->metadata['items'][0]['product_id'] ?? null);
         $this->assertSame(840.0, (float) $order->total_amount);
+    }
+
+    public function test_refresh_prices_matches_an_english_name_through_its_spanish_translation(): void
+    {
+        [, $team, $token] = $this->adminWithShopModules();
+        $product = Product::factory()->create([
+            'team_id' => $team->id,
+            'name' => 'Paleta de cerdo',
+            'code' => 'CERDO-PALETA',
+            'price' => 1500,
+            'cost' => null,
+            'markup_percent' => null,
+        ]);
+        Product::factory()->create([
+            'team_id' => $team->id,
+            'name' => 'PAN RALLADO MAROLIO x500g',
+            'code' => 'PAN-1',
+            'price' => 800,
+            'cost' => null,
+            'markup_percent' => null,
+        ]);
+        Product::factory()->create([
+            'team_id' => $team->id,
+            'name' => 'PAN RALLADO RIERA x500g',
+            'code' => 'PAN-2',
+            'price' => 900,
+            'cost' => null,
+            'markup_percent' => null,
+        ]);
+        $this->app->instance(ProductNameTranslator::class, new class extends ProductNameTranslator
+        {
+            public function spanishNames(array $names): array
+            {
+                $spanish = [
+                    'PORK SHOULDER' => 'paleta de cerdo',
+                    'BREAD CRUMBS' => 'pan rallado',
+                ];
+                $translated = [];
+                foreach ($names as $name)
+                {
+                    $translated[$name] = $spanish[$name] ?? $name;
+                }
+
+                return $translated;
+            }
+        });
+        $order = Order::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'order_number' => 'PED-TRANSLATE1',
+            'total_amount' => 0,
+            'payment_status' => 'pending',
+            'delivery_status' => 'processing',
+            'metadata' => [
+                'source' => 'shop_brief',
+                'items' => [
+                    ['product_id' => null, 'name' => 'PORK SHOULDER', 'quantity' => 1, 'unit_price' => 0, 'line_total' => 0],
+                    ['product_id' => null, 'name' => 'BREAD CRUMBS', 'quantity' => 1, 'unit_price' => 0, 'line_total' => 0],
+                ],
+            ],
+        ]);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/shop/orders/'.$order->id.'/refresh-prices')
+            ->assertOk()
+            ->assertJsonPath('data.items.0.product_id', $product->id)
+            ->assertJsonPath('data.items.0.name', 'Paleta de cerdo')
+            ->assertJsonPath('data.items.0.unit_price', 1500)
+            ->assertJsonPath('data.items.1.product_id', null)
+            ->assertJsonPath('data.total_amount', 1500);
     }
 
     public function test_a_contact_from_another_team_is_rejected(): void

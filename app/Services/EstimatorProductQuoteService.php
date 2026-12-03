@@ -6,12 +6,23 @@ use App\Models\Product;
 use App\Models\Prompt;
 use App\Models\Team;
 use App\Support\AiTasks;
+use App\Support\SearchNormalizer;
+use Illuminate\Database\Eloquent\Builder;
 use RuntimeException;
 
 use function Laravel\Ai\agent;
 
 class EstimatorProductQuoteService
 {
+    /**
+     * Spanish names prepared for the lines that did not match as written.
+     *
+     * @var array<string, string>
+     */
+    private array $spanishByName = [];
+
+    public function __construct(private ProductNameTranslator $names) {}
+
     /**
      * Interpret a pasted product request into a priced quote. Nothing is stored.
      *
@@ -47,9 +58,14 @@ class EstimatorProductQuoteService
 
         $lines = [];
         $totalsByCurrency = [];
-        foreach ($this->linesFromSpec($spec) as $line)
+        $specLines = $this->linesFromSpec($spec);
+        foreach ($specLines as $index => $line)
         {
-            $line['code'] = $this->codeWrittenInBrief($line['code'], $brief);
+            $specLines[$index]['code'] = $this->codeWrittenInBrief($line['code'], $brief);
+        }
+        $this->prepareCatalogTranslations((int) $team->id, $specLines);
+        foreach ($specLines as $line)
+        {
             $product = $this->matchProduct((int) $team->id, $line);
             $quantity = $line['quantity'];
             $currency = $product?->currency?->code ? (string) $product->currency->code : '';
@@ -251,9 +267,46 @@ PROMPT;
     }
 
     /**
+     * Translate, in one pass, the lines that do not match the catalog as written.
+     *
+     * @param  list<array{name?: string, code?: string}>  $lines
+     */
+    public function prepareCatalogTranslations(int $teamId, array $lines): void
+    {
+        $pending = [];
+        foreach ($lines as $line)
+        {
+            $name = trim((string) ($line['name'] ?? ''));
+            if ($name === '' || array_key_exists($name, $this->spanishByName))
+            {
+                continue;
+            }
+
+            $matched = $this->matchProduct($teamId, [
+                'name' => $name,
+                'code' => trim((string) ($line['code'] ?? '')),
+            ], false);
+            if ($matched === null)
+            {
+                $pending[$name] = $name;
+            }
+        }
+
+        if ($pending === [])
+        {
+            return;
+        }
+
+        foreach ($this->names->spanishNames(array_values($pending)) as $source => $spanish)
+        {
+            $this->spanishByName[$source] = $spanish;
+        }
+    }
+
+    /**
      * @param  array{name: string, code: string}  $line
      */
-    private function matchProduct(int $teamId, array $line): ?Product
+    private function matchProduct(int $teamId, array $line, bool $translate = true): ?Product
     {
         $base = Product::query()->where('team_id', $teamId)->with('currency');
         $compact = strtoupper((string) preg_replace('/\s+/', '', $line['code']));
@@ -281,7 +334,69 @@ PROMPT;
             }
         }
 
-        return null;
+        if (! $translate)
+        {
+            return null;
+        }
+
+        return $this->matchTranslatedName($base, $line['name']);
+    }
+
+    /**
+     * @param  Builder<Product>  $base
+     */
+    private function matchTranslatedName(Builder $base, string $source): ?Product
+    {
+        $source = trim($source);
+        if ($source === '')
+        {
+            return null;
+        }
+
+        if (! array_key_exists($source, $this->spanishByName))
+        {
+            $translated = $this->names->spanishNames([$source]);
+            $this->spanishByName[$source] = $translated[$source] ?? $source;
+        }
+
+        $spanish = trim($this->spanishByName[$source]);
+        if ($spanish === '' || SearchNormalizer::normalize($spanish) === SearchNormalizer::normalize($source))
+        {
+            return null;
+        }
+
+        $exact = (clone $base)->whereRaw('LOWER(name) = LOWER(?)', [$spanish])->first();
+        if ($exact)
+        {
+            return $exact;
+        }
+
+        $tokens = SearchNormalizer::significantTokens($spanish);
+        $anchor = collect($tokens)->sortByDesc(fn (string $token): int => mb_strlen($token))->first();
+        if (! is_string($anchor) || $anchor === '')
+        {
+            return null;
+        }
+
+        $candidates = (clone $base)
+            ->whereRaw('LOWER(name) LIKE ?', ['%'.addcslashes($anchor, '%_').'%'])
+            ->limit(40)
+            ->get();
+        $hits = $candidates->filter(function (Product $product) use ($tokens): bool
+        {
+            $haystack = SearchNormalizer::normalize($product->name);
+            foreach ($tokens as $token)
+            {
+                if (! str_contains($haystack, $token))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        })->values();
+
+        return $hits->count() === 1 ? $hits->first() : null;
     }
 
     /**
