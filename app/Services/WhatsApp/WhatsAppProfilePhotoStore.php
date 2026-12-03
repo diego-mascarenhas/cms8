@@ -135,14 +135,27 @@ class WhatsAppProfilePhotoStore
             return;
         }
 
-        $target = public_path('storage/'.$relative);
-        $directory = dirname($target);
-        if (! File::isDirectory($directory))
+        $link = public_path('storage');
+        if (is_link($link) && ! is_dir($link))
         {
-            File::makeDirectory($directory, 0755, true);
+            return;
         }
 
-        File::put($target, $contents);
+        $target = public_path('storage/'.$relative);
+        $directory = dirname($target);
+
+        try
+        {
+            if (! File::isDirectory($directory))
+            {
+                File::makeDirectory($directory, 0755, true);
+            }
+
+            File::put($target, $contents);
+        } catch (\Throwable)
+        {
+            // The bytes are already on the public disk. A broken storage link must not blank the chat list.
+        }
     }
 
     /**
@@ -160,7 +173,6 @@ class WhatsAppProfilePhotoStore
             }
 
             $needed[] = $digits;
-            $this->markAttempted($teamId, $digits);
         }
 
         $needed = array_values(array_unique($needed));
@@ -169,7 +181,13 @@ class WhatsAppProfilePhotoStore
             return;
         }
 
-        $pictures = $gateway->fetchProfilePictures(array_slice($needed, 0, 8));
+        $batch = array_slice($needed, 0, 8);
+        foreach ($batch as $digits)
+        {
+            $this->markAttempted($teamId, $digits);
+        }
+
+        $pictures = $gateway->fetchProfilePictures($batch);
         foreach ($pictures as $digits => $picture)
         {
             if (! is_array($picture))

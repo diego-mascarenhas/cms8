@@ -801,7 +801,13 @@ class ChatController extends Controller
         $gateway = $this->getLocalGatewayForCurrentTeam();
         if ($missing !== [] && $gateway instanceof LocalWhatsAppGateway)
         {
-            $store->hydrateFromGateway($gateway, $teamId, $missing);
+            try
+            {
+                $store->hydrateFromGateway($gateway, $teamId, $missing);
+            } catch (\Throwable $exception)
+            {
+                report($exception);
+            }
         }
 
         foreach ($contacts as $contact)
