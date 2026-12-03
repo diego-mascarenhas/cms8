@@ -9,34 +9,46 @@ use App\Support\AiTasks;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
 use Laravel\Ai\AiManager;
+use Spatie\Image\Enums\Fit;
+use Spatie\Image\Image;
 
 use function Laravel\Ai\agent;
 
 class DocumentAiOcrService
 {
-    public function extractTextFromLocalFile(string $absolutePath, ?int $teamId = null): ?string
+    public const MAX_IMAGE_EDGE = 1600;
+
+    public function extractTextFromLocalFile(string $absolutePath, ?int $teamId = null, ?string $originalName = null): ?string
     {
-        return $this->extractWithUsage($absolutePath, $teamId)['text'];
+        return $this->extractWithUsage($absolutePath, $teamId, $originalName)['text'];
     }
 
     /**
      * @return array{text: ?string, usage: ?array{model: string, prompt_tokens: int, completion_tokens: int, total_tokens: int}}
      */
-    public function extractWithUsage(string $absolutePath, ?int $teamId = null): array
+    public function extractWithUsage(string $absolutePath, ?int $teamId = null, ?string $originalName = null): array
     {
         if (! is_file($absolutePath))
         {
             return ['text' => null, 'usage' => null];
         }
 
-        $ocrPrompt = 'Extract all visible text from this document or spare-part photo. Return only plain text, preserving line breaks. Include brand names, part numbers, OEM codes, and references exactly as printed.';
+        $prepared = $this->prepareImageForVision($absolutePath, $originalName);
+        $ocrPrompt = 'Extract all visible text from this document or spare-part photo. Return only plain text, preserving line breaks. Include brand names, part numbers, OEM codes, prices, and references exactly as printed.';
 
-        return $this->promptFile(
-            $absolutePath,
-            'You are an OCR engine. Return only extracted text.',
-            $ocrPrompt,
-            $teamId,
-        );
+        try
+        {
+            return $this->promptFile(
+                $prepared['path'],
+                'You are an OCR engine. Return only extracted text.',
+                $ocrPrompt,
+                $teamId,
+                $prepared['name'],
+            );
+        } finally
+        {
+            $this->forgetPreparedImage($prepared);
+        }
     }
 
     /**
@@ -49,7 +61,100 @@ class DocumentAiOcrService
         ?int $teamId = null,
         ?string $originalName = null,
     ): string {
-        return $this->completeFromResult($this->promptFile($absolutePath, $instructions, $prompt, $teamId, $originalName));
+        $prepared = $this->prepareImageForVision($absolutePath, $originalName);
+
+        try
+        {
+            return $this->completeFromResult($this->promptFile(
+                $prepared['path'],
+                $instructions,
+                $prompt,
+                $teamId,
+                $prepared['name'],
+            ));
+        } finally
+        {
+            $this->forgetPreparedImage($prepared);
+        }
+    }
+
+    /**
+     * Shrink heavy photos before vision OCR so large price-list screenshots finish in time.
+     *
+     * @return array{path: string, name: string, temporary: bool}
+     */
+    public function prepareImageForVision(string $absolutePath, ?string $originalName = null): array
+    {
+        $name = is_string($originalName) && trim($originalName) !== ''
+            ? basename($originalName)
+            : basename($absolutePath);
+        $extension = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+        if (! in_array($extension, ['png', 'jpg', 'jpeg', 'webp'], true))
+        {
+            return ['path' => $absolutePath, 'name' => $name, 'temporary' => false];
+        }
+
+        $info = @getimagesize($absolutePath);
+        $width = is_array($info) ? (int) ($info[0] ?? 0) : 0;
+        $height = is_array($info) ? (int) ($info[1] ?? 0) : 0;
+        $bytes = (int) (@filesize($absolutePath) ?: 0);
+        $needsShrink = $width > self::MAX_IMAGE_EDGE
+            || $height > self::MAX_IMAGE_EDGE
+            || $bytes > 500 * 1024;
+
+        if (! $needsShrink)
+        {
+            return ['path' => $absolutePath, 'name' => $name, 'temporary' => false];
+        }
+
+        try
+        {
+            $temporary = tempnam(sys_get_temp_dir(), 'ocr-img');
+            if ($temporary === false)
+            {
+                return ['path' => $absolutePath, 'name' => $name, 'temporary' => false];
+            }
+
+            $path = $temporary.'.jpg';
+            rename($temporary, $path);
+            Image::load($absolutePath)
+                ->fit(Fit::Max, self::MAX_IMAGE_EDGE, self::MAX_IMAGE_EDGE)
+                ->quality(80)
+                ->save($path);
+
+            $base = pathinfo($name, PATHINFO_FILENAME) ?: 'lista';
+
+            return [
+                'path' => $path,
+                'name' => $base.'.jpg',
+                'temporary' => true,
+            ];
+        } catch (\Throwable $e)
+        {
+            Log::warning('AI OCR image resize failed', [
+                'error' => $e->getMessage(),
+                'path' => $absolutePath,
+            ]);
+
+            return ['path' => $absolutePath, 'name' => $name, 'temporary' => false];
+        }
+    }
+
+    /**
+     * @param  array{path: string, name: string, temporary: bool}  $prepared
+     */
+    private function forgetPreparedImage(array $prepared): void
+    {
+        if (! ($prepared['temporary'] ?? false))
+        {
+            return;
+        }
+
+        $path = (string) ($prepared['path'] ?? '');
+        if ($path !== '' && is_file($path))
+        {
+            @unlink($path);
+        }
     }
 
     /**

@@ -238,6 +238,19 @@ PROMPT;
     }
 
     /**
+     * Match a free-text line to a catalog product (code, barcode, OEM, or exact name).
+     *
+     * @param  array{name?: string, code?: string}  $line
+     */
+    public function findCatalogProduct(int $teamId, array $line): ?Product
+    {
+        return $this->matchProduct($teamId, [
+            'name' => trim((string) ($line['name'] ?? '')),
+            'code' => trim((string) ($line['code'] ?? '')),
+        ]);
+    }
+
+    /**
      * @param  array{name: string, code: string}  $line
      */
     private function matchProduct(int $teamId, array $line): ?Product

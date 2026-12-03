@@ -271,6 +271,49 @@ class ShopBriefOrderTest extends TestCase
         $this->assertSame($contact->id, $order->fresh()->contact_id);
     }
 
+    public function test_refresh_prices_rematches_catalog_products(): void
+    {
+        [, $team, $token] = $this->adminWithShopModules();
+        $product = Product::factory()->create([
+            'team_id' => $team->id,
+            'name' => 'PLUM FRESH',
+            'code' => 'PLUM-01',
+            'price' => 420,
+            'cost' => null,
+            'markup_percent' => null,
+        ]);
+        $order = Order::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'order_number' => 'PED-REFRESH01',
+            'total_amount' => 0,
+            'payment_status' => 'pending',
+            'delivery_status' => 'processing',
+            'metadata' => [
+                'source' => 'shop_brief',
+                'items' => [
+                    [
+                        'product_id' => null,
+                        'name' => 'PLUM FRESH',
+                        'quantity' => 2,
+                        'unit_price' => 0,
+                        'line_total' => 0,
+                    ],
+                ],
+            ],
+        ]);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/shop/orders/'.$order->id.'/refresh-prices')
+            ->assertOk()
+            ->assertJsonPath('data.items.0.product_id', $product->id)
+            ->assertJsonPath('data.items.0.unit_price', 420)
+            ->assertJsonPath('data.total_amount', 840);
+
+        $order->refresh();
+        $this->assertSame($product->id, $order->metadata['items'][0]['product_id'] ?? null);
+        $this->assertSame(840.0, (float) $order->total_amount);
+    }
+
     public function test_a_contact_from_another_team_is_rejected(): void
     {
         [$user, , $token] = $this->adminWithShopModules();

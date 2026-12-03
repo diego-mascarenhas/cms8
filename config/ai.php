@@ -100,7 +100,7 @@ return [
     */
     'ocr_model' => env('AI_OCR_MODEL', 'openai/gpt-4o-mini'),
     'ocr_failover_model' => env('AI_OCR_FAILOVER_MODEL', 'anthropic/claude-haiku-4-5-20251001'),
-    'ocr_timeout' => (int) env('AI_OCR_TIMEOUT', 120),
+    'ocr_timeout' => (int) env('AI_OCR_TIMEOUT', 180),
 
     /*
     |--------------------------------------------------------------------------

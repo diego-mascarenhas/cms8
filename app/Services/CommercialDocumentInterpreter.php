@@ -60,12 +60,35 @@ class CommercialDocumentInterpreter
     }
 
     /**
-     * Photos go to the vision OCR model. DeepSeek only sees text and fails on these images.
+     * Large photos time out if the vision model must return every line as JSON.
+     * OCR the (resized) image to text first, then parse like a PDF. Fall back to
+     * a single vision JSON pass when OCR returns nothing.
      *
      * @return array{kind: string, supplier_name: ?string, currency: ?string, lines: list<array{code: string, name: string, cost: ?float, quantity: ?float, unit: ?string, barcode: ?string, oem: ?string}>}
      */
     private function interpretImage(string $path, ?int $teamId, ?string $originalName = null): array
     {
+        $label = $originalName ?: 'lista.jpg';
+        $text = trim((string) $this->ocr->extractTextFromLocalFile($path, $teamId, $label));
+        if ($text !== '')
+        {
+            $parsed = $this->priceListFromText($text, $label)
+                ?? $this->quotationFromText($text, $label)
+                ?? $this->requisitionFromText($text, $label);
+            if ($parsed !== null)
+            {
+                return $parsed;
+            }
+
+            $json = $this->ocr->complete(
+                'You extract commercial lines from supplier lists and ship requisitions. Return only JSON.',
+                $this->promptFor(Str::limit($text, 120000, ''), $teamId),
+                $teamId,
+            );
+
+            return $this->documentFromModelText($json);
+        }
+
         return $this->interpretAttachment($path, $teamId, $originalName);
     }
 

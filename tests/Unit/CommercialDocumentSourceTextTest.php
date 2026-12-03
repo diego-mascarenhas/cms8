@@ -27,10 +27,38 @@ class CommercialDocumentSourceTextTest extends TestCase
         $this->assertStringContainsString('Aceite 12900', $text);
     }
 
-    public function test_a_photo_is_read_by_the_vision_model(): void
+    public function test_a_photo_is_ocr_text_then_parsed(): void
     {
         $ai = $this->createMock(DocumentAiOcrService::class);
-        $ai->expects($this->never())->method('extractTextFromLocalFile');
+        $ai->expects($this->once())
+            ->method('extractTextFromLocalFile')
+            ->willReturn("LISTA DE PRECIOS\nAsado 13.890\nPollo 4.500");
+        $ai->expects($this->never())->method('completeWithFile');
+        $ai->expects($this->once())
+            ->method('complete')
+            ->willReturn('{"kind":"price_list","supplier_name":"Don Silvio","currency":"ARS","lines":[{"name":"Asado","cost":13890,"unit":"KG"}]}');
+        $documents = new CommercialDocumentInterpreter($ai);
+        $path = tempnam(sys_get_temp_dir(), 'foto').'.jpg';
+        file_put_contents($path, 'not-a-real-image');
+
+        try
+        {
+            $document = $documents->interpret($path, 'lista.jpg');
+        } finally
+        {
+            @unlink($path);
+        }
+
+        $this->assertSame('price_list', $document['kind']);
+        $this->assertSame('Don Silvio', $document['supplier_name']);
+        $this->assertEquals(13890, $document['lines'][0]['cost']);
+        $this->assertSame('KG', $document['lines'][0]['unit']);
+    }
+
+    public function test_a_photo_without_ocr_text_uses_the_vision_json_pass(): void
+    {
+        $ai = $this->createMock(DocumentAiOcrService::class);
+        $ai->expects($this->once())->method('extractTextFromLocalFile')->willReturn('');
         $ai->expects($this->once())
             ->method('completeWithFile')
             ->with(
@@ -53,10 +81,8 @@ class CommercialDocumentSourceTextTest extends TestCase
             @unlink($path);
         }
 
-        $this->assertSame('price_list', $document['kind']);
         $this->assertSame('Don Silvio', $document['supplier_name']);
         $this->assertEquals(13890, $document['lines'][0]['cost']);
-        $this->assertSame('KG', $document['lines'][0]['unit']);
     }
 
     public function test_a_pdf_price_list_with_text_uses_the_invoice_model_without_the_file(): void

@@ -598,6 +598,7 @@ Route::middleware('auth.api')->group(function ()
         Route::post('orders', [ShopOrderController::class, 'store']);
         Route::get('orders/{id}', [ShopOrderController::class, 'show'])->whereNumber('id');
         Route::put('orders/{id}', [ShopOrderController::class, 'update'])->whereNumber('id');
+        Route::post('orders/{id}/refresh-prices', [ShopOrderController::class, 'refreshPrices'])->whereNumber('id');
         Route::post('orders/{id}/whatsapp-quote', [ShopOrderController::class, 'sendWhatsAppQuote'])->whereNumber('id');
 
         Route::get('carts', [ShopCartController::class, 'index']);

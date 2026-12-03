@@ -926,12 +926,11 @@
     "Invoice deposit": "Facturar adelanto",
     "Invoice the total": "Facturar el total",
     "Finished project — invoice the balance": "Proyecto terminado — factura el saldo",
-    "Balance": "Saldo",
     "Balance — :project": "Saldo — :project",
     "Balance already invoiced": "Saldo ya facturado",
     "Deposit already invoiced": "Adelanto ya facturado",
     "Number of payments": "Número de pagos",
-    "Start date": "Fecha inicial",
+    "Start date": "Fecha de inicio",
     "Schedule payments": "Programar pagos",
     "Payment :current of :total": "Pago :current de :total",
     "Installment :current of :total — :project": "Pago :current de :total — :project",
@@ -1737,7 +1736,6 @@
     "Starred": "Destacados",
     "Start": "Comenzar",
     "Start a new assistant conversation (hides history, keeps it stored)": "Nueva conversación (oculta el historial sin borrarlo)",
-    "Start date": "Fecha de inicio",
     "Start Date": "Fecha de inicio",
     "Start Time": "Hora de Inicio",
     "Start Timer": "Iniciar Temporizador",
@@ -2224,5 +2222,6 @@
     "Your response": "Tu respuesta",
     "You will be signed out of WhatsApp for this team. You will need to scan the QR code again to reconnect.": "Cerrarás la sesión de WhatsApp para este equipo. Tendrás que escanear el código QR de nuevo para volver a conectar.",
     "You will not be able to recover this board!": "¡No podrás recuperar este tablero!",
-    "YTD": "Año Actual"
+    "YTD": "Año Actual",
+    "Prices updated from the catalog.": "Precios actualizados desde el catálogo."
 }

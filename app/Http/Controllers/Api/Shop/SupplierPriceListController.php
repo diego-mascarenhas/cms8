@@ -175,7 +175,7 @@ class SupplierPriceListController extends Controller
 
         $this->authorize('create', Product::class);
         ignore_user_abort(true);
-        set_time_limit(180);
+        set_time_limit(300);
         $file = $request->file('file');
         $extension = strtolower($file->getClientOriginalExtension());
 
