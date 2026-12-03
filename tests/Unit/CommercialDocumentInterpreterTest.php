@@ -78,6 +78,113 @@ TEXT, '2026-10-28-Maxikol-Listado-productos.pdf');
         $this->assertCount(3, $document['lines']);
     }
 
+    public function test_lista_reventa_reads_dollar_prices_without_ai(): void
+    {
+        $documents = new CommercialDocumentInterpreter(new \App\Services\DocumentAiOcrService);
+        $document = $documents->priceListFromText(<<<'TEXT'
+LISTA REVENTA 03.12
+ALFAJORES
+1101287 ALF.AGUILA M.TORTAx69g.DARK (21) $1229,98
+1101288 ALF.AGUILA M.TORTAx69g.BLANC (21) $1.150,50
+1102001 GALLETA SURTIDA x 300g (12) $890,00
+TEXT, 'LISTA REVENTA 03.12.pdf');
+
+        $this->assertNotNull($document);
+        $this->assertSame('ARS', $document['currency']);
+        $this->assertSame('Golomax', $document['supplier_name']);
+        $this->assertSame('1101287', $document['lines'][0]['code']);
+        $this->assertSame('ALF.AGUILA M.TORTAx69g.DARK (21)', $document['lines'][0]['name']);
+        $this->assertEquals(1229.98, $document['lines'][0]['cost']);
+        $this->assertEquals(1150.5, $document['lines'][1]['cost']);
+        $this->assertEquals(890, $document['lines'][2]['cost']);
+        $this->assertCount(3, $document['lines']);
+    }
+
+    public function test_lista_reventa_pdf_text_is_code_then_name_then_price(): void
+    {
+        $documents = new CommercialDocumentInterpreter(new \App\Services\DocumentAiOcrService);
+        $document = $documents->priceListFromText(<<<'TEXT'
+Lista:
+Fecha:
+REVENTA
+03/12/2026
+ALFAJORES
+1101287
+ALF.AGUILA M.TORTAx69g.DARK(21)
+$1296,184
+1101286
+ALF.AGUILA M.TORTAx72g.CLASICO(21)
+$1296,184
+1101227
+ALF.AGUILA M.TORTAx74g.BROWNIE(21)
+$1296,184
+GALLETITAS
+1102001
+GALLETA SURTIDA x 300g(12)
+$890,000
+TEXT, 'LISTA REVENTA 03.12.pdf');
+
+        $this->assertNotNull($document);
+        $this->assertSame('ARS', $document['currency']);
+        $this->assertSame('Golomax', $document['supplier_name']);
+        $this->assertCount(4, $document['lines']);
+        $this->assertSame('1101287', $document['lines'][0]['code']);
+        $this->assertSame('ALF.AGUILA M.TORTAx69g.DARK(21)', $document['lines'][0]['name']);
+        $this->assertEquals(1296.18, $document['lines'][0]['cost']);
+        $this->assertSame('GALLETA SURTIDA x 300g(12)', $document['lines'][3]['name']);
+        $this->assertEquals(890, $document['lines'][3]['cost']);
+    }
+
+    public function test_truncated_json_keeps_complete_product_lines(): void
+    {
+        $documents = new CommercialDocumentInterpreter(new \App\Services\DocumentAiOcrService);
+        $document = $documents->documentFromModelText(<<<'JSON'
+{"kind":"price_list","supplier_name":"Reventa","currency":"ARS","lines":[
+{"code":"1101287","name":"ALF.AGUILA","cost":1229.98},
+{"code":"1101288","name":"OTRA","cost":500
+JSON);
+
+        $this->assertSame('Reventa', $document['supplier_name']);
+        $this->assertSame('ARS', $document['currency']);
+        $this->assertCount(1, $document['lines']);
+        $this->assertSame('ALF.AGUILA', $document['lines'][0]['name']);
+        $this->assertEquals(1229.98, $document['lines'][0]['cost']);
+    }
+
+    public function test_a_ship_rfq_keeps_name_code_quantity_and_unit(): void
+    {
+        $documents = new CommercialDocumentInterpreter(new \App\Services\DocumentAiOcrService);
+        $document = $documents->requisitionFromText(<<<'TEXT'
+Page 	2 of 4
+No.	Description	Item Code/Part 	Ref. No.	Drawing 	Quantity	UoM
+Number	No.
+1	PORK SHOULDER	KGS	-	-	25.0	KGS
+Vessel Notes	:
+KGS
+2	LUMPIA RAPPER	PCS	-	-	12.0	PCS
+4	BEEF BONELESS STRIPLOIN	PR0002	-	-	40.0	KGS
+26	INSTANT NOODLES ( 1 CASE = 25grm x 	PR0309	-	-	6.0	C/S
+24 pkt)
+91	VARIOUS SWEETS FOR CHRISTMAS	PR1104	-	-	10.0	KGS
+TEXT, 'rfq_SMR-V10-26RQ00038_Seven Seas Ship Suppliers Argentina.pdf');
+
+        $this->assertNotNull($document);
+        $this->assertSame('requisition', $document['kind']);
+        $this->assertSame('Seven Seas Ship Suppliers Argentina', $document['supplier_name']);
+        $this->assertSame('PORK SHOULDER', $document['lines'][0]['name']);
+        $this->assertSame('', $document['lines'][0]['code']);
+        $this->assertEquals(25, $document['lines'][0]['quantity']);
+        $this->assertSame('KGS', $document['lines'][0]['unit']);
+        $this->assertSame('LUMPIA RAPPER', $document['lines'][1]['name']);
+        $this->assertSame('BEEF BONELESS STRIPLOIN', $document['lines'][2]['name']);
+        $this->assertSame('PR0002', $document['lines'][2]['code']);
+        $noodles = collect($document['lines'])->firstWhere('code', 'PR0309');
+        $this->assertNotNull($noodles);
+        $this->assertSame('INSTANT NOODLES ( 1 CASE = 25grm x  24 pkt)', $noodles['name']);
+        $this->assertEquals(6, $noodles['quantity']);
+        $this->assertSame('C/S', $noodles['unit']);
+    }
+
     public function test_a_ship_quotation_keeps_code_name_quantity_and_net_cost(): void
     {
         $documents = new CommercialDocumentInterpreter(new \App\Services\DocumentAiOcrService);

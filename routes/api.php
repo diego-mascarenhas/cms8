@@ -568,6 +568,7 @@ Route::middleware('auth.api')->group(function ()
         Route::post('products/quote-document', [ShopSupplierPriceListController::class, 'quoteDocument']);
         Route::get('supplier-price-lists/import', [ShopSupplierPriceListController::class, 'importSchema']);
         Route::post('supplier-price-lists/preview', [ShopSupplierPriceListController::class, 'preview']);
+        Route::get('supplier-price-lists/preview/status', [ShopSupplierPriceListController::class, 'previewStatus']);
         Route::post('supplier-price-lists/confirm', [ShopSupplierPriceListController::class, 'confirm']);
         Route::post('supplier-price-lists/import', [ShopSupplierPriceListController::class, 'import']);
         Route::get('supplier-price-lists', [ShopSupplierPriceListController::class, 'index']);
@@ -593,10 +594,12 @@ Route::middleware('auth.api')->group(function ()
 
         Route::post('orders/from-brief', [ShopOrderController::class, 'storeFromBrief']);
         Route::get('orders/from-brief/status', [ShopOrderController::class, 'briefStatus']);
+        Route::post('orders/brief-from-document', [ShopOrderController::class, 'briefFromDocument']);
         Route::get('orders', [ShopOrderController::class, 'index']);
         Route::post('orders', [ShopOrderController::class, 'store']);
         Route::get('orders/{id}', [ShopOrderController::class, 'show'])->whereNumber('id');
         Route::put('orders/{id}', [ShopOrderController::class, 'update'])->whereNumber('id');
+        Route::post('orders/{id}/refresh-prices', [ShopOrderController::class, 'refreshPrices'])->whereNumber('id');
         Route::post('orders/{id}/whatsapp-quote', [ShopOrderController::class, 'sendWhatsAppQuote'])->whereNumber('id');
 
         Route::get('carts', [ShopCartController::class, 'index']);

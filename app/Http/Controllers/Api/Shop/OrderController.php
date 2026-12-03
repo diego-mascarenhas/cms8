@@ -5,11 +5,14 @@ namespace App\Http\Controllers\Api\Shop;
 use App\Http\Controllers\Api\Shop\Concerns\FormatsShopResources;
 use App\Http\Controllers\Api\Shop\Concerns\ResolvesShopTeam;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\BriefOrderFromDocumentRequest;
 use App\Http\Requests\Api\SendShopOrderWhatsAppQuoteRequest;
 use App\Http\Requests\Api\StoreShopBriefOrderRequest;
 use App\Http\Requests\Api\UpdateShopOrderRequest;
 use App\Jobs\GenerateShopBriefOrderJob;
 use App\Models\Order;
+use App\Services\CommercialDocumentInterpreter;
+use App\Services\EstimatorProductQuoteService;
 use App\Services\ShopBriefOrderService;
 use App\Services\ShopOrderItemsService;
 use App\Services\ShopOrderWhatsAppQuoteService;
@@ -137,6 +140,56 @@ class OrderController extends Controller
         ]);
     }
 
+    public function briefFromDocument(
+        BriefOrderFromDocumentRequest $request,
+        CommercialDocumentInterpreter $documents,
+        ShopBriefOrderService $orders,
+    ): JsonResponse {
+        $team = $this->shopTeam($request, 'orders');
+        if ($team instanceof JsonResponse)
+        {
+            return $team;
+        }
+
+        $this->authorize('create', Order::class);
+        ignore_user_abort(true);
+        set_time_limit(180);
+
+        $file = $request->file('file');
+        try
+        {
+            $document = $documents->interpret(
+                $file->getRealPath(),
+                $file->getClientOriginalName(),
+                (int) $team->id,
+            );
+        } catch (\RuntimeException $exception)
+        {
+            return response()->json([
+                'success' => false,
+                'message' => $exception->getMessage(),
+            ], 422);
+        }
+
+        $brief = $orders->briefFromDocument($document);
+        if (trim($brief) === '')
+        {
+            return response()->json([
+                'success' => false,
+                'message' => __('No products were found in the document.'),
+            ], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'brief' => $brief,
+                'kind' => $document['kind'] ?? null,
+                'lines' => $document['lines'] ?? [],
+            ],
+        ]);
+    }
+
     public function briefStatus(Request $request): JsonResponse
     {
         $team = $this->shopTeam($request, 'orders');
@@ -235,6 +288,41 @@ class OrderController extends Controller
 
         return response()->json([
             'success' => true,
+            'data' => $this->formatOrder($order),
+        ]);
+    }
+
+    public function refreshPrices(
+        Request $request,
+        int $id,
+        ShopOrderItemsService $items,
+        EstimatorProductQuoteService $quotes,
+    ): JsonResponse {
+        $team = $this->shopTeam($request, 'orders');
+        if ($team instanceof JsonResponse)
+        {
+            return $team;
+        }
+
+        $order = Order::query()->find($id);
+        if (! $order)
+        {
+            return response()->json([
+                'success' => false,
+                'message' => __('Order not found'),
+            ], 404);
+        }
+
+        $this->authorize('update', $order);
+        ignore_user_abort(true);
+        set_time_limit(180);
+
+        $items->refreshPrices($order, $quotes);
+        $order->refresh()->load(['contact', 'currency', 'store']);
+
+        return response()->json([
+            'success' => true,
+            'message' => __('Prices updated from the catalog.'),
             'data' => $this->formatOrder($order),
         ]);
     }

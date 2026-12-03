@@ -9,6 +9,59 @@ use App\Models\ProductVariant;
 class ShopOrderItemsService
 {
     /**
+     * Rematch catalog products and refresh selling prices for every line.
+     */
+    public function refreshPrices(Order $order, EstimatorProductQuoteService $quotes): Order
+    {
+        $metadata = is_array($order->metadata) ? $order->metadata : [];
+        $items = is_array($metadata['items'] ?? null) ? $metadata['items'] : [];
+        $quotes->prepareCatalogTranslations((int) $order->team_id, array_values(array_filter(
+            $items,
+            fn (mixed $row): bool => is_array($row),
+        )));
+        $synced = [];
+
+        foreach ($items as $row)
+        {
+            if (! is_array($row))
+            {
+                continue;
+            }
+
+            $quantity = max(1, (int) ($row['quantity'] ?? 1));
+            $name = trim((string) ($row['name'] ?? ''));
+            $productId = isset($row['product_id']) ? (int) $row['product_id'] : 0;
+            $product = $productId > 0
+                ? Product::withoutGlobalScope('team')
+                    ->where('team_id', $order->team_id)
+                    ->with('category')
+                    ->find($productId)
+                : null;
+
+            if ($product === null && $name !== '')
+            {
+                $product = $quotes->findCatalogProduct((int) $order->team_id, [
+                    'name' => $name,
+                    'code' => trim((string) ($row['code'] ?? '')),
+                ]);
+                $product?->loadMissing('category');
+            }
+
+            $synced[] = [
+                'product_id' => $product?->id,
+                'variant_id' => $row['variant_id'] ?? null,
+                'name' => $product?->name ?: ($name !== '' ? $name : 'Producto'),
+                'quantity' => $quantity,
+                'unit_price' => $product ? round((float) $product->currentSellingPrice(), 2) : 0.0,
+                'category_name' => $product?->category?->name
+                    ?? (isset($row['category_name']) ? (string) $row['category_name'] : null),
+            ];
+        }
+
+        return $this->sync($order, $synced);
+    }
+
+    /**
      * Replace order line items and recompute the total.
      *
      * @param  list<array<string, mixed>>  $items

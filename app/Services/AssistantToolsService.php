@@ -61,6 +61,7 @@ use App\Support\AssistantDateRange;
 use App\Support\AssistantTaskStatusUpdate;
 use App\Support\CalendarEventDateTimeParser;
 use App\Support\MeetRoomLink;
+use App\Support\PhoneCallingCode;
 use App\Support\SearchNormalizer;
 use App\Support\TeamTaskBoardResolver;
 use App\Support\WhatsAppProductRelevanceSearch;
@@ -573,6 +574,24 @@ class AssistantToolsService
                         'statuses' => ['type' => 'string', 'description' => 'Optional status names, for example "Lead, En seguimiento".'],
                         'limit' => ['type' => 'integer', 'description' => 'Max contacts (default 40, max 80)'],
                     ], AssistantDateRange::createdSchemaProperties('leads')),
+                    'required' => [],
+                ],
+            ],
+            [
+                'name' => 'group_contacts_by_phone_country',
+                'description' => 'Group CRM contacts by phone calling-country code (+34 Spain, +54 Argentina, etc.). Use for geographic distribution, prefijo telefónico, país del móvil, or «agrupá los leads por país». Optional contact_status_name (e.g. Lead). Do NOT count contacts one-by-one; call this tool.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => array_merge([
+                        'contact_status_name' => [
+                            'type' => 'string',
+                            'description' => 'Optional CRM status filter; exact name from list_contact_statuses (e.g. Lead).',
+                        ],
+                        'limit' => [
+                            'type' => 'integer',
+                            'description' => 'Max contacts to scan (default 500, max 2000). Aggregation still returns country totals for the scanned set.',
+                        ],
+                    ], AssistantDateRange::createdSchemaProperties('contactos')),
                     'required' => [],
                 ],
             ],
@@ -1814,6 +1833,7 @@ class AssistantToolsService
         }
 
         $this->recordExecutedTool($name);
+        $startedAt = microtime(true);
 
         try
         {
@@ -1829,6 +1849,7 @@ class AssistantToolsService
                 'list_contacts_by_sentiment' => $this->listContactsBySentiment($teamId, $user, $input),
                 'get_intent_summary' => $this->getIntentSummary($teamId, $user),
                 'list_pipeline_contacts' => $this->listPipelineContacts($teamId, $user, $input),
+                'group_contacts_by_phone_country' => $this->groupContactsByPhoneCountry($teamId, $user, $input),
                 'list_contacts_by_intent' => $this->listContactsByIntent($teamId, $user, $input),
                 'summarize_client_conversation' => $this->summarizeClientConversation($teamId, $user, $input),
                 'get_contact_last_touch' => $this->getContactLastTouch($teamId, $user, $input),
@@ -1928,12 +1949,56 @@ class AssistantToolsService
                 $this->toolOutputsInRequest[] = $result;
             }
 
+            $this->recordToolInvocation(
+                $name,
+                $teamId,
+                $user->id,
+                success: ! (is_string($result) && str_starts_with($result, 'Unknown tool:')),
+                errorSnippet: is_string($result) && str_starts_with($result, 'Unknown tool:')
+                    ? Str::limit($result, 500, '')
+                    : null,
+                durationMs: (int) round((microtime(true) - $startedAt) * 1000),
+            );
+
             return $result;
         } catch (\Throwable $e)
         {
+            $this->recordToolInvocation(
+                $name,
+                $teamId,
+                $user->id,
+                success: false,
+                errorSnippet: Str::limit($e->getMessage(), 500, ''),
+                durationMs: (int) round((microtime(true) - $startedAt) * 1000),
+            );
             report($e);
 
             return $this->formatToolFailureForModel($name, $e);
+        }
+    }
+
+    private function recordToolInvocation(
+        string $toolName,
+        int $teamId,
+        ?int $userId,
+        bool $success,
+        ?string $errorSnippet,
+        int $durationMs,
+    ): void {
+        try
+        {
+            \App\Models\AssistantToolInvocation::query()->create([
+                'team_id' => $teamId,
+                'user_id' => $userId,
+                'tool_name' => $toolName,
+                'success' => $success,
+                'error_snippet' => $errorSnippet,
+                'duration_ms' => max(0, $durationMs),
+                'created_at' => now(),
+            ]);
+        } catch (\Throwable $e)
+        {
+            report($e);
         }
     }
 
@@ -2545,6 +2610,100 @@ class AssistantToolsService
                 : 'sin intención';
             $lines[] = '- '.$fullName.' · '.($contact->status->name ?? 'sin estado').' · '.$sentiment.' · '.$intention;
         }
+
+        return $this->truncate(implode("\n", $lines));
+    }
+
+    private function groupContactsByPhoneCountry(int $teamId, User $user, array $input): string
+    {
+        if (! Gate::forUser($user)->allows('viewAny', Contact::class))
+        {
+            return 'You do not have permission to list contacts.';
+        }
+
+        $statusName = trim((string) ($input['contact_status_name'] ?? ''));
+        $limit = isset($input['limit']) ? (int) $input['limit'] : 500;
+        $limit = max(1, min(2000, $limit));
+        $createdFrom = isset($input['created_from']) ? (string) $input['created_from'] : null;
+        $createdTo = isset($input['created_to']) ? (string) $input['created_to'] : null;
+
+        $query = Contact::withoutGlobalScopes()
+            ->where('team_id', $teamId)
+            ->with(['status:id,name'])
+            ->orderBy('id');
+
+        if ($statusName !== '')
+        {
+            $status = ContactStatus::query()->where('name', $statusName)->first()
+                ?? ContactStatus::query()->whereRaw('LOWER(name) = ?', [mb_strtolower($statusName)])->first();
+            if (! $status)
+            {
+                return "CRM contact status \"{$statusName}\" not found. Use list_contact_statuses for exact names.";
+            }
+            $query->where('status_id', $status->id);
+        }
+
+        AssistantDateRange::applyCreatedAt($query, $createdFrom, $createdTo);
+
+        $totalMatching = (int) (clone $query)->count();
+        $contacts = $query->limit($limit)->get(['id', 'name', 'surname', 'phone', 'status_id']);
+
+        if ($contacts->isEmpty())
+        {
+            $scope = $statusName !== '' ? $statusName : 'contactos';
+            $dateScope = AssistantDateRange::label($createdFrom, $createdTo);
+
+            return 'No hay '.$scope.$dateScope.' para agrupar por prefijo telefónico.';
+        }
+
+        $buckets = [];
+        $unknown = 0;
+        foreach ($contacts as $contact)
+        {
+            $resolved = PhoneCallingCode::resolve($contact->phone ? (string) $contact->phone : null);
+            if ($resolved === null)
+            {
+                $unknown++;
+
+                continue;
+            }
+
+            $key = $resolved['code'];
+            if (! isset($buckets[$key]))
+            {
+                $buckets[$key] = [
+                    'code' => $resolved['code'],
+                    'label' => $resolved['label'],
+                    'count' => 0,
+                ];
+            }
+            $buckets[$key]['count']++;
+        }
+
+        uasort($buckets, fn (array $a, array $b): int => $b['count'] <=> $a['count']);
+
+        $scanned = $contacts->count();
+        $scopeLabel = $statusName !== '' ? $statusName : 'contactos';
+        $dateScope = trim(AssistantDateRange::label($createdFrom, $createdTo));
+        $lines = [
+            'Distribución por prefijo telefónico de '.$scopeLabel
+            .($dateScope !== '' ? ' ('.$dateScope.')' : '')
+            .': escaneados '.$scanned.($totalMatching > $scanned ? ' de '.$totalMatching : '').'.',
+        ];
+
+        foreach ($buckets as $bucket)
+        {
+            $pct = $scanned > 0 ? round(($bucket['count'] / $scanned) * 100, 1) : 0;
+            $lines[] = '- +'.$bucket['code'].' '.$bucket['label'].': '.$bucket['count'].' ('.$pct.'%)';
+        }
+
+        if ($unknown > 0)
+        {
+            $pct = $scanned > 0 ? round(($unknown / $scanned) * 100, 1) : 0;
+            $lines[] = '- unknown (sin teléfono o prefijo no reconocido): '.$unknown.' ('.$pct.'%)';
+        }
+
+        $lines[] = 'Nota: heurística E.164 (prefijos conocidos). Números nacionales sin código de país cuentan como unknown.';
 
         return $this->truncate(implode("\n", $lines));
     }

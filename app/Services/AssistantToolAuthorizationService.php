@@ -118,6 +118,7 @@ class AssistantToolAuthorizationService
         'get_intent_summary' => ['viewAny', Contact::class],
         'list_contacts_by_intent' => ['viewAny', Contact::class],
         'list_pipeline_contacts' => ['viewAny', Contact::class],
+        'group_contacts_by_phone_country' => ['viewAny', Contact::class],
         'get_contact_last_touch' => ['viewAny', Contact::class],
         'summarize_client_conversation' => ['viewAny', Contact::class],
         'list_contacts_by_last_touch' => ['viewAny', Contact::class],

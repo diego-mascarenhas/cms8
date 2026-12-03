@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Module;
 use App\Models\Prompt;
 use App\Models\Team;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use RuntimeException;
 use ZipArchive;
@@ -24,12 +25,16 @@ class CommercialDocumentInterpreter
         $extension = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
         if (in_array($extension, ['png', 'jpg', 'jpeg', 'webp'], true))
         {
-            return $this->interpretImage($path, $teamId);
+            return $this->interpretImage($path, $teamId, $originalName);
         }
 
         $text = trim($this->sourceText($path, $originalName, $teamId));
         $parsed = $text !== ''
-            ? ($this->priceListFromText($text, $originalName) ?? $this->quotationFromText($text, $originalName))
+            ? (
+                $this->priceListFromText($text, $originalName)
+                ?? $this->quotationFromText($text, $originalName)
+                ?? $this->requisitionFromText($text, $originalName)
+            )
             : null;
         if ($parsed !== null)
         {
@@ -40,29 +45,143 @@ class CommercialDocumentInterpreter
         {
             if ($extension === 'pdf')
             {
-                return $this->interpretAttachment($path, $teamId);
+                return $this->interpretAttachment($path, $teamId, $originalName);
             }
 
             throw new RuntimeException(__('The file could not be read.'));
         }
 
-        $json = $this->ocr->complete(
-            'You extract commercial lines from supplier lists and ship requisitions. Return only JSON.',
-            $this->promptFor(Str::limit($text, 120000, ''), $teamId),
-            $teamId,
-        );
-
-        return $this->documentFromModelText($json);
+        return $this->documentFromTextChunks($text, $teamId);
     }
 
     /**
-     * Photos go to the vision OCR model. DeepSeek only sees text and fails on these images.
+     * Huge PDFs overflow a single JSON reply. Parse the extracted text in chunks.
      *
      * @return array{kind: string, supplier_name: ?string, currency: ?string, lines: list<array{code: string, name: string, cost: ?float, quantity: ?float, unit: ?string, barcode: ?string, oem: ?string}>}
      */
-    private function interpretImage(string $path, ?int $teamId): array
+    private function documentFromTextChunks(string $text, ?int $teamId): array
     {
-        return $this->interpretAttachment($path, $teamId);
+        $chunks = $this->textChunks($text, 14000);
+        $merged = [];
+        $supplier = null;
+        $currency = null;
+        $kind = 'price_list';
+
+        foreach ($chunks as $chunk)
+        {
+            try
+            {
+                $json = $this->ocr->complete(
+                    'You extract commercial lines from supplier lists and ship requisitions. Return only JSON.',
+                    $this->promptFor($chunk, $teamId),
+                    $teamId,
+                );
+                $part = $this->documentFromModelText($json);
+            } catch (\Throwable)
+            {
+                continue;
+            }
+
+            $supplier ??= $part['supplier_name'];
+            $currency ??= $part['currency'];
+            if (($part['kind'] ?? '') === 'requisition')
+            {
+                $kind = 'requisition';
+            }
+            foreach ($part['lines'] as $line)
+            {
+                $merged[] = $line;
+                if (count($merged) >= 2000)
+                {
+                    break 2;
+                }
+            }
+        }
+
+        if ($merged === [])
+        {
+            Log::warning('Commercial document text was not interpreted', [
+                'chars' => mb_strlen($text),
+                'sample' => mb_substr(preg_replace('/\s+/', ' ', $text) ?? $text, 0, 400),
+            ]);
+
+            throw new RuntimeException(__('The file could not be interpreted.'));
+        }
+
+        return [
+            'kind' => $kind,
+            'supplier_name' => $supplier,
+            'currency' => $currency,
+            'lines' => $merged,
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function textChunks(string $text, int $maxChars): array
+    {
+        $text = trim($text);
+        if ($text === '')
+        {
+            return [];
+        }
+
+        if (mb_strlen($text) <= $maxChars)
+        {
+            return [$text];
+        }
+
+        $lines = preg_split('/\r\n|\n|\r/', $text) ?: [$text];
+        $chunks = [];
+        $current = '';
+        foreach ($lines as $line)
+        {
+            $candidate = $current === '' ? $line : $current."\n".$line;
+            if ($current !== '' && mb_strlen($candidate) > $maxChars)
+            {
+                $chunks[] = $current;
+                $current = $line;
+
+                continue;
+            }
+
+            $current = $candidate;
+        }
+
+        if (trim($current) !== '')
+        {
+            $chunks[] = $current;
+        }
+
+        return $chunks !== [] ? $chunks : [$text];
+    }
+
+    /**
+     * Large photos time out if the vision model must return every line as JSON.
+     * OCR the (resized) image to text first, then parse like a PDF. Fall back to
+     * a single vision JSON pass when OCR returns nothing.
+     *
+     * @return array{kind: string, supplier_name: ?string, currency: ?string, lines: list<array{code: string, name: string, cost: ?float, quantity: ?float, unit: ?string, barcode: ?string, oem: ?string}>}
+     */
+    private function interpretImage(string $path, ?int $teamId, ?string $originalName = null): array
+    {
+        $label = $originalName ?: 'lista.jpg';
+        $text = trim((string) $this->ocr->extractTextFromLocalFile($path, $teamId, $label));
+        if ($text !== '')
+        {
+            $parsed = $this->priceListFromText($text, $label)
+                ?? $this->quotationFromText($text, $label)
+                ?? $this->requisitionFromText($text, $label);
+            if ($parsed !== null)
+            {
+                return $parsed;
+            }
+
+            return $this->documentFromTextChunks($text, $teamId);
+        }
+
+        return $this->interpretAttachment($path, $teamId, $originalName);
     }
 
     /**
@@ -70,7 +189,7 @@ class CommercialDocumentInterpreter
      *
      * @return array{kind: string, supplier_name: ?string, currency: ?string, lines: list<array{code: string, name: string, cost: ?float, quantity: ?float, unit: ?string, barcode: ?string, oem: ?string}>}
      */
-    private function interpretAttachment(string $path, ?int $teamId): array
+    private function interpretAttachment(string $path, ?int $teamId, ?string $originalName = null): array
     {
         $prompt = $this->resolveSupplierListPrompt($teamId)
             ."\n\nThe price list is the attached file. Read the products and prices from that file.";
@@ -79,6 +198,7 @@ class CommercialDocumentInterpreter
             'You read supplier price lists. Return only JSON.',
             $prompt,
             $teamId,
+            $originalName,
         );
 
         return $this->documentFromModelText($text);
@@ -298,19 +418,24 @@ class CommercialDocumentInterpreter
         $text = preg_replace('/^```(?:json)?\s*|\s*```$/', '', $text) ?? $text;
         $start = strpos($text, '{');
         $end = strrpos($text, '}');
-        if ($start === false || $end === false || $end < $start)
+        $decoded = null;
+        if ($start !== false && $end !== false && $end >= $start)
         {
-            throw new RuntimeException(__('The file could not be interpreted.'));
+            $decoded = json_decode(substr($text, $start, $end - $start + 1), true);
         }
 
-        $decoded = json_decode(substr($text, $start, $end - $start + 1), true);
+        if (! is_array($decoded))
+        {
+            $decoded = $this->salvagePartialDocument($text);
+        }
+
         if (! is_array($decoded))
         {
             throw new RuntimeException(__('The file could not be interpreted.'));
         }
 
         $lines = [];
-        foreach (array_slice((array) ($decoded['lines'] ?? []), 0, 500) as $line)
+        foreach (array_slice((array) ($decoded['lines'] ?? []), 0, 2000) as $line)
         {
             if (! is_array($line))
             {
@@ -334,8 +459,13 @@ class CommercialDocumentInterpreter
             ];
         }
 
+        if ($lines === [])
+        {
+            throw new RuntimeException(__('The file could not be interpreted.'));
+        }
+
         $kind = ($decoded['kind'] ?? '') === 'requisition' ? 'requisition' : 'price_list';
-        if ($lines !== [] && ! collect($lines)->contains(fn (array $line): bool => $line['cost'] !== null))
+        if (! collect($lines)->contains(fn (array $line): bool => $line['cost'] !== null))
         {
             $kind = 'requisition';
         }
@@ -351,6 +481,52 @@ class CommercialDocumentInterpreter
     }
 
     /**
+     * Large lists often truncate the closing JSON. Keep every complete line object.
+     *
+     * @return array{kind?: string, supplier_name?: ?string, currency?: ?string, lines: list<array<string, mixed>>}|null
+     */
+    private function salvagePartialDocument(string $text): ?array
+    {
+        if (preg_match_all('/\{[^{}]*"name"\s*:\s*"(?:\\\\.|[^"\\\\])*"\s*[^{}]*\}/u', $text, $matches) < 1)
+        {
+            return null;
+        }
+
+        $lines = [];
+        foreach ($matches[0] as $raw)
+        {
+            $line = json_decode($raw, true);
+            if (is_array($line) && trim((string) ($line['name'] ?? '')) !== '')
+            {
+                $lines[] = $line;
+            }
+        }
+
+        if ($lines === [])
+        {
+            return null;
+        }
+
+        $supplier = null;
+        $currency = null;
+        if (preg_match('/"supplier_name"\s*:\s*"((?:\\\\.|[^"\\\\])*)"/u', $text, $match) === 1)
+        {
+            $supplier = stripcslashes($match[1]);
+        }
+        if (preg_match('/"currency"\s*:\s*"([A-Z]{3})"/', $text, $match) === 1)
+        {
+            $currency = $match[1];
+        }
+
+        return [
+            'kind' => 'price_list',
+            'supplier_name' => $supplier,
+            'currency' => $currency,
+            'lines' => $lines,
+        ];
+    }
+
+    /**
      * @return array{kind: string, supplier_name: ?string, currency: ?string, lines: list<array{code: string, name: string, cost: ?float, quantity: ?float, unit: ?string, barcode: ?string, oem: ?string}>}|null
      */
     public function priceListFromText(string $text, string $originalName = ''): ?array
@@ -359,6 +535,12 @@ class CommercialDocumentInterpreter
         if ($columns !== null)
         {
             return $columns;
+        }
+
+        $stacked = $this->stackedPriceListFromText($text, $originalName);
+        if ($stacked !== null)
+        {
+            return $stacked;
         }
 
         $rows = [];
@@ -434,11 +616,256 @@ class CommercialDocumentInterpreter
             return null;
         }
 
+        $haystack = $originalName.' '.implode(' ', $preface);
+
         return [
             'kind' => 'price_list',
-            'supplier_name' => $this->supplierFromPreface($preface, $originalName),
-            'currency' => null,
+            'supplier_name' => $this->knownListSupplier($haystack)
+                ?? $this->supplierLabel($this->supplierFromPreface($preface, $originalName)),
+            'currency' => $this->knownListSupplier($haystack) !== null ? 'ARS' : null,
             'lines' => $rows,
+        ];
+    }
+
+    /**
+     * Some PDFs extract one field per line: code, then the name, then $1.296,184.
+     *
+     * @return array{kind: string, supplier_name: ?string, currency: ?string, lines: list<array{code: string, name: string, cost: ?float, quantity: null, unit: null, barcode: ?string, oem: null}>}|null
+     */
+    private function stackedPriceListFromText(string $text, string $originalName): ?array
+    {
+        $rawLines = preg_split('/\r\n|\n|\r/', $text) ?: [];
+        $count = count($rawLines);
+        $rows = [];
+        $preface = [];
+        $index = 0;
+
+        while ($index < $count)
+        {
+            $line = trim($rawLines[$index]);
+            if ($line === '' || preg_match('/^\d{5,14}$/', $line) !== 1)
+            {
+                if ($rows === [] && $line !== '')
+                {
+                    $preface[] = $line;
+                }
+                $index++;
+
+                continue;
+            }
+
+            $code = $line;
+            $nameParts = [];
+            $index++;
+            while ($index < $count)
+            {
+                $next = trim($rawLines[$index]);
+                if ($next === '')
+                {
+                    $index++;
+
+                    continue;
+                }
+                if (preg_match('/^\$\s*\d/u', $next) === 1 || preg_match('/^\d{5,14}$/', $next) === 1)
+                {
+                    break;
+                }
+                $nameParts[] = $next;
+                $index++;
+            }
+
+            $priceLine = trim((string) ($rawLines[$index] ?? ''));
+            if (preg_match('/^\$\s*(\d[\d.]*(?:,\d{2,4})?)$/u', $priceLine, $match) !== 1)
+            {
+                continue;
+            }
+
+            $name = trim(implode(' ', $nameParts));
+            $cost = $this->number($match[1]);
+            $index++;
+            if ($name === '' || $cost === null || preg_match('/[A-Za-zÁÉÍÓÚÑáéíóúñ]/u', $name) !== 1)
+            {
+                continue;
+            }
+
+            $rows[] = [
+                'code' => $code,
+                'name' => $name,
+                'cost' => $cost,
+                'quantity' => null,
+                'unit' => null,
+                'barcode' => strlen($code) >= 8 ? $code : null,
+                'oem' => null,
+            ];
+            if (count($rows) >= 4000)
+            {
+                break;
+            }
+        }
+
+        if (count($rows) < 3)
+        {
+            return null;
+        }
+
+        $haystack = $originalName.' '.implode(' ', $preface);
+
+        return [
+            'kind' => 'price_list',
+            'supplier_name' => $this->knownListSupplier($haystack)
+                ?? $this->supplierLabel($this->supplierFromPreface($preface, $originalName)),
+            'currency' => preg_match('/lista\s*reventa|\breventa\b|\$/i', $haystack.$text) === 1 ? 'ARS' : null,
+            'lines' => $rows,
+        ];
+    }
+
+    /**
+     * The Golomax logo is an image. The extracted header only says REVENTA.
+     */
+    private function knownListSupplier(string $haystack): ?string
+    {
+        if (preg_match('/lista\s*reventa|\breventa\b/i', $haystack) === 1)
+        {
+            return 'Golomax';
+        }
+
+        return null;
+    }
+
+    private function supplierLabel(?string $name): ?string
+    {
+        $name = trim((string) $name);
+        if ($name === '' || preg_match('/^(lista|reventa|precios|fecha|listado)(\b|\s|$)/iu', $name) === 1)
+        {
+            return null;
+        }
+
+        return $name;
+    }
+
+    /**
+     * Ship RFQ / requisition tables: No, Description, Item Code, Ref, Drawing, Quantity, UoM.
+     *
+     * @return array{kind: string, supplier_name: ?string, currency: ?string, lines: list<array{code: string, name: string, cost: ?float, quantity: ?float, unit: ?string, barcode: ?string, oem: ?string}>}|null
+     */
+    public function requisitionFromText(string $text, string $originalName = ''): ?array
+    {
+        $pending = null;
+        $rawRows = [];
+
+        foreach (preg_split('/\r\n|\n|\r/', $text) ?: [] as $rawLine)
+        {
+            $line = trim($rawLine);
+            if ($line === ''
+                || preg_match('/^Page\s+\d+\s+of\s+\d+$/i', $line) === 1
+                || preg_match('/^Vessel Notes\b/i', $line) === 1
+                || preg_match('/^(No\.|Number|Description|Item Code)\b/i', $line) === 1)
+            {
+                continue;
+            }
+
+            if ($this->looksLikeRequisitionRow($line))
+            {
+                if ($pending !== null)
+                {
+                    $rawRows[] = $pending;
+                }
+                $pending = $line;
+
+                continue;
+            }
+
+            if ($pending !== null && ! str_contains($line, "\t"))
+            {
+                $columns = explode("\t", $pending);
+                $name = (string) ($columns[1] ?? '');
+                $open = substr_count($name, '(');
+                $close = substr_count($name, ')');
+                $truncated = $open > $close || preg_match('/[x,\-]$/i', rtrim($name)) === 1;
+                if ($truncated && count($columns) >= 2)
+                {
+                    $columns[1] = trim($name.' '.$line);
+                    $pending = implode("\t", $columns);
+                }
+            }
+        }
+
+        if ($pending !== null)
+        {
+            $rawRows[] = $pending;
+        }
+
+        $lines = [];
+        foreach ($rawRows as $row)
+        {
+            $parsed = $this->requisitionRow($row);
+            if ($parsed !== null && count($lines) < 2000)
+            {
+                $lines[] = $parsed;
+            }
+        }
+
+        if (count($lines) < 3)
+        {
+            return null;
+        }
+
+        return [
+            'kind' => 'requisition',
+            'supplier_name' => $this->supplierFromQuotation($text, $originalName),
+            'currency' => null,
+            'lines' => $lines,
+        ];
+    }
+
+    private function looksLikeRequisitionRow(string $line): bool
+    {
+        if (preg_match('/^\d{1,4}\t.+/', $line) !== 1 || ! str_contains($line, "\t"))
+        {
+            return false;
+        }
+
+        $parts = explode("\t", $line);
+
+        return count($parts) >= 6
+            && is_numeric(str_replace(',', '', $parts[count($parts) - 2] ?? ''))
+            && preg_match('/^[A-Za-z0-9\/\-]{1,12}$/', (string) ($parts[count($parts) - 1] ?? '')) === 1;
+    }
+
+    /**
+     * @return array{code: string, name: string, cost: null, quantity: ?float, unit: ?string, barcode: null, oem: null}|null
+     */
+    private function requisitionRow(string $row): ?array
+    {
+        $parts = array_values(array_map('trim', explode("\t", $row)));
+        if (count($parts) < 6)
+        {
+            return null;
+        }
+
+        $unit = $this->nullableString($parts[count($parts) - 1] ?? null, 32);
+        $quantity = $this->number($parts[count($parts) - 2] ?? null);
+        $name = trim((string) ($parts[1] ?? ''));
+        $code = strtoupper(trim((string) ($parts[2] ?? '')));
+
+        if ($name === '' || $quantity === null || $quantity <= 0)
+        {
+            return null;
+        }
+
+        if ($code !== '' && preg_match('/^(KGS?|PCS?|SET|TIN|LTR|PACK|JAR|BTL|C\/S|PC|PKT|UOM)$/i', $code) === 1)
+        {
+            $code = '';
+        }
+
+        return [
+            'code' => $code,
+            'name' => $name,
+            'cost' => null,
+            'quantity' => $quantity,
+            'unit' => $unit,
+            'barcode' => null,
+            'oem' => null,
         ];
     }
 
@@ -737,8 +1164,9 @@ class CommercialDocumentInterpreter
     private function pricedRow(string $line): ?array
     {
         $line = trim(preg_replace('/[ \t]+/', ' ', $line) ?? $line);
-        $price = '(?:\d{1,3}(?:\.\d{3})+,\d{2}|\d{1,3}(?:,\d{3})+\.\d{2}|\d+[.,]\d{2})';
-        if (preg_match('/^(\d{5,14})\s+(.+?)\s+('.$price.')(?:\s+('.$price.'))?$/', $line, $match) !== 1)
+        // LISTA REVENTA prints "$1229,98". Older sheets omit the dollar sign.
+        $price = '(?:\$\s*)?(?:\d{1,3}(?:\.\d{3})+,\d{2}|\d{1,3}(?:,\d{3})+\.\d{2}|\d+[.,]\d{2})';
+        if (preg_match('/^(\d{5,14})\s+(.+?)\s+('.$price.')(?:\s+('.$price.'))?$/u', $line, $match) !== 1)
         {
             return null;
         }
@@ -859,7 +1287,7 @@ PROMPT;
 Extract the commercial lines from this document. It is either a supplier price list or a ship requisition.
 
 Price lists from this operation:
-- LISTA REVENTA: a date, category headers, then a numeric code, an abbreviated product name, a pack count in parentheses, and a price that starts with $. The pack count is not an order quantity. cost is the unit price. Example: 1101287 ALF.AGUILA M.TORTAx69g.DARK (21) $1229,98
+- LISTA REVENTA from Golomax. The logo is an image, so the text header says Lista, Fecha and REVENTA. supplier_name is Golomax. currency is ARS. A row is a numeric code, an abbreviated product name, a pack count in parentheses, and a price that starts with $. The pack count is not an order quantity. cost is the unit price. $1296,184 is 1296.18. Example: 1101287 ALF.AGUILA M.TORTAx69g.DARK (21) $1229,98
 - LBP and palta.com.ar sheets: price per kilogram, Argentine format such as 1.044,00. unit is KG.
 - Photo flyers such as Don Silvio / La Granja Don Silvio: columns VACUNA, POLLO, CERDO, EMBUTIDOS and ACHURAS. Each row is a cut and a price per kilogram. $ 13.890 means 13890. A cell that says consultar has cost null. supplier_name is the brand printed on the flyer. currency is ARS. unit is KG. Skip slogans, phones, delivery banners and the minimum order.
 - Wholesale magazines and Lista de Precios Mayorista: read only product rows. Skip ads, page numbers and IVA notes.

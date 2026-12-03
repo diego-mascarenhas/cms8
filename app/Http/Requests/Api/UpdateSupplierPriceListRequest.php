@@ -32,7 +32,7 @@ class UpdateSupplierPriceListRequest extends FormRequest
             'supplier_name' => ['nullable', 'string', 'max:75'],
             'currency_id' => ['required', 'integer', Rule::exists('currencies', 'id')->where('status', 1)],
             'markup_percent' => ['nullable', 'numeric', 'min:0', 'max:1000'],
-            'lines' => ['required', 'array', 'min:1', 'max:2000'],
+            'lines' => ['required', 'array', 'min:1', 'max:4000'],
             'lines.*.id' => ['nullable', 'integer'],
             'lines.*.name' => ['required', 'string', 'max:255'],
             'lines.*.cost' => ['required', 'numeric', 'min:0'],

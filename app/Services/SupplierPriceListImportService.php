@@ -11,6 +11,7 @@ use App\Models\Product;
 use App\Models\SupplierPriceLine;
 use App\Models\SupplierPriceList;
 use App\Models\Team;
+use App\Support\ShopCatalogApiCache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -26,6 +27,23 @@ class SupplierPriceListImportService
      * @var list<string>
      */
     public const FILE_EXTENSIONS = ['csv', 'txt', 'xlsx', 'pdf', 'png', 'jpg', 'jpeg', 'webp'];
+
+    /**
+     * @var array<string, Product>|null
+     */
+    private ?array $productsByCode = null;
+
+    /**
+     * @var array<string, Product>|null
+     */
+    private ?array $productsByName = null;
+
+    /**
+     * @var array<string, true>|null
+     */
+    private ?array $productsByBarcode = null;
+
+    private ?int $draftCategoryMemo = null;
 
     /**
      * @var array<string, string>
@@ -94,53 +112,62 @@ class SupplierPriceListImportService
             }
         }
 
-        $list = DB::transaction(function () use ($team, $supplier, $meta, $currencyId, $listMarkup, $accepted, &$created, &$updated, &$skipped, &$errors)
+        $this->rememberCatalog((int) $team->id, $accepted);
+        $this->draftCategoryId((int) $team->id);
+
+        $list = Product::withoutEvents(function () use ($team, $supplier, $meta, $currencyId, $listMarkup, $accepted, &$created, &$updated, &$skipped, &$errors)
         {
-            $list = SupplierPriceList::query()->create([
-                'team_id' => $team->id,
-                'enterprise_id' => $supplier->id,
-                'name' => $this->listName($meta['name'] ?? null, $supplier),
-                'currency_id' => $currencyId,
-                'markup_percent' => $listMarkup,
-                'valid_from' => $meta['valid_from'] ?? null,
-                'valid_until' => $meta['valid_until'] ?? null,
-                'imported_at' => now(),
-            ]);
-
-            foreach ($accepted as $row)
+            return DB::transaction(function () use ($team, $supplier, $meta, $currencyId, $listMarkup, $accepted, &$created, &$updated, &$skipped, &$errors)
             {
-                try
+                $list = SupplierPriceList::query()->create([
+                    'team_id' => $team->id,
+                    'enterprise_id' => $supplier->id,
+                    'name' => $this->listName($meta['name'] ?? null, $supplier),
+                    'currency_id' => $currencyId,
+                    'markup_percent' => $listMarkup,
+                    'valid_from' => $meta['valid_from'] ?? null,
+                    'valid_until' => $meta['valid_until'] ?? null,
+                    'imported_at' => now(),
+                ]);
+
+                foreach ($accepted as $row)
                 {
-                    $product = $this->matchProduct((int) $team->id, $row);
-                    if ($product)
+                    try
                     {
-                        $this->applyCost($product, $row, $currencyId, $listMarkup);
-                        $updated++;
-                    } else
+                        $product = $this->matchProduct((int) $team->id, $row);
+                        if ($product)
+                        {
+                            $this->applyCost($product, $row, $currencyId, $listMarkup);
+                            $updated++;
+                        } else
+                        {
+                            $product = $this->createDraftProduct((int) $team->id, $row, $currencyId, $listMarkup);
+                            $created++;
+                        }
+
+                        SupplierPriceLine::query()->create([
+                            'team_id' => $team->id,
+                            'supplier_price_list_id' => $list->id,
+                            'product_id' => $product->id,
+                            'supplier_code' => $row['code'] !== '' ? $row['code'] : null,
+                            'name' => $row['name'],
+                            'unit_cost' => $row['cost'],
+                            'min_qty' => $row['min_qty'],
+                            'unit' => $row['unit'],
+                        ]);
+                    } catch (\RuntimeException $e)
                     {
-                        $product = $this->createDraftProduct((int) $team->id, $row, $currencyId, $listMarkup);
-                        $created++;
+                        $skipped++;
+                        $errors[] = $e->getMessage();
                     }
-
-                    SupplierPriceLine::query()->create([
-                        'team_id' => $team->id,
-                        'supplier_price_list_id' => $list->id,
-                        'product_id' => $product->id,
-                        'supplier_code' => $row['code'] !== '' ? $row['code'] : null,
-                        'name' => $row['name'],
-                        'unit_cost' => $row['cost'],
-                        'min_qty' => $row['min_qty'],
-                        'unit' => $row['unit'],
-                    ]);
-                } catch (\RuntimeException $e)
-                {
-                    $skipped++;
-                    $errors[] = $e->getMessage();
                 }
-            }
 
-            return $list;
+                return $list;
+            });
         });
+
+        ShopCatalogApiCache::bumpTeam((int) $team->id);
+        $this->forgetCatalog();
 
         $list->load(['enterprise', 'currency']);
         $list->setAttribute('lines_count', $created + $updated);
@@ -310,12 +337,16 @@ class SupplierPriceListImportService
      */
     private function matchProduct(int $teamId, array $row): ?Product
     {
-        $base = Product::query()->where('team_id', $teamId);
-
-        $compactCode = preg_replace('/\s+/', '', $row['code']) ?? '';
-        if ($compactCode !== '')
+        $compactCode = strtoupper((string) (preg_replace('/\s+/', '', $row['code']) ?? ''));
+        if ($compactCode !== '' && $this->productsByCode !== null)
         {
-            $byCode = (clone $base)->where(function ($query) use ($row, $compactCode)
+            if (isset($this->productsByCode[$compactCode]))
+            {
+                return $this->productsByCode[$compactCode];
+            }
+        } elseif ($compactCode !== '')
+        {
+            $byCode = Product::query()->where('team_id', $teamId)->where(function ($query) use ($row, $compactCode)
             {
                 $query->where('code', $row['code'])
                     ->orWhereRaw("REPLACE(UPPER(code), ' ', '') = ?", [$compactCode]);
@@ -328,7 +359,7 @@ class SupplierPriceListImportService
 
         if ($row['barcode'])
         {
-            $byBarcode = (clone $base)->where('barcode', $row['barcode'])->first();
+            $byBarcode = Product::query()->where('team_id', $teamId)->where('barcode', $row['barcode'])->first();
             if ($byBarcode)
             {
                 return $byBarcode;
@@ -337,14 +368,124 @@ class SupplierPriceListImportService
 
         if ($row['oem'])
         {
-            $byOem = (clone $base)->where('oem', $row['oem'])->first();
+            $byOem = Product::query()->where('team_id', $teamId)->where('oem', $row['oem'])->first();
             if ($byOem)
             {
                 return $byOem;
             }
         }
 
-        return (clone $base)->whereRaw('LOWER(name) = ?', [mb_strtolower($row['name'])])->first();
+        $nameKey = mb_strtolower($row['name']);
+        if ($this->productsByName !== null)
+        {
+            return $this->productsByName[$nameKey] ?? null;
+        }
+
+        return Product::query()->where('team_id', $teamId)->whereRaw('LOWER(name) = ?', [$nameKey])->first();
+    }
+
+    /**
+     * @param  list<array{code: string, name: string}>  $rows
+     */
+    private function rememberCatalog(int $teamId, array $rows): void
+    {
+        $codes = [];
+        $names = [];
+        foreach ($rows as $row)
+        {
+            $code = strtoupper((string) (preg_replace('/\s+/', '', $row['code']) ?? ''));
+            if ($code !== '')
+            {
+                $codes[$code] = $code;
+            }
+            $names[mb_strtolower($row['name'])] = mb_strtolower($row['name']);
+        }
+
+        $barcodes = [];
+        foreach ($rows as $row)
+        {
+            if (! empty($row['barcode']))
+            {
+                $barcodes[$row['barcode']] = $row['barcode'];
+            }
+        }
+
+        $this->productsByCode = [];
+        $this->productsByBarcode = [];
+        foreach (array_chunk(array_values($codes), 500) as $chunk)
+        {
+            Product::query()
+                ->where('team_id', $teamId)
+                ->whereIn('code', $chunk)
+                ->get()
+                ->each(function (Product $product): void
+                {
+                    $code = strtoupper((string) (preg_replace('/\s+/', '', (string) $product->code) ?? ''));
+                    if ($code !== '')
+                    {
+                        $this->productsByCode[$code] = $product;
+                    }
+                    if ($product->barcode)
+                    {
+                        $this->productsByBarcode[(string) $product->barcode] = true;
+                    }
+                });
+        }
+
+        foreach (array_chunk(array_values($barcodes), 500) as $chunk)
+        {
+            Product::query()
+                ->where('team_id', $teamId)
+                ->whereIn('barcode', $chunk)
+                ->pluck('barcode')
+                ->each(function (mixed $barcode): void
+                {
+                    if (is_string($barcode) && $barcode !== '')
+                    {
+                        $this->productsByBarcode[$barcode] = true;
+                    }
+                });
+        }
+
+        $this->productsByName = [];
+        foreach (array_chunk(array_values($names), 500) as $chunk)
+        {
+            Product::query()
+                ->where('team_id', $teamId)
+                ->whereIn(DB::raw('LOWER(name)'), $chunk)
+                ->get()
+                ->each(function (Product $product): void
+                {
+                    $this->productsByName[mb_strtolower($product->name)] = $product;
+                });
+        }
+    }
+
+    private function rememberProduct(Product $product): void
+    {
+        if ($this->productsByCode === null || $this->productsByName === null)
+        {
+            return;
+        }
+
+        $code = strtoupper((string) (preg_replace('/\s+/', '', (string) $product->code) ?? ''));
+        if ($code !== '')
+        {
+            $this->productsByCode[$code] = $product;
+        }
+        if ($product->barcode && $this->productsByBarcode !== null)
+        {
+            $this->productsByBarcode[(string) $product->barcode] = true;
+        }
+        $this->productsByName[mb_strtolower($product->name)] = $product;
+    }
+
+    private function forgetCatalog(): void
+    {
+        $this->productsByCode = null;
+        $this->productsByName = null;
+        $this->productsByBarcode = null;
+        $this->draftCategoryMemo = null;
     }
 
     /**
@@ -391,6 +532,7 @@ class SupplierPriceListImportService
                 ? (float) $product->markup_percent
                 : $listMarkup;
         }
+        $product->syncSellingPriceFromCost();
         $product->save();
     }
 
@@ -400,16 +542,25 @@ class SupplierPriceListImportService
     private function createDraftProduct(int $teamId, array $row, int $currencyId, float $listMarkup): Product
     {
         $code = $row['code'] !== '' ? $row['code'] : $this->uniqueCode($teamId);
-        if (Product::query()->where('team_id', $teamId)->where('code', $code)->exists())
+        $codeKey = strtoupper((string) (preg_replace('/\s+/', '', $code) ?? ''));
+        $codeTaken = $this->productsByCode !== null
+            ? isset($this->productsByCode[$codeKey])
+            : Product::query()->where('team_id', $teamId)->where('code', $code)->exists();
+        if ($codeTaken)
         {
             throw new \RuntimeException(__('Row :row code is already used.', ['row' => $row['line']]));
         }
-        if ($row['barcode'] && Product::query()->where('team_id', $teamId)->where('barcode', $row['barcode'])->exists())
+        $barcodeTaken = $row['barcode'] && (
+            $this->productsByBarcode !== null
+                ? isset($this->productsByBarcode[$row['barcode']])
+                : Product::query()->where('team_id', $teamId)->where('barcode', $row['barcode'])->exists()
+        );
+        if ($barcodeTaken)
         {
             throw new \RuntimeException(__('Row :row barcode is already used.', ['row' => $row['line']]));
         }
 
-        return Product::query()->create([
+        $product = Product::query()->create([
             'team_id' => $teamId,
             'name' => $row['name'],
             'code' => $code,
@@ -428,10 +579,18 @@ class SupplierPriceListImportService
             'whatsapp_enabled' => true,
             'status' => false,
         ]);
+        $this->rememberProduct($product);
+
+        return $product;
     }
 
     private function draftCategoryId(int $teamId): int
     {
+        if ($this->draftCategoryMemo !== null)
+        {
+            return $this->draftCategoryMemo;
+        }
+
         $moduleId = (int) (Module::query()->where('key', 'products')->value('id') ?? 0);
         if ($moduleId === 0)
         {
@@ -446,10 +605,10 @@ class SupplierPriceListImportService
 
         if ($existing)
         {
-            return (int) $existing->id;
+            return $this->draftCategoryMemo = (int) $existing->id;
         }
 
-        return (int) Category::query()->create([
+        return $this->draftCategoryMemo = (int) Category::query()->create([
             'name' => self::DRAFT_CATEGORY,
             'module_id' => $moduleId,
             'team_id' => $teamId,

@@ -125,6 +125,7 @@ class UserApiTest extends TestCase
 
         $this->assertNotNull($row);
         $this->assertSame('client', $row['role']);
+        $this->assertSame(['client'], $row['roles']);
         $this->assertNotSame($admin->id, $client->id);
 
         $this->withHeader('Authorization', 'Bearer '.$token)
@@ -268,6 +269,31 @@ class UserApiTest extends TestCase
         $this->assertTrue($ids->contains($admin->id));
         $this->assertTrue($ids->contains($collaborator->id));
         $this->assertFalse($ids->contains($client->id));
+    }
+
+    public function test_assistant_list_reports_the_team_role_when_the_member_is_admin_elsewhere(): void
+    {
+        [$admin, $team, $token] = $this->adminWithToken();
+
+        $member = User::factory()->create([
+            'name' => 'Dragos Mitru',
+            'email' => 'dmitru@example.com',
+        ]);
+        $team->users()->attach($member, ['role' => 'editor']);
+        $member->assignRole('admin');
+
+        $response = $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/users?assistant=1');
+
+        $response->assertOk();
+        $row = collect($response->json('users'))->firstWhere('id', $member->id);
+
+        $this->assertNotNull($row);
+        $this->assertSame('editor', $row['role']);
+        $this->assertSame(['editor'], $row['roles']);
+        $this->assertFalse($row['is_owner']);
+        $this->assertFalse($member->fresh()->canManageTeam($team));
+        $this->assertTrue($admin->fresh()->canManageTeam($team));
     }
 
     public function test_basic_filter_includes_collaborators_and_excludes_clients(): void

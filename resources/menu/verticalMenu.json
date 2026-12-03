@@ -254,6 +254,12 @@
       "module_key": "prompts"
     },
     {
+      "url": "assistant-capability-request/list",
+      "name": "Assistant gaps",
+      "icon": "menu-icon tf-icons ti ti-bulb",
+      "slug": "assistant-capability-request.index"
+    },
+    {
       "url": "funnel/list",
       "name": "Embudos",
       "icon": "menu-icon tf-icons ti ti-filter",
