@@ -13,6 +13,7 @@ use App\Models\Module;
 use App\Models\Product;
 use App\Models\Team;
 use App\Models\User;
+use App\Models\WhatsAppChatArchive;
 use App\Services\ChatAssistantReplyService;
 use App\Services\DocumentIngestionService;
 use App\Services\TeamSiteAssistantPromptService;
@@ -123,6 +124,79 @@ class WhatsAppLocalWebhookTest extends TestCase
             'from' => '34600000000',
             'to' => '34600000001',
         ]);
+    }
+
+    public function test_phone_sent_message_is_stored_as_outbound_and_not_repeated(): void
+    {
+        $team = Team::factory()->create();
+        $team->setSetting('whatsapp_from', '5491154905633');
+        $team->setSetting('assistant_auto_respond', '0');
+
+        WhatsAppChatArchive::factory()->create([
+            'team_id' => $team->id,
+            'phone' => '34722372858',
+        ]);
+
+        Http::fake();
+
+        $payload = [
+            'from' => '5491154905633',
+            'to' => '34722372858',
+            'body' => 'Dale diego no hay drama',
+            'id' => 'phone_sent_1',
+            'team_id' => $team->id,
+            'from_me' => true,
+        ];
+
+        $this->postJson(route('webhook.whatsapp-local'), $payload)
+            ->assertOk()
+            ->assertJsonPath('status', 'success')
+            ->assertJsonMissing(['duplicate' => true]);
+
+        $this->postJson(route('webhook.whatsapp-local'), $payload)
+            ->assertOk()
+            ->assertJsonPath('duplicate', true);
+
+        $this->assertSame(1, Conversation::query()->where('message_sid', 'phone_sent_1')->count());
+        $this->assertDatabaseHas('conversations', [
+            'message_sid' => 'phone_sent_1',
+            'from' => '5491154905633',
+            'to' => '34722372858',
+            'direction' => 'outbound',
+            'body' => 'Dale diego no hay drama',
+        ]);
+        $this->assertDatabaseMissing('whatsapp_chat_archives', [
+            'team_id' => $team->id,
+            'phone' => '34722372858',
+        ]);
+        Http::assertNothingSent();
+    }
+
+    public function test_phone_sent_echo_does_not_duplicate_a_crm_send(): void
+    {
+        $team = Team::factory()->create();
+        $team->setSetting('whatsapp_from', '5491154905633');
+
+        Conversation::create([
+            'message_sid' => 'crm_sent_1',
+            'channel' => 'whatsapp',
+            'from' => '5491154905633',
+            'to' => '34722372858',
+            'body' => 'Hola!',
+            'status' => 'sent',
+            'direction' => 'outbound',
+        ]);
+
+        $this->postJson(route('webhook.whatsapp-local'), [
+            'from' => '5491154905633',
+            'to' => '34722372858',
+            'body' => 'Hola!',
+            'id' => 'crm_sent_1',
+            'team_id' => $team->id,
+            'from_me' => true,
+        ])->assertOk()->assertJsonPath('duplicate', true);
+
+        $this->assertSame(1, Conversation::query()->where('message_sid', 'crm_sent_1')->count());
     }
 
     public function test_webhook_returns_202_when_team_cannot_be_resolved(): void

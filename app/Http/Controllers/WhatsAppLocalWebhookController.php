@@ -3,9 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Contracts\WhatsAppGateway;
+use App\Models\Conversation;
 use App\Models\Prospect;
 use App\Models\Team;
 use App\Services\WhatsApp\LocalWhatsAppGateway;
+use App\Services\WhatsApp\WhatsAppChatArchiveService;
 use App\Services\WhatsApp\WhatsAppInboundMessageService;
 use App\Services\WhatsApp\WhatsAppProfilePhotoStore;
 use Illuminate\Http\Request;
@@ -81,6 +83,11 @@ class WhatsAppLocalWebhookController extends Controller
             ]);
 
             return response()->json(['status' => 'ignored', 'reason' => 'unresolved_team'], 202);
+        }
+
+        if (filter_var($payload['from_me'] ?? false, FILTER_VALIDATE_BOOLEAN))
+        {
+            return $this->storePhoneSentMessage($team, $payload);
         }
 
         $cleanFrom = preg_replace('/[^0-9]/', '', (string) str_replace('whatsapp:', '', $normalized['From'] ?? ''));
@@ -405,9 +412,79 @@ class WhatsAppLocalWebhookController extends Controller
         }
     }
 
+    /**
+     * A reply typed on the business handset. Same WhatsApp id as a CRM send, so a duplicate is ignored.
+     */
+    private function storePhoneSentMessage(Team $team, array $payload): \Illuminate\Http\JsonResponse
+    {
+        $messageSid = trim((string) ($payload['id'] ?? $payload['messageId'] ?? ''));
+        $from = preg_replace('/[^0-9]/', '', (string) ($payload['from'] ?? ''));
+        $to = preg_replace('/[^0-9]/', '', (string) ($payload['to'] ?? ''));
+        $body = trim((string) ($payload['body'] ?? ''));
+
+        if ($from === '')
+        {
+            $from = preg_replace('/[^0-9]/', '', (string) $team->getWhatsAppFrom());
+        }
+
+        if ($messageSid === '' || strlen($from) < 8 || strlen($to) < 8 || $body === '')
+        {
+            return response()->json(['status' => 'ignored', 'reason' => 'invalid_phone_sent'], 202);
+        }
+
+        $existing = Conversation::query()->where('message_sid', $messageSid)->first();
+        if ($existing !== null)
+        {
+            return response()->json([
+                'status' => 'success',
+                'conversation_id' => $existing->id,
+                'duplicate' => true,
+            ]);
+        }
+
+        $conversation = Conversation::query()->create([
+            'message_sid' => $messageSid,
+            'channel' => 'whatsapp',
+            'from' => $from,
+            'to' => $to,
+            'body' => $body,
+            'status' => 'sent',
+            'direction' => 'outbound',
+            'metadata' => ['source' => 'whatsapp_phone'],
+        ]);
+
+        app(WhatsAppChatArchiveService::class)->unarchive((int) $team->id, $to);
+
+        return response()->json([
+            'status' => 'success',
+            'conversation_id' => $conversation->id,
+        ]);
+    }
+
     private function resolveTeam(Request $request): ?Team
     {
         $payload = $request->all();
+        if (filter_var($payload['from_me'] ?? false, FILTER_VALIDATE_BOOLEAN))
+        {
+            $from = preg_replace('/[^0-9]/', '', (string) ($payload['from'] ?? ''));
+            if ($from !== '')
+            {
+                $team = Team::findByWhatsAppNumber($from);
+                if ($team !== null)
+                {
+                    return $team;
+                }
+            }
+
+            $teamId = $request->input('team_id');
+            if ($teamId)
+            {
+                return Team::find($teamId);
+            }
+
+            return null;
+        }
+
         $to = $payload['to'] ?? $payload['ourJid'] ?? null;
         if (! empty($to))
         {
