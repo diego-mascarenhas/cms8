@@ -6,9 +6,12 @@ use App\Helpers\AvatarHelper;
 use App\Jobs\FetchWhatsAppProfilePhotoJob;
 use App\Models\Contact;
 use App\Models\User;
+use App\Services\WhatsApp\LocalWhatsAppGateway;
 use App\Services\WhatsApp\WhatsAppProfilePhotoStore;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
+use Mockery;
 use Tests\TestCase;
 
 class ContactAvatarUrlTest extends TestCase
@@ -35,6 +38,70 @@ class ContactAvatarUrlTest extends TestCase
         $contact->name = 'Prueba Categoria';
 
         $this->assertSame(AvatarHelper::generate('Prueba Categoria', 100), $contact->avatarUrl());
+    }
+
+    public function test_a_broken_public_storage_link_does_not_fail_the_photo_store(): void
+    {
+        Storage::fake('public');
+        $this->app['env'] = 'local';
+
+        $link = public_path('storage');
+        $target = is_link($link) ? readlink($link) : null;
+        if (is_link($link))
+        {
+            unlink($link);
+        }
+        symlink(sys_get_temp_dir().'/cms8-missing-storage', $link);
+
+        try
+        {
+            $png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+            $url = app(WhatsAppProfilePhotoStore::class)->storeFromBase64(3, '5491100000099', $png, 'image/jpeg');
+
+            $this->assertNotNull($url);
+            $this->assertStringContainsString('whatsapp/avatars/3/5491100000099.jpg', $url);
+            Storage::disk('public')->assertExists('whatsapp/avatars/3/5491100000099.jpg');
+            $this->assertFileDoesNotExist(storage_path('app/public/whatsapp/avatars/3/5491100000099.jpg'));
+        } finally
+        {
+            if (is_link($link))
+            {
+                unlink($link);
+            }
+            if (is_string($target) && $target !== '')
+            {
+                symlink($target, $link);
+            }
+        }
+    }
+
+    public function test_profile_photo_fetch_leaves_the_rest_for_the_next_open(): void
+    {
+        Storage::fake('public');
+        Cache::flush();
+
+        $phones = [];
+        for ($i = 0; $i < 10; $i++)
+        {
+            $phones[] = '54911000010'.$i;
+        }
+
+        $seen = [];
+        $gateway = Mockery::mock(LocalWhatsAppGateway::class, ['http://127.0.0.1', null, 3]);
+        $gateway->shouldReceive('fetchProfilePictures')->twice()->andReturnUsing(function (array $batch) use (&$seen): array
+        {
+            $seen[] = $batch;
+
+            return [];
+        });
+
+        $store = app(WhatsAppProfilePhotoStore::class);
+        $store->hydrateFromGateway($gateway, 3, $phones);
+        $store->hydrateFromGateway($gateway, 3, $phones);
+
+        $this->assertCount(8, $seen[0]);
+        $this->assertSame($phones[0], $seen[0][0]);
+        $this->assertSame([$phones[8], $phones[9]], $seen[1]);
     }
 
     public function test_uses_stored_whatsapp_profile_photo_when_present(): void
