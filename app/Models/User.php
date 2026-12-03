@@ -318,13 +318,13 @@ class User extends Authenticatable
     }
 
     /**
-     * Single answer to "may this user administer the team?", covering both the Spatie role and the
-     * Jetstream membership role. Team settings, the Assistant panel and user management share it so
-     * a user cannot be offered a screen they are then forbidden to save.
+     * Single answer to "may this user administer the team?".
+     * Spatie roles are global, so admin of another workspace is not admin here.
+     * Team settings, the Assistant panel and user management share this check.
      */
     public function canManageTeam(?Team $team): bool
     {
-        if ($this->hasRole('root'))
+        if ($this->spatieHasRole('root'))
         {
             return true;
         }
@@ -339,12 +339,7 @@ class User extends Authenticatable
             return true;
         }
 
-        if ($this->actsAsClientOnTeam($team))
-        {
-            return false;
-        }
-
-        return $this->belongsToTeam($team) && ($this->hasRole('admin') || $this->hasTeamRole($team, 'admin'));
+        return $this->belongsToTeam($team) && $this->hasTeamRole($team, 'admin');
     }
 
     /**

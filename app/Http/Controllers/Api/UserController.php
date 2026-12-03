@@ -437,11 +437,11 @@ class UserController extends Controller
 
     private function presentUser(User $user, Team $team, ?bool $working = null): array
     {
-        $roleNames = $user->roles->pluck('name')->values()->all();
+        $isOwner = (int) $team->user_id === (int) $user->id;
         $membershipRole = $this->roleOnTeam($user, $team);
-        if ($membershipRole === 'client')
+        if ($isOwner && ($membershipRole === null || $membershipRole === ''))
         {
-            $roleNames = ['client'];
+            $membershipRole = 'owner';
         }
 
         $payload = [
@@ -449,8 +449,8 @@ class UserController extends Controller
             'name' => $user->name,
             'email' => $user->email,
             'role' => $membershipRole,
-            'roles' => $roleNames,
-            'is_owner' => (int) $team->user_id === (int) $user->id,
+            'roles' => is_string($membershipRole) && $membershipRole !== '' ? [$membershipRole] : [],
+            'is_owner' => $isOwner,
         ];
 
         if ($working !== null)
