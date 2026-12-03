@@ -568,6 +568,7 @@ Route::middleware('auth.api')->group(function ()
         Route::post('products/quote-document', [ShopSupplierPriceListController::class, 'quoteDocument']);
         Route::get('supplier-price-lists/import', [ShopSupplierPriceListController::class, 'importSchema']);
         Route::post('supplier-price-lists/preview', [ShopSupplierPriceListController::class, 'preview']);
+        Route::get('supplier-price-lists/preview/status', [ShopSupplierPriceListController::class, 'previewStatus']);
         Route::post('supplier-price-lists/confirm', [ShopSupplierPriceListController::class, 'confirm']);
         Route::post('supplier-price-lists/import', [ShopSupplierPriceListController::class, 'import']);
         Route::get('supplier-price-lists', [ShopSupplierPriceListController::class, 'index']);

@@ -10,6 +10,7 @@ use App\Http\Requests\Api\InterpretQuoteDocumentRequest;
 use App\Http\Requests\Api\StoreShopSupplierRequest;
 use App\Http\Requests\Api\UpdateShopPricingRequest;
 use App\Http\Requests\Api\UpdateSupplierPriceListRequest;
+use App\Jobs\InterpretSupplierPriceListPreviewJob;
 use App\Models\Enterprise;
 use App\Models\Product;
 use App\Models\SupplierPriceList;
@@ -21,6 +22,7 @@ use App\Support\ProductSupplierNames;
 use App\Support\SearchNormalizer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
 class SupplierPriceListController extends Controller
@@ -165,7 +167,6 @@ class SupplierPriceListController extends Controller
     public function preview(
         InterpretQuoteDocumentRequest $request,
         SupplierPriceListImportService $importer,
-        CommercialDocumentInterpreter $documents,
     ): JsonResponse {
         $team = $this->shopTeam($request, 'products');
         if ($team instanceof JsonResponse)
@@ -174,28 +175,106 @@ class SupplierPriceListController extends Controller
         }
 
         $this->authorize('create', Product::class);
-        ignore_user_abort(true);
-        set_time_limit(300);
         $file = $request->file('file');
         $extension = strtolower($file->getClientOriginalExtension());
 
-        try
+        // CSV/TXT are instant. Photos and PDFs run after the response so nginx
+        // does not cut the OCR while OpenAI is still reading a large list.
+        if (in_array($extension, ['csv', 'txt'], true))
         {
-            $document = in_array($extension, ['csv', 'txt'], true)
-                ? $importer->previewCsv($file->getRealPath())
-                : $documents->interpret($file->getRealPath(), $file->getClientOriginalName(), (int) $team->id);
-        } catch (\RuntimeException $e)
+            try
+            {
+                $document = $importer->previewCsv($file->getRealPath());
+            } catch (\RuntimeException $e)
+            {
+                return response()->json([
+                    'success' => false,
+                    'message' => $e->getMessage(),
+                ], 422);
+            }
+
+            return response()->json([
+                'success' => true,
+                'data' => $document,
+            ]);
+        }
+
+        $token = Str::random(48);
+        $safeName = basename($file->getClientOriginalName()) ?: ('lista.'.$extension);
+        $storedPath = $file->storeAs('supplier-preview/'.$token, $safeName, 'local');
+        if (! is_string($storedPath) || $storedPath === '')
         {
             return response()->json([
                 'success' => false,
-                'message' => $e->getMessage(),
+                'message' => __('The file could not be read.'),
             ], 422);
         }
 
+        Cache::put(InterpretSupplierPriceListPreviewJob::cacheKey($token), [
+            'status' => 'processing',
+            'team_id' => $team->id,
+        ], now()->addHour());
+
+        InterpretSupplierPriceListPreviewJob::dispatchAfterResponse(
+            $token,
+            (int) $team->id,
+            $storedPath,
+            $safeName,
+        );
+
         return response()->json([
             'success' => true,
-            'data' => $document,
+            'status' => 'processing',
+            'poll_token' => $token,
         ]);
+    }
+
+    public function previewStatus(Request $request): JsonResponse
+    {
+        $team = $this->shopTeam($request, 'products');
+        if ($team instanceof JsonResponse)
+        {
+            return $team;
+        }
+
+        $this->authorize('create', Product::class);
+
+        $validated = $request->validate([
+            'poll_token' => ['required', 'string', 'max:64'],
+        ]);
+        $state = Cache::get(InterpretSupplierPriceListPreviewJob::cacheKey($validated['poll_token']));
+        if (! is_array($state) || (int) ($state['team_id'] ?? 0) !== (int) $team->id)
+        {
+            return response()->json([
+                'success' => false,
+                'status' => 'failed',
+                'message' => __('The file could not be read.'),
+            ], 404);
+        }
+
+        $status = (string) ($state['status'] ?? 'failed');
+        if ($status === 'processing')
+        {
+            return response()->json([
+                'success' => true,
+                'status' => 'processing',
+            ]);
+        }
+
+        if ($status === 'ready' && is_array($state['data'] ?? null))
+        {
+            return response()->json([
+                'success' => true,
+                'status' => 'ready',
+                'data' => $state['data'],
+            ]);
+        }
+
+        return response()->json([
+            'success' => false,
+            'status' => 'failed',
+            'message' => (string) ($state['message'] ?? __('The file could not be read.')),
+        ], 422);
     }
 
     public function confirm(
