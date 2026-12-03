@@ -579,7 +579,7 @@ class InvoiceController extends Controller
         $defaultCreditNoteReason = $this->invoiceCreditNoteService->defaultReason();
         $canUpdatePaymentStatus = auth()->user()->currentTeam
             && (int) $invoice->team_id === (int) auth()->user()->currentTeam->id
-            && auth()->user()->ownsTeam(auth()->user()->currentTeam);
+            && auth()->user()->canManageTeam(auth()->user()->currentTeam);
         $canResyncPayment = $canUpdatePaymentStatus
             && Payment::withoutGlobalScopes()
                 ->where('team_id', $invoice->team_id)
@@ -807,7 +807,7 @@ class InvoiceController extends Controller
         $user = auth()->user();
         if (! $user->currentTeam
             || (int) $invoice->team_id !== (int) $user->currentTeam->id
-            || ! $user->ownsTeam($user->currentTeam))
+            || ! $user->canManageTeam($user->currentTeam))
         {
             abort(403);
         }

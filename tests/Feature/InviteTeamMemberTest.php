@@ -62,4 +62,31 @@ class InviteTeamMemberTest extends TestCase
 
         $this->assertCount(0, $user->currentTeam->fresh()->teamInvitations);
     }
+
+    public function test_team_admin_can_invite_members(): void
+    {
+        if (! Features::sendsTeamInvitations())
+        {
+            $this->markTestSkipped('Team invitations not enabled.');
+        }
+
+        Mail::fake();
+
+        $owner = User::factory()->withPersonalTeam()->create();
+        $team = $owner->currentTeam;
+        $admin = User::factory()->create();
+        $team->users()->attach($admin, ['role' => 'admin']);
+        $admin->forceFill(['current_team_id' => $team->id])->save();
+
+        $this->actingAs($admin);
+
+        Livewire::test(TeamMemberManager::class, ['team' => $team])
+            ->set('addTeamMemberForm', [
+                'email' => 'invited-by-admin@example.com',
+                'role' => 'editor',
+            ])->call('addTeamMember');
+
+        Mail::assertSent(TeamInvitation::class);
+        $this->assertCount(1, $team->fresh()->teamInvitations);
+    }
 }

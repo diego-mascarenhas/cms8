@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -34,6 +35,11 @@ return new class extends Migration
             $table->index(['channel', 'direction', 'from'], 'conversations_channel_direction_from_idx');
             $table->index(['channel', 'direction', 'to'], 'conversations_channel_direction_to_idx');
         });
+
+        // Inbox list groups the team's messages by the other phone and reads MAX(created_at).
+        // "from" and "to" stay quoted: both are reserved words.
+        DB::statement('create index conversations_inbound_party_idx on conversations (channel, direction, "to", "from", created_at) where deleted_at is null');
+        DB::statement('create index conversations_outbound_party_idx on conversations (channel, direction, "from", "to", created_at) where deleted_at is null');
     }
 
     /**

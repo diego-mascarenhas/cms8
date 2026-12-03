@@ -108,4 +108,32 @@ class StripeInvoiceWebhookSyncTest extends TestCase
                 && ($job->invoicePayload['id'] ?? null) === 'in_dispatch_test';
         });
     }
+
+    public function test_invoice_created_and_finalized_webhooks_dispatch_sync_job(): void
+    {
+        Queue::fake();
+
+        $payload = [
+            'data' => [
+                'object' => [
+                    'id' => 'in_open_today',
+                    'status' => 'open',
+                    'paid' => false,
+                    'customer' => 'cus_any',
+                ],
+            ],
+        ];
+
+        $controller = app(\App\Http\Controllers\StripeWebhookController::class);
+        $controller->handleInvoiceCreated($payload);
+        $controller->handleInvoiceFinalized($payload);
+        $controller->handleInvoiceUpdated($payload);
+
+        Queue::assertPushed(ProcessStripeInvoiceWebhookJob::class, 3);
+        Queue::assertPushed(ProcessStripeInvoiceWebhookJob::class, function (ProcessStripeInvoiceWebhookJob $job): bool
+        {
+            return in_array($job->eventType, ['invoice.created', 'invoice.finalized', 'invoice.updated'], true)
+                && ($job->invoicePayload['id'] ?? null) === 'in_open_today';
+        });
+    }
 }

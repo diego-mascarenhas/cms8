@@ -29,7 +29,7 @@ class ProjectPolicy
             {
                 $team = $project->team;
 
-                if (! $team || ! $user->ownsTeam($team))
+                if (! $team || ! $user->canManageTeam($team))
                 {
                     return false;
                 }

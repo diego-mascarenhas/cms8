@@ -91,7 +91,7 @@ class InvoiceCreditNoteTest extends TestCase
             ->assertSessionHas('success');
     }
 
-    public function test_non_owner_cannot_issue_credit_note(): void
+    public function test_team_admin_can_issue_credit_note(): void
     {
         $owner = User::factory()->withPersonalTeam()->create();
         $owner->assignRole('admin');
@@ -132,6 +132,65 @@ class InvoiceCreditNoteTest extends TestCase
             'source_reference_id' => 'in_test_credit_note_2',
         ]);
 
+        $this->mock(StripeInvoiceCreditNoteService::class, function ($mock): void
+        {
+            $mock->shouldReceive('issueForInvoice')
+                ->once()
+                ->andReturn([
+                    'credit_note_id' => 'cn_test_admin',
+                    'number' => '0005-CN-02',
+                    'amount' => 100.0,
+                ]);
+        });
+
+        $this->actingAs($member)
+            ->post(route('invoice.credit-notes.store', $invoice), [
+                'reason' => 'order_change',
+            ])
+            ->assertRedirect(route('invoice.show', $invoice->id))
+            ->assertSessionHas('success');
+    }
+
+    public function test_editor_cannot_issue_credit_note(): void
+    {
+        $owner = User::factory()->withPersonalTeam()->create();
+        $owner->assignRole('admin');
+        $team = $owner->ownedTeams()->first();
+        $team->setSetting('stripe_secret', 'sk_test_example', [
+            'type' => 'string',
+            'group' => 'stripe',
+            'is_encrypted' => false,
+        ]);
+
+        $member = User::factory()->create();
+        $team->users()->attach($member, ['role' => 'editor']);
+        $member->forceFill(['current_team_id' => $team->id])->save();
+
+        $enterprise = Enterprise::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => 'Acme SL',
+            'type_id' => 1,
+            'status_id' => 1,
+        ]);
+
+        $invoice = Invoice::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'enterprise_id' => $enterprise->id,
+            'currency_id' => 978,
+            'type_id' => 1,
+            'operation' => 'sell',
+            'number' => '0005-0101b',
+            'date' => now()->toDateString(),
+            'due_date' => now()->addDays(10)->toDateString(),
+            'gross_amount' => 100,
+            'discount' => 0,
+            'total_amount' => 100,
+            'balance' => 0,
+            'status' => 2,
+            'source_provider' => 'stripe',
+            'source_reference_id' => 'in_test_credit_note_2b',
+        ]);
+
         $this->actingAs($member)
             ->post(route('invoice.credit-notes.store', $invoice), [
                 'reason' => 'order_change',
@@ -139,7 +198,7 @@ class InvoiceCreditNoteTest extends TestCase
             ->assertDeniedForBrowser();
     }
 
-    public function test_invoice_show_displays_credit_note_form_only_for_team_owner_on_stripe_invoice(): void
+    public function test_invoice_show_displays_credit_note_form_for_team_owner_and_admin(): void
     {
         $owner = User::factory()->withPersonalTeam()->create();
         $owner->assignRole('admin');
@@ -181,6 +240,10 @@ class InvoiceCreditNoteTest extends TestCase
         $team->users()->attach($member, ['role' => 'admin']);
         $member->forceFill(['current_team_id' => $team->id])->save();
 
+        $editor = User::factory()->create();
+        $team->users()->attach($editor, ['role' => 'editor']);
+        $editor->forceFill(['current_team_id' => $team->id])->save();
+
         $this->actingAs($owner)
             ->get(route('invoice.show', $invoice->id))
             ->assertOk()
@@ -191,8 +254,12 @@ class InvoiceCreditNoteTest extends TestCase
         $this->actingAs($member)
             ->get(route('invoice.show', $invoice->id))
             ->assertOk()
-            ->assertDontSee(__('invoice_credit_note.create_title'), false)
-            ->assertDontSee('creditNoteModal', false);
+            ->assertSee(__('invoice_credit_note.create_title'), false)
+            ->assertSee('creditNoteModal', false);
+
+        $this->actingAs($editor)
+            ->get(route('invoice.show', $invoice->id))
+            ->assertDeniedForBrowser();
     }
 
     public function test_invoice_show_displays_disabled_credit_note_form_when_stripe_secret_missing(): void

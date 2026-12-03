@@ -117,6 +117,50 @@ class ApiChatWhatsAppListPaginationTest extends TestCase
             ->assertStatus(422);
     }
 
+    public function test_list_keeps_the_later_activity_across_both_directions(): void
+    {
+        [$token] = $this->inboxWithConversations(0);
+
+        Conversation::create([
+            'message_sid' => 'SM_in_old',
+            'channel' => 'whatsapp',
+            'from' => '34600000031',
+            'to' => self::TEAM_NUMBER,
+            'body' => 'Entrada',
+            'status' => 'read',
+            'direction' => 'inbound',
+        ])->forceFill(['created_at' => now()->subHours(2)])->save();
+
+        Conversation::create([
+            'message_sid' => 'SM_out_new',
+            'channel' => 'whatsapp',
+            'from' => self::TEAM_NUMBER,
+            'to' => '34600000031',
+            'body' => 'Salida',
+            'status' => 'sent',
+            'direction' => 'outbound',
+        ])->forceFill(['created_at' => now()->subHour()])->save();
+
+        Conversation::create([
+            'message_sid' => 'SM_other_team',
+            'channel' => 'whatsapp',
+            'from' => '34600000099',
+            'to' => '34999000999',
+            'body' => 'Ajeno',
+            'status' => 'received',
+            'direction' => 'inbound',
+        ])->forceFill(['created_at' => now()])->save();
+
+        $response = $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/chat/whatsapp-list');
+
+        $response->assertOk();
+        $response->assertJsonPath('total', 1);
+        $this->assertSame(['34600000031'], $this->phonesIn($response->json('contacts')));
+        $this->assertSame('Salida', $response->json('contacts.0.last_message'));
+        $this->assertSame(0, (int) $response->json('contacts.0.unread_count'));
+    }
+
     public function test_unread_conversations_are_listed_before_read_ones(): void
     {
         [$token] = $this->inboxWithConversations(0);

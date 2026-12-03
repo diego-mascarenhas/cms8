@@ -113,7 +113,20 @@ class User extends Authenticatable
             return false;
         }
 
-        return $this->hasAnyRole(['admin', 'root']);
+        if ($this->hasAnyRole(['admin', 'root']))
+        {
+            return true;
+        }
+
+        $team = $this->currentTeam;
+        if (! $team instanceof Team || $this->ownsTeam($team))
+        {
+            // Owner shortcut in hasTeamRole('admin') would otherwise grant billing
+            // to collaborators who only own a personal team.
+            return false;
+        }
+
+        return $this->hasTeamRole($team, 'admin');
     }
 
     public function isMarketing(): bool

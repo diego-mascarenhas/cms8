@@ -20,7 +20,7 @@ class InvoiceCreditNoteService
 
     public function canShowCreditNoteForm(User $user, Invoice $invoice): bool
     {
-        if (! $user->currentTeam || ! $user->ownsTeam($user->currentTeam))
+        if (! $user->currentTeam || ! $user->canManageTeam($user->currentTeam))
         {
             return false;
         }

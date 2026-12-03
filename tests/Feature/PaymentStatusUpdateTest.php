@@ -103,7 +103,31 @@ class PaymentStatusUpdateTest extends TestCase
         $this->assertSame(2, $payment->fresh()->status);
     }
 
-    public function test_non_owner_cannot_update_payment_status(): void
+    public function test_team_admin_can_update_payment_status(): void
+    {
+        $owner = User::factory()->withPersonalTeam()->create();
+        $owner->assignRole('admin');
+        $payment = $this->createPaymentForTeam($owner);
+
+        $member = User::factory()->create();
+        $team = $owner->ownedTeams()->first();
+        $team->users()->attach($member, ['role' => 'admin']);
+        $member->current_team_id = $team->id;
+        $member->save();
+        $member->assignRole('admin');
+
+        $this->actingAs($member)
+            ->from(route('invoice.show', $payment->invoice_id))
+            ->patch(route('payments.update-status', $payment), [
+                'status' => 2,
+            ])
+            ->assertRedirect(route('invoice.show', $payment->invoice_id))
+            ->assertSessionHas('success');
+
+        $this->assertSame(2, $payment->fresh()->status);
+    }
+
+    public function test_editor_cannot_update_payment_status(): void
     {
         $owner = User::factory()->withPersonalTeam()->create();
         $owner->assignRole('admin');
@@ -114,7 +138,6 @@ class PaymentStatusUpdateTest extends TestCase
         $team->users()->attach($member, ['role' => 'editor']);
         $member->current_team_id = $team->id;
         $member->save();
-        $member->assignRole('admin');
 
         $this->actingAs($member)
             ->patch(route('payments.update-status', $payment), [
@@ -125,20 +148,25 @@ class PaymentStatusUpdateTest extends TestCase
         $this->assertSame(1, $payment->fresh()->status);
     }
 
-    public function test_service_denies_update_for_non_owner(): void
+    public function test_service_allows_team_admin_and_denies_editor(): void
     {
         $owner = User::factory()->withPersonalTeam()->create();
+        $owner->assignRole('admin');
         $payment = $this->createPaymentForTeam($owner);
 
-        $member = User::factory()->create();
+        $admin = User::factory()->create();
+        $editor = User::factory()->create();
         $team = $owner->ownedTeams()->first();
-        $team->users()->attach($member, ['role' => 'editor']);
-        $member->current_team_id = $team->id;
-        $member->save();
+        $team->users()->attach($admin, ['role' => 'admin']);
+        $team->users()->attach($editor, ['role' => 'editor']);
+        $admin->forceFill(['current_team_id' => $team->id])->save();
+        $editor->forceFill(['current_team_id' => $team->id])->save();
+        $admin->assignRole('admin');
 
         $service = app(PaymentStatusUpdateService::class);
 
-        $this->assertFalse($service->canUpdateStatus($member, $payment));
         $this->assertTrue($service->canUpdateStatus($owner, $payment));
+        $this->assertTrue($service->canUpdateStatus($admin, $payment));
+        $this->assertFalse($service->canUpdateStatus($editor, $payment));
     }
 }
