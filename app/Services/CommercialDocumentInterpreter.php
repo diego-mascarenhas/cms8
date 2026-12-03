@@ -617,12 +617,12 @@ class CommercialDocumentInterpreter
         }
 
         $haystack = $originalName.' '.implode(' ', $preface);
-        $currency = preg_match('/lista\s*reventa|\breventa\b/i', $haystack) === 1 ? 'ARS' : null;
 
         return [
             'kind' => 'price_list',
-            'supplier_name' => $this->supplierLabel($this->supplierFromPreface($preface, $originalName)),
-            'currency' => $currency,
+            'supplier_name' => $this->knownListSupplier($haystack)
+                ?? $this->supplierLabel($this->supplierFromPreface($preface, $originalName)),
+            'currency' => $this->knownListSupplier($haystack) !== null ? 'ARS' : null,
             'lines' => $rows,
         ];
     }
@@ -712,10 +712,24 @@ class CommercialDocumentInterpreter
 
         return [
             'kind' => 'price_list',
-            'supplier_name' => $this->supplierLabel($this->supplierFromPreface($preface, $originalName)),
+            'supplier_name' => $this->knownListSupplier($haystack)
+                ?? $this->supplierLabel($this->supplierFromPreface($preface, $originalName)),
             'currency' => preg_match('/lista\s*reventa|\breventa\b|\$/i', $haystack.$text) === 1 ? 'ARS' : null,
             'lines' => $rows,
         ];
+    }
+
+    /**
+     * The Golomax logo is an image. The extracted header only says REVENTA.
+     */
+    private function knownListSupplier(string $haystack): ?string
+    {
+        if (preg_match('/lista\s*reventa|\breventa\b/i', $haystack) === 1)
+        {
+            return 'Golomax';
+        }
+
+        return null;
     }
 
     private function supplierLabel(?string $name): ?string
@@ -1273,7 +1287,7 @@ PROMPT;
 Extract the commercial lines from this document. It is either a supplier price list or a ship requisition.
 
 Price lists from this operation:
-- LISTA REVENTA: a date, category headers, then a numeric code, an abbreviated product name, a pack count in parentheses, and a price that starts with $. The pack count is not an order quantity. cost is the unit price. Example: 1101287 ALF.AGUILA M.TORTAx69g.DARK (21) $1229,98
+- LISTA REVENTA from Golomax. The logo is an image, so the text header says Lista, Fecha and REVENTA. supplier_name is Golomax. currency is ARS. A row is a numeric code, an abbreviated product name, a pack count in parentheses, and a price that starts with $. The pack count is not an order quantity. cost is the unit price. $1296,184 is 1296.18. Example: 1101287 ALF.AGUILA M.TORTAx69g.DARK (21) $1229,98
 - LBP and palta.com.ar sheets: price per kilogram, Argentine format such as 1.044,00. unit is KG.
 - Photo flyers such as Don Silvio / La Granja Don Silvio: columns VACUNA, POLLO, CERDO, EMBUTIDOS and ACHURAS. Each row is a cut and a price per kilogram. $ 13.890 means 13890. A cell that says consultar has cost null. supplier_name is the brand printed on the flyer. currency is ARS. unit is KG. Skip slogans, phones, delivery banners and the minimum order.
 - Wholesale magazines and Lista de Precios Mayorista: read only product rows. Skip ads, page numbers and IVA notes.

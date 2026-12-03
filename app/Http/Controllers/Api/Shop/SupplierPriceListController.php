@@ -175,6 +175,8 @@ class SupplierPriceListController extends Controller
         }
 
         $this->authorize('create', Product::class);
+        ignore_user_abort(true);
+        set_time_limit(300);
         $file = $request->file('file');
         $extension = strtolower($file->getClientOriginalExtension());
 
@@ -287,6 +289,9 @@ class SupplierPriceListController extends Controller
             return $team;
         }
 
+        ignore_user_abort(true);
+        set_time_limit(300);
+
         $validated = $request->validated();
         $supplier = ! empty($validated['enterprise_id'])
             ? Enterprise::query()->where('type_id', 2)->findOrFail($validated['enterprise_id'])
@@ -367,7 +372,7 @@ class SupplierPriceListController extends Controller
         }
 
         ignore_user_abort(true);
-        set_time_limit(180);
+        set_time_limit(300);
 
         $validated = $request->validated();
         $supplier = ! empty($validated['enterprise_id'])

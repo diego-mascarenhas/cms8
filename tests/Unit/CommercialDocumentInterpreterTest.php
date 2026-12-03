@@ -91,7 +91,7 @@ TEXT, 'LISTA REVENTA 03.12.pdf');
 
         $this->assertNotNull($document);
         $this->assertSame('ARS', $document['currency']);
-        $this->assertNull($document['supplier_name']);
+        $this->assertSame('Golomax', $document['supplier_name']);
         $this->assertSame('1101287', $document['lines'][0]['code']);
         $this->assertSame('ALF.AGUILA M.TORTAx69g.DARK (21)', $document['lines'][0]['name']);
         $this->assertEquals(1229.98, $document['lines'][0]['cost']);
@@ -126,7 +126,7 @@ TEXT, 'LISTA REVENTA 03.12.pdf');
 
         $this->assertNotNull($document);
         $this->assertSame('ARS', $document['currency']);
-        $this->assertNull($document['supplier_name']);
+        $this->assertSame('Golomax', $document['supplier_name']);
         $this->assertCount(4, $document['lines']);
         $this->assertSame('1101287', $document['lines'][0]['code']);
         $this->assertSame('ALF.AGUILA M.TORTAx69g.DARK(21)', $document['lines'][0]['name']);
