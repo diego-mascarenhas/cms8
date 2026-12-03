@@ -5,11 +5,13 @@ namespace App\Http\Controllers\Api\Shop;
 use App\Http\Controllers\Api\Shop\Concerns\FormatsShopResources;
 use App\Http\Controllers\Api\Shop\Concerns\ResolvesShopTeam;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\BriefOrderFromDocumentRequest;
 use App\Http\Requests\Api\SendShopOrderWhatsAppQuoteRequest;
 use App\Http\Requests\Api\StoreShopBriefOrderRequest;
 use App\Http\Requests\Api\UpdateShopOrderRequest;
 use App\Jobs\GenerateShopBriefOrderJob;
 use App\Models\Order;
+use App\Services\CommercialDocumentInterpreter;
 use App\Services\ShopBriefOrderService;
 use App\Services\ShopOrderItemsService;
 use App\Services\ShopOrderWhatsAppQuoteService;
@@ -134,6 +136,54 @@ class OrderController extends Controller
             'success' => true,
             'status' => 'processing',
             'poll_token' => $token,
+        ]);
+    }
+
+    public function briefFromDocument(
+        BriefOrderFromDocumentRequest $request,
+        CommercialDocumentInterpreter $documents,
+        ShopBriefOrderService $orders,
+    ): JsonResponse {
+        $team = $this->shopTeam($request, 'orders');
+        if ($team instanceof JsonResponse)
+        {
+            return $team;
+        }
+
+        $this->authorize('create', Order::class);
+
+        $file = $request->file('file');
+        try
+        {
+            $document = $documents->interpret(
+                $file->getRealPath(),
+                $file->getClientOriginalName(),
+                (int) $team->id,
+            );
+        } catch (\RuntimeException $exception)
+        {
+            return response()->json([
+                'success' => false,
+                'message' => $exception->getMessage(),
+            ], 422);
+        }
+
+        $brief = $orders->briefFromDocument($document);
+        if (trim($brief) === '')
+        {
+            return response()->json([
+                'success' => false,
+                'message' => __('No products were found in the document.'),
+            ], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'brief' => $brief,
+                'kind' => $document['kind'] ?? null,
+                'lines' => $document['lines'] ?? [],
+            ],
         ]);
     }
 

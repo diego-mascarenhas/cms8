@@ -143,4 +143,49 @@ class ShopBriefOrderService
 
         return $order;
     }
+
+    /**
+     * Turn commercial document lines into a pasteable order brief.
+     *
+     * @param  array{kind?: string, lines?: list<array{name?: string, quantity?: float|int|null, code?: string|null}>}  $document
+     */
+    public function briefFromDocument(array $document): string
+    {
+        $parts = [];
+        $lines = is_array($document['lines'] ?? null) ? $document['lines'] : [];
+
+        foreach ($lines as $line)
+        {
+            if (! is_array($line))
+            {
+                continue;
+            }
+
+            $name = trim((string) ($line['name'] ?? ''));
+            if ($name === '')
+            {
+                $name = trim((string) ($line['code'] ?? ''));
+            }
+            if ($name === '')
+            {
+                continue;
+            }
+
+            $quantity = $line['quantity'] ?? null;
+            if (is_numeric($quantity) && (float) $quantity > 0)
+            {
+                $qty = (float) $quantity;
+                $formatted = fmod($qty, 1.0) === 0.0
+                    ? (string) (int) $qty
+                    : rtrim(rtrim(number_format($qty, 3, '.', ''), '0'), '.');
+                $parts[] = $formatted.' '.$name;
+
+                continue;
+            }
+
+            $parts[] = $name;
+        }
+
+        return implode(', ', $parts);
+    }
 }

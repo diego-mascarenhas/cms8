@@ -593,6 +593,7 @@ Route::middleware('auth.api')->group(function ()
 
         Route::post('orders/from-brief', [ShopOrderController::class, 'storeFromBrief']);
         Route::get('orders/from-brief/status', [ShopOrderController::class, 'briefStatus']);
+        Route::post('orders/brief-from-document', [ShopOrderController::class, 'briefFromDocument']);
         Route::get('orders', [ShopOrderController::class, 'index']);
         Route::post('orders', [ShopOrderController::class, 'store']);
         Route::get('orders/{id}', [ShopOrderController::class, 'show'])->whereNumber('id');
