@@ -24,7 +24,7 @@ class CommercialDocumentInterpreter
         $extension = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
         if (in_array($extension, ['png', 'jpg', 'jpeg', 'webp'], true))
         {
-            return $this->interpretImage($path, $teamId);
+            return $this->interpretImage($path, $teamId, $originalName);
         }
 
         $text = trim($this->sourceText($path, $originalName, $teamId));
@@ -44,7 +44,7 @@ class CommercialDocumentInterpreter
         {
             if ($extension === 'pdf')
             {
-                return $this->interpretAttachment($path, $teamId);
+                return $this->interpretAttachment($path, $teamId, $originalName);
             }
 
             throw new RuntimeException(__('The file could not be read.'));
@@ -64,9 +64,9 @@ class CommercialDocumentInterpreter
      *
      * @return array{kind: string, supplier_name: ?string, currency: ?string, lines: list<array{code: string, name: string, cost: ?float, quantity: ?float, unit: ?string, barcode: ?string, oem: ?string}>}
      */
-    private function interpretImage(string $path, ?int $teamId): array
+    private function interpretImage(string $path, ?int $teamId, ?string $originalName = null): array
     {
-        return $this->interpretAttachment($path, $teamId);
+        return $this->interpretAttachment($path, $teamId, $originalName);
     }
 
     /**
@@ -74,7 +74,7 @@ class CommercialDocumentInterpreter
      *
      * @return array{kind: string, supplier_name: ?string, currency: ?string, lines: list<array{code: string, name: string, cost: ?float, quantity: ?float, unit: ?string, barcode: ?string, oem: ?string}>}
      */
-    private function interpretAttachment(string $path, ?int $teamId): array
+    private function interpretAttachment(string $path, ?int $teamId, ?string $originalName = null): array
     {
         $prompt = $this->resolveSupplierListPrompt($teamId)
             ."\n\nThe price list is the attached file. Read the products and prices from that file.";
@@ -83,6 +83,7 @@ class CommercialDocumentInterpreter
             'You read supplier price lists. Return only JSON.',
             $prompt,
             $teamId,
+            $originalName,
         );
 
         return $this->documentFromModelText($text);

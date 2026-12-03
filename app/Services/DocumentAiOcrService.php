@@ -42,9 +42,14 @@ class DocumentAiOcrService
     /**
      * Ask the vision OCR model, then its failover, with the file attached.
      */
-    public function completeWithFile(string $absolutePath, string $instructions, string $prompt, ?int $teamId = null): string
-    {
-        return $this->completeFromResult($this->promptFile($absolutePath, $instructions, $prompt, $teamId));
+    public function completeWithFile(
+        string $absolutePath,
+        string $instructions,
+        string $prompt,
+        ?int $teamId = null,
+        ?string $originalName = null,
+    ): string {
+        return $this->completeFromResult($this->promptFile($absolutePath, $instructions, $prompt, $teamId, $originalName));
     }
 
     /**
@@ -72,21 +77,31 @@ class DocumentAiOcrService
     /**
      * @return array{text: ?string, usage: ?array{model: string, prompt_tokens: int, completion_tokens: int, total_tokens: int}}
      */
-    private function promptFile(string $absolutePath, string $instructions, string $prompt, ?int $teamId): array
-    {
+    private function promptFile(
+        string $absolutePath,
+        string $instructions,
+        string $prompt,
+        ?int $teamId,
+        ?string $originalName = null,
+    ): array {
         if (! is_file($absolutePath))
         {
             return ['text' => null, 'usage' => null];
         }
 
-        return $this->promptModel($instructions, $prompt, $absolutePath, $teamId);
+        return $this->promptModel($instructions, $prompt, $absolutePath, $teamId, $originalName);
     }
 
     /**
      * @return array{text: ?string, usage: ?array{model: string, prompt_tokens: int, completion_tokens: int, total_tokens: int}}
      */
-    private function promptModel(string $instructions, string $prompt, ?string $absolutePath, ?int $teamId): array
-    {
+    private function promptModel(
+        string $instructions,
+        string $prompt,
+        ?string $absolutePath,
+        ?int $teamId,
+        ?string $originalName = null,
+    ): array {
         $attempts = [$this->providerAndModel($this->resolveOcrModel())];
         $failover = $this->resolveOcrFailoverModel();
         $failoverAttempt = $failover !== '' ? $this->providerAndModel($failover) : null;
@@ -103,14 +118,21 @@ class DocumentAiOcrService
                 $attachments = [];
                 if ($absolutePath !== null)
                 {
-                    $attachments[] = $this->uploadedFileFromPath($absolutePath);
+                    $attachments[] = $this->uploadedFileFromPath($absolutePath, $originalName);
                 }
                 $ocrAgent = agent(
                     instructions: $instructions,
                     messages: [],
                     tools: [],
                 );
-                $response = $ocrAgent->prompt($prompt, $attachments, $attempt['provider'], $attempt['model']);
+                $timeout = max(60, (int) config('ai.ocr_timeout', 120));
+                $response = $ocrAgent->prompt(
+                    $prompt,
+                    $attachments,
+                    $attempt['provider'],
+                    $attempt['model'],
+                    $timeout,
+                );
                 $text = trim((string) ($response->text ?? ''));
                 $this->logTokenUsage($response, $teamId, $prompt, $text, $attempt['provider'].'/'.$attempt['model']);
                 if ($text === '')
@@ -229,10 +251,13 @@ class DocumentAiOcrService
         ];
     }
 
-    private function uploadedFileFromPath(string $absolutePath): UploadedFile
+    private function uploadedFileFromPath(string $absolutePath, ?string $originalName = null): UploadedFile
     {
-        $mime = mime_content_type($absolutePath) ?: 'application/octet-stream';
-        $name = basename($absolutePath);
+        $detectedMime = mime_content_type($absolutePath) ?: 'application/octet-stream';
+        $name = is_string($originalName) && trim($originalName) !== ''
+            ? basename($originalName)
+            : basename($absolutePath);
+        $mime = $this->mimeFromName($name, $detectedMime);
 
         if (pathinfo($name, PATHINFO_EXTENSION) === '')
         {
@@ -248,10 +273,23 @@ class DocumentAiOcrService
             if ($extension !== '')
             {
                 $name .= '.'.$extension;
+                $mime = $this->mimeFromName($name, $mime);
             }
         }
 
         return new UploadedFile($absolutePath, $name, $mime, null, true);
+    }
+
+    private function mimeFromName(string $name, string $fallback): string
+    {
+        return match (strtolower(pathinfo($name, PATHINFO_EXTENSION)))
+        {
+            'pdf' => 'application/pdf',
+            'jpg', 'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            default => $fallback !== '' ? $fallback : 'application/octet-stream',
+        };
     }
 
     private function logTokenUsage(mixed $response, ?int $teamId, string $input, string $output, string $model): void

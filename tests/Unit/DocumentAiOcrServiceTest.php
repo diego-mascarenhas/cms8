@@ -3,6 +3,8 @@
 namespace Tests\Unit;
 
 use App\Services\DocumentAiOcrService;
+use Illuminate\Http\UploadedFile;
+use ReflectionMethod;
 use Tests\TestCase;
 
 class DocumentAiOcrServiceTest extends TestCase
@@ -22,5 +24,25 @@ class DocumentAiOcrServiceTest extends TestCase
         config(['ai.ocr_model' => 'anthropic/claude-haiku-4.5']);
 
         $this->assertSame('anthropic/claude-haiku-4.5', app(DocumentAiOcrService::class)->resolveOcrModel());
+    }
+
+    public function test_php_temp_uploads_keep_the_original_image_mime(): void
+    {
+        $path = tempnam(sys_get_temp_dir(), 'php');
+        file_put_contents($path, 'fake-image-bytes');
+
+        try
+        {
+            $method = new ReflectionMethod(DocumentAiOcrService::class, 'uploadedFileFromPath');
+            $method->setAccessible(true);
+            /** @var UploadedFile $file */
+            $file = $method->invoke(app(DocumentAiOcrService::class), $path, 'lista-precios.jpg');
+        } finally
+        {
+            @unlink($path);
+        }
+
+        $this->assertSame('lista-precios.jpg', $file->getClientOriginalName());
+        $this->assertSame('image/jpeg', $file->getClientMimeType());
     }
 }

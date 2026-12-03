@@ -33,6 +33,13 @@ class CommercialDocumentSourceTextTest extends TestCase
         $ai->expects($this->never())->method('extractTextFromLocalFile');
         $ai->expects($this->once())
             ->method('completeWithFile')
+            ->with(
+                $this->callback(fn (string $path): bool => is_file($path)),
+                $this->isType('string'),
+                $this->isType('string'),
+                null,
+                'lista.jpg',
+            )
             ->willReturn('{"kind":"price_list","supplier_name":"Don Silvio","currency":"ARS","lines":[{"name":"Asado","cost":13890,"unit":"KG"}]}');
         $documents = new CommercialDocumentInterpreter($ai);
         $path = tempnam(sys_get_temp_dir(), 'foto').'.jpg';
@@ -82,6 +89,13 @@ class CommercialDocumentSourceTextTest extends TestCase
         $ai->expects($this->never())->method('complete');
         $ai->expects($this->once())
             ->method('completeWithFile')
+            ->with(
+                $this->callback(fn (string $path): bool => is_file($path)),
+                $this->isType('string'),
+                $this->isType('string'),
+                null,
+                'LISTA DE PRECIOS 13-11.pdf',
+            )
             ->willReturn('{"kind":"price_list","supplier_name":"MarJuanC","currency":"ARS","lines":[{"code":"ACE120","name":"Aceite","cost":17753.37}]}');
         $documents = new CommercialDocumentInterpreter($ai);
         $path = tempnam(sys_get_temp_dir(), 'lista-').'.pdf';

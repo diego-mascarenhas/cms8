@@ -151,6 +151,8 @@ class OrderController extends Controller
         }
 
         $this->authorize('create', Order::class);
+        ignore_user_abort(true);
+        set_time_limit(180);
 
         $file = $request->file('file');
         try
