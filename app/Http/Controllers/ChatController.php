@@ -2067,6 +2067,7 @@ class ChatController extends Controller
             'offset' => 'sometimes|integer|min:0',
             'archived' => 'sometimes|boolean',
             'category_id' => 'sometimes|integer|min:1',
+            'q' => 'sometimes|string|max:40',
         ]);
 
         $team = auth()->user()?->currentTeam;
@@ -2121,12 +2122,17 @@ class ChatController extends Controller
             }
         }
 
-        $total = count($index);
-        $unreadTotal = array_sum(array_column($index, 'unread'));
+        $phoneQuery = preg_replace('/\D/', '', (string) $request->query('q', '')) ?? '';
+        $listIndex = strlen($phoneQuery) >= 3
+            ? $this->filterWhatsAppIndexByPhone($index, $phoneQuery)
+            : $index;
+
+        $total = count($listIndex);
+        $unreadTotal = array_sum(array_column($listIndex, 'unread'));
 
         $limit = $request->filled('limit') ? $request->integer('limit') : null;
         $offset = $request->integer('offset');
-        $page = $limit === null ? array_slice($index, $offset) : array_slice($index, $offset, $limit);
+        $page = $limit === null ? array_slice($listIndex, $offset) : array_slice($listIndex, $offset, $limit);
 
         if ($team)
         {
@@ -2220,6 +2226,36 @@ class ChatController extends Controller
             'next_offset' => $nextOffset,
             'contact_catalog' => $catalog,
         ]);
+    }
+
+    /**
+     * Keep threads whose phone contains the typed digits, ignoring spaces and a leading +.
+     *
+     * @param  list<array<string, mixed>>  $index
+     * @return list<array<string, mixed>>
+     */
+    private function filterWhatsAppIndexByPhone(array $index, string $phoneQuery): array
+    {
+        return array_values(array_filter(
+            $index,
+            function (array $row) use ($phoneQuery): bool
+            {
+                foreach (['digits', 'phone'] as $field)
+                {
+                    $digits = preg_replace('/\D/', '', (string) ($row[$field] ?? '')) ?? '';
+                    if ($digits === '')
+                    {
+                        continue;
+                    }
+                    if (str_contains($digits, $phoneQuery) || str_contains($phoneQuery, $digits))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            },
+        ));
     }
 
     /**

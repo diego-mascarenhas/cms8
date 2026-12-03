@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\Store;
 use App\Models\Team;
 use App\Services\ProductImageService;
+use App\Support\PublicStorageUrl;
 use App\Support\ShopCatalogApiCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Collection;
@@ -581,23 +582,6 @@ class PublicShopCatalogController extends Controller
 
     private function publicImageUrl(mixed $image): ?string
     {
-        $image = trim((string) $image);
-        if ($image === '')
-        {
-            return null;
-        }
-
-        if (preg_match('#^https?://#i', $image) === 1)
-        {
-            return $image;
-        }
-
-        $path = ltrim($image, '/');
-        if (str_starts_with($path, 'storage/'))
-        {
-            return url($path);
-        }
-
-        return url('storage/'.$path);
+        return PublicStorageUrl::from($image);
     }
 }

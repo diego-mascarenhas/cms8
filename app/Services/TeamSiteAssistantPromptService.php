@@ -8,6 +8,7 @@ use App\Models\Contact;
 use App\Models\Module;
 use App\Models\Prompt;
 use App\Models\Team;
+use App\Support\PublicStorageUrl;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
@@ -378,28 +379,12 @@ class TeamSiteAssistantPromptService
      */
     private function publicBusinessLogoUrl(array $config): ?string
     {
-        $image = data_get($config, '_logo.url')
+        return PublicStorageUrl::from(
+            data_get($config, '_logo.url')
             ?? data_get($config, '_logo.path')
             ?? ($config['business_logo'] ?? null)
-            ?? ($config['logo'] ?? null);
-        $image = trim((string) $image);
-        if ($image === '')
-        {
-            return null;
-        }
-
-        if (preg_match('#^https?://#i', $image) === 1)
-        {
-            return $image;
-        }
-
-        $path = ltrim($image, '/');
-        if (str_starts_with($path, 'storage/'))
-        {
-            return url($path);
-        }
-
-        return url('storage/'.$path);
+            ?? ($config['logo'] ?? null),
+        );
     }
 
     public function findTeamByPublicSlug(string $slug): ?Team
