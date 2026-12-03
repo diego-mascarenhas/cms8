@@ -16,12 +16,14 @@ use App\Models\Product;
 use App\Models\SupplierPriceList;
 use App\Models\Team;
 use App\Services\CommercialDocumentInterpreter;
+use App\Services\DocumentOcrService;
 use App\Services\QuoteDocumentService;
 use App\Services\SupplierPriceListImportService;
 use App\Support\ProductSupplierNames;
 use App\Support\SearchNormalizer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
@@ -167,6 +169,8 @@ class SupplierPriceListController extends Controller
     public function preview(
         InterpretQuoteDocumentRequest $request,
         SupplierPriceListImportService $importer,
+        CommercialDocumentInterpreter $documents,
+        DocumentOcrService $localText,
     ): JsonResponse {
         $team = $this->shopTeam($request, 'products');
         if ($team instanceof JsonResponse)
@@ -201,6 +205,15 @@ class SupplierPriceListController extends Controller
             ]);
         }
 
+        $parsed = $this->parsedPriceListFromFile($file, $documents, $localText);
+        if ($parsed !== null)
+        {
+            return response()->json([
+                'success' => true,
+                'data' => $parsed,
+            ]);
+        }
+
         $token = Str::random(48);
         $safeName = basename($file->getClientOriginalName()) ?: ('lista.'.$extension);
         $storedPath = $file->storeAs('supplier-preview/'.$token, $safeName, 'local');
@@ -229,6 +242,45 @@ class SupplierPriceListController extends Controller
             'status' => 'processing',
             'poll_token' => $token,
         ]);
+    }
+
+    /**
+     * A text PDF or spreadsheet is read here. The background job is only for photos and scans.
+     *
+     * @return array{kind: string, supplier_name: ?string, currency: ?string, lines: list<array<string, mixed>>}|null
+     */
+    private function parsedPriceListFromFile(
+        UploadedFile $file,
+        CommercialDocumentInterpreter $documents,
+        DocumentOcrService $localText,
+    ): ?array {
+        $extension = strtolower((string) $file->getClientOriginalExtension());
+        $path = $file->getRealPath();
+        if (! is_string($path) || $path === '')
+        {
+            return null;
+        }
+
+        try
+        {
+            $text = match ($extension)
+            {
+                'pdf' => $localText->extractTextFromLocalFile($path),
+                'xlsx' => $documents->spreadsheetText($path),
+                default => null,
+            };
+        } catch (\Throwable)
+        {
+            return null;
+        }
+
+        $text = trim((string) $text);
+        if ($text === '')
+        {
+            return null;
+        }
+
+        return $documents->priceListFromText($text, (string) $file->getClientOriginalName());
     }
 
     public function previewStatus(Request $request): JsonResponse
