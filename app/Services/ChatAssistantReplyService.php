@@ -340,6 +340,19 @@ class ChatAssistantReplyService
                 is_array($reply['usage'] ?? null) ? $reply['usage'] : [],
                 $toon,
             );
+
+            try
+            {
+                app(AssistantCapabilityGapCaptureService::class)->captureFromAssistantReply(
+                    $message,
+                    (string) ($reply['text'] ?? ''),
+                    (int) $teamId,
+                    $contextUserId,
+                );
+            } catch (\Throwable $e)
+            {
+                report($e);
+            }
         }
 
         return $this->mergeFlowPersistMeta($reply, $flowPersistSpecified, $flowPersistKey);
@@ -851,6 +864,7 @@ Las descripciones de cada herramienta dicen qué hace; esto es el orden en que h
 - Contabilidad / facturas del **equipo** (impagas, vencidas, cobradas, «cuánto nos deben», resumen, «facturas de ayer/hoy»): **get_invoice_summary** y/o **list_invoices**. No digas que no tenés un reporte centralizado ni que solo podés mirar un contacto de hosting. Para un cliente concreto: list_invoices con client_query o enterprise_id. Para un día o período: list_invoices con issued_from y issued_to en Y-m-d (según FECHA DE HOY) y filter=all salvo que pidan solo impagas/vencidas/etc. P&L anual: get_financial_projection / get_financial_category_breakdown. Si piden un **informe de finanzas**, llamá get_invoice_summary y get_financial_projection en este turno y contá impagas, vencidas y cómo cierra el período.
 - Filtros de fecha («ayer», «hoy», «esta semana», «este mes», «dados de alta…»): calculá created_from/created_to o issued_from/issued_to en Y-m-d según FECHA DE HOY y pasalos a la herramienta adecuada — **search_contacts**, **search_clients**, **list_pipeline_contacts**, **list_services** (altas de servicios), **list_invoices** (fecha de emisión), **search_tasks**, **list_projects**, **list_tickets** / **search_tickets**. No digas que no podés filtrar por fecha.
 - Leads y en seguimiento: **list_pipeline_contacts** en este turno. Devuelve Lead y En seguimiento con el estado emocional y la intención de cada uno. No digas que no podés cruzar estado, sentimiento e intención.
+- Distribución geográfica / prefijo telefónico / país del móvil de leads o contactos: **group_contacts_by_phone_country** en este turno (opcional contact_status_name=Lead). No ofrezcas contar uno a uno ni un análisis externo.
 - Servicios / altas: **list_services** con created_from/created_to y opcional client_query.
 - Productos: **list_product_catalog** o **search_products** cuando pidan ver el catálogo o un producto.
 - Sentimiento / estado emocional de contactos: **get_sentiment_summary** (mismo gráfico del dashboard) y **list_contacts_by_sentiment**. En una persona: **get_contact_detail** (incluye Sentiment e Intent). Nunca digas que el CRM no tiene campo de estado emocional.

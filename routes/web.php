@@ -9,8 +9,9 @@ use App\Http\Controllers\ApolloController;
 use App\Http\Controllers\apps\Calendar;
 use App\Http\Controllers\apps\InvoiceList;
 use App\Http\Controllers\AssistantActivityController;
-use App\Http\Controllers\AttendanceController;
+use App\Http\Controllers\AssistantCapabilityRequestController;
 // use App\Http\Controllers\AcademyController; // Now using humano-academy package
+use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\AutomationController;
 use App\Http\Controllers\CampaignsController;
@@ -514,6 +515,23 @@ Route::middleware(['auth'])->group(function ()
     Route::get('/permissions', [PermissionMatrixController::class, 'index'])->name('permissions.index');
     Route::get('/permissions/export', [PermissionMatrixController::class, 'exportCsv'])->name('permissions.export');
     Route::get('/permissions/json', [PermissionMatrixController::class, 'json'])->name('permissions.json');
+
+    // Assistant capability backlog (admin / root) — triage gaps; does not generate tools
+    Route::middleware('role:admin|root')->group(function ()
+    {
+        Route::get('/assistant-capability-request/list', [AssistantCapabilityRequestController::class, 'index'])
+            ->name('assistant-capability-request.index');
+        Route::get('/assistant-capability-request/create', [AssistantCapabilityRequestController::class, 'create'])
+            ->name('assistant-capability-request.create');
+        Route::post('/assistant-capability-request', [AssistantCapabilityRequestController::class, 'store'])
+            ->name('assistant-capability-request.store');
+        Route::get('/assistant-capability-request/{assistantCapabilityRequest}', [AssistantCapabilityRequestController::class, 'show'])
+            ->name('assistant-capability-request.show');
+        Route::put('/assistant-capability-request/{assistantCapabilityRequest}', [AssistantCapabilityRequestController::class, 'update'])
+            ->name('assistant-capability-request.update');
+        Route::delete('/assistant-capability-request/{assistantCapabilityRequest}', [AssistantCapabilityRequestController::class, 'destroy'])
+            ->name('assistant-capability-request.destroy');
+    });
 
     // User Management (Admin only)
     Route::middleware('role:admin')->group(function ()
