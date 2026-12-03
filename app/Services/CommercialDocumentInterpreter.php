@@ -29,7 +29,11 @@ class CommercialDocumentInterpreter
 
         $text = trim($this->sourceText($path, $originalName, $teamId));
         $parsed = $text !== ''
-            ? ($this->priceListFromText($text, $originalName) ?? $this->quotationFromText($text, $originalName))
+            ? (
+                $this->priceListFromText($text, $originalName)
+                ?? $this->quotationFromText($text, $originalName)
+                ?? $this->requisitionFromText($text, $originalName)
+            )
             : null;
         if ($parsed !== null)
         {
@@ -439,6 +443,132 @@ class CommercialDocumentInterpreter
             'supplier_name' => $this->supplierFromPreface($preface, $originalName),
             'currency' => null,
             'lines' => $rows,
+        ];
+    }
+
+    /**
+     * Ship RFQ / requisition tables: No, Description, Item Code, Ref, Drawing, Quantity, UoM.
+     *
+     * @return array{kind: string, supplier_name: ?string, currency: ?string, lines: list<array{code: string, name: string, cost: ?float, quantity: ?float, unit: ?string, barcode: ?string, oem: ?string}>}|null
+     */
+    public function requisitionFromText(string $text, string $originalName = ''): ?array
+    {
+        $pending = null;
+        $rawRows = [];
+
+        foreach (preg_split('/\r\n|\n|\r/', $text) ?: [] as $rawLine)
+        {
+            $line = trim($rawLine);
+            if ($line === ''
+                || preg_match('/^Page\s+\d+\s+of\s+\d+$/i', $line) === 1
+                || preg_match('/^Vessel Notes\b/i', $line) === 1
+                || preg_match('/^(No\.|Number|Description|Item Code)\b/i', $line) === 1)
+            {
+                continue;
+            }
+
+            if ($this->looksLikeRequisitionRow($line))
+            {
+                if ($pending !== null)
+                {
+                    $rawRows[] = $pending;
+                }
+                $pending = $line;
+
+                continue;
+            }
+
+            if ($pending !== null && ! str_contains($line, "\t"))
+            {
+                $columns = explode("\t", $pending);
+                $name = (string) ($columns[1] ?? '');
+                $open = substr_count($name, '(');
+                $close = substr_count($name, ')');
+                $truncated = $open > $close || preg_match('/[x,\-]$/i', rtrim($name)) === 1;
+                if ($truncated && count($columns) >= 2)
+                {
+                    $columns[1] = trim($name.' '.$line);
+                    $pending = implode("\t", $columns);
+                }
+            }
+        }
+
+        if ($pending !== null)
+        {
+            $rawRows[] = $pending;
+        }
+
+        $lines = [];
+        foreach ($rawRows as $row)
+        {
+            $parsed = $this->requisitionRow($row);
+            if ($parsed !== null && count($lines) < 2000)
+            {
+                $lines[] = $parsed;
+            }
+        }
+
+        if (count($lines) < 3)
+        {
+            return null;
+        }
+
+        return [
+            'kind' => 'requisition',
+            'supplier_name' => $this->supplierFromQuotation($text, $originalName),
+            'currency' => null,
+            'lines' => $lines,
+        ];
+    }
+
+    private function looksLikeRequisitionRow(string $line): bool
+    {
+        if (preg_match('/^\d{1,4}\t.+/', $line) !== 1 || ! str_contains($line, "\t"))
+        {
+            return false;
+        }
+
+        $parts = explode("\t", $line);
+
+        return count($parts) >= 6
+            && is_numeric(str_replace(',', '', $parts[count($parts) - 2] ?? ''))
+            && preg_match('/^[A-Za-z0-9\/\-]{1,12}$/', (string) ($parts[count($parts) - 1] ?? '')) === 1;
+    }
+
+    /**
+     * @return array{code: string, name: string, cost: null, quantity: ?float, unit: ?string, barcode: null, oem: null}|null
+     */
+    private function requisitionRow(string $row): ?array
+    {
+        $parts = array_values(array_map('trim', explode("\t", $row)));
+        if (count($parts) < 6)
+        {
+            return null;
+        }
+
+        $unit = $this->nullableString($parts[count($parts) - 1] ?? null, 32);
+        $quantity = $this->number($parts[count($parts) - 2] ?? null);
+        $name = trim((string) ($parts[1] ?? ''));
+        $code = strtoupper(trim((string) ($parts[2] ?? '')));
+
+        if ($name === '' || $quantity === null || $quantity <= 0)
+        {
+            return null;
+        }
+
+        if ($code !== '' && preg_match('/^(KGS?|PCS?|SET|TIN|LTR|PACK|JAR|BTL|C\/S|PC|PKT|UOM)$/i', $code) === 1)
+        {
+            $code = '';
+        }
+
+        return [
+            'code' => $code,
+            'name' => $name,
+            'cost' => null,
+            'quantity' => $quantity,
+            'unit' => $unit,
+            'barcode' => null,
+            'oem' => null,
         ];
     }
 
