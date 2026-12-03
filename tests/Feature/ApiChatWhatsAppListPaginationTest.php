@@ -117,6 +117,18 @@ class ApiChatWhatsAppListPaginationTest extends TestCase
             ->assertStatus(422);
     }
 
+    public function test_phone_query_finds_a_chat_past_the_first_page(): void
+    {
+        [$token] = $this->inboxWithConversations(5);
+
+        $response = $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/chat/whatsapp-list?limit=2&q='.urlencode('+34 600 000 001'));
+
+        $response->assertOk();
+        $response->assertJsonPath('total', 1);
+        $this->assertSame(['34600000001'], $this->phonesIn($response->json('contacts')));
+    }
+
     public function test_list_keeps_the_later_activity_across_both_directions(): void
     {
         [$token] = $this->inboxWithConversations(0);

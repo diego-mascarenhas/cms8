@@ -189,6 +189,68 @@ class PublicShopCatalogTest extends TestCase
             ->assertJsonPath('data.logo', url('storage/business/'.$team->id.'/logo.png'));
     }
 
+    public function test_catalog_logo_on_staging_points_at_admin_storage(): void
+    {
+        config([
+            'app.url' => 'https://staging.idoneo.dev',
+            'services.shop.url' => 'https://shop.idoneo.dev',
+        ]);
+
+        $team = Team::factory()->create();
+        $team->setSetting('business_config', [
+            'business_name' => 'Repuestos Avenida',
+            'business_website' => 'https://www.repuestosav.com',
+            '_logo' => [
+                'path' => 'business/'.$team->id.'/f02287a3-96e9-48b3-8a9f-b7281995735d.jpg',
+            ],
+        ], [
+            'type' => 'json',
+            'group' => 'business-config',
+        ]);
+        $team->setSetting('public_catalog_enabled', true, [
+            'group' => 'public_shop',
+            'type' => 'boolean',
+            'is_encrypted' => false,
+        ]);
+
+        $this->getJson('/api/public-shop/www.repuestosav.com')
+            ->assertOk()
+            ->assertJsonPath(
+                'data.logo',
+                'https://admin.idoneo.dev/storage/business/'.$team->id.'/f02287a3-96e9-48b3-8a9f-b7281995735d.jpg',
+            );
+    }
+
+    public function test_catalog_rewrites_a_stored_staging_logo_url_to_admin(): void
+    {
+        config(['services.shop.url' => 'https://shop.idoneo.dev']);
+
+        $team = Team::factory()->create();
+        $team->setSetting('business_config', [
+            'business_name' => 'Repuestos Avenida',
+            'business_website' => 'https://www.repuestosav.com',
+            '_logo' => [
+                'url' => 'https://staging.idoneo.dev/storage/business/'.$team->id.'/logo.jpg',
+                'path' => 'business/'.$team->id.'/logo.jpg',
+            ],
+        ], [
+            'type' => 'json',
+            'group' => 'business-config',
+        ]);
+        $team->setSetting('public_catalog_enabled', true, [
+            'group' => 'public_shop',
+            'type' => 'boolean',
+            'is_encrypted' => false,
+        ]);
+
+        $this->getJson('/api/public-shop/www.repuestosav.com')
+            ->assertOk()
+            ->assertJsonPath(
+                'data.logo',
+                'https://admin.idoneo.dev/storage/business/'.$team->id.'/logo.jpg',
+            );
+    }
+
     public function test_catalog_lists_all_active_stores_in_storefront_meta(): void
     {
         config(['services.shop.url' => 'https://shop.idoneo.dev']);
