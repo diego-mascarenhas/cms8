@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Module;
 use App\Models\Prompt;
 use App\Models\Team;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use RuntimeException;
 use ZipArchive;
@@ -50,13 +51,110 @@ class CommercialDocumentInterpreter
             throw new RuntimeException(__('The file could not be read.'));
         }
 
-        $json = $this->ocr->complete(
-            'You extract commercial lines from supplier lists and ship requisitions. Return only JSON.',
-            $this->promptFor(Str::limit($text, 120000, ''), $teamId),
-            $teamId,
-        );
+        return $this->documentFromTextChunks($text, $teamId);
+    }
 
-        return $this->documentFromModelText($json);
+    /**
+     * Huge PDFs overflow a single JSON reply. Parse the extracted text in chunks.
+     *
+     * @return array{kind: string, supplier_name: ?string, currency: ?string, lines: list<array{code: string, name: string, cost: ?float, quantity: ?float, unit: ?string, barcode: ?string, oem: ?string}>}
+     */
+    private function documentFromTextChunks(string $text, ?int $teamId): array
+    {
+        $chunks = $this->textChunks($text, 14000);
+        $merged = [];
+        $supplier = null;
+        $currency = null;
+        $kind = 'price_list';
+
+        foreach ($chunks as $chunk)
+        {
+            try
+            {
+                $json = $this->ocr->complete(
+                    'You extract commercial lines from supplier lists and ship requisitions. Return only JSON.',
+                    $this->promptFor($chunk, $teamId),
+                    $teamId,
+                );
+                $part = $this->documentFromModelText($json);
+            } catch (\Throwable)
+            {
+                continue;
+            }
+
+            $supplier ??= $part['supplier_name'];
+            $currency ??= $part['currency'];
+            if (($part['kind'] ?? '') === 'requisition')
+            {
+                $kind = 'requisition';
+            }
+            foreach ($part['lines'] as $line)
+            {
+                $merged[] = $line;
+                if (count($merged) >= 2000)
+                {
+                    break 2;
+                }
+            }
+        }
+
+        if ($merged === [])
+        {
+            Log::warning('Commercial document text was not interpreted', [
+                'chars' => mb_strlen($text),
+                'sample' => mb_substr(preg_replace('/\s+/', ' ', $text) ?? $text, 0, 400),
+            ]);
+
+            throw new RuntimeException(__('The file could not be interpreted.'));
+        }
+
+        return [
+            'kind' => $kind,
+            'supplier_name' => $supplier,
+            'currency' => $currency,
+            'lines' => $merged,
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function textChunks(string $text, int $maxChars): array
+    {
+        $text = trim($text);
+        if ($text === '')
+        {
+            return [];
+        }
+
+        if (mb_strlen($text) <= $maxChars)
+        {
+            return [$text];
+        }
+
+        $lines = preg_split('/\r\n|\n|\r/', $text) ?: [$text];
+        $chunks = [];
+        $current = '';
+        foreach ($lines as $line)
+        {
+            $candidate = $current === '' ? $line : $current."\n".$line;
+            if ($current !== '' && mb_strlen($candidate) > $maxChars)
+            {
+                $chunks[] = $current;
+                $current = $line;
+
+                continue;
+            }
+
+            $current = $candidate;
+        }
+
+        if (trim($current) !== '')
+        {
+            $chunks[] = $current;
+        }
+
+        return $chunks !== [] ? $chunks : [$text];
     }
 
     /**
@@ -80,13 +178,7 @@ class CommercialDocumentInterpreter
                 return $parsed;
             }
 
-            $json = $this->ocr->complete(
-                'You extract commercial lines from supplier lists and ship requisitions. Return only JSON.',
-                $this->promptFor(Str::limit($text, 120000, ''), $teamId),
-                $teamId,
-            );
-
-            return $this->documentFromModelText($json);
+            return $this->documentFromTextChunks($text, $teamId);
         }
 
         return $this->interpretAttachment($path, $teamId, $originalName);
@@ -326,19 +418,24 @@ class CommercialDocumentInterpreter
         $text = preg_replace('/^```(?:json)?\s*|\s*```$/', '', $text) ?? $text;
         $start = strpos($text, '{');
         $end = strrpos($text, '}');
-        if ($start === false || $end === false || $end < $start)
+        $decoded = null;
+        if ($start !== false && $end !== false && $end >= $start)
         {
-            throw new RuntimeException(__('The file could not be interpreted.'));
+            $decoded = json_decode(substr($text, $start, $end - $start + 1), true);
         }
 
-        $decoded = json_decode(substr($text, $start, $end - $start + 1), true);
+        if (! is_array($decoded))
+        {
+            $decoded = $this->salvagePartialDocument($text);
+        }
+
         if (! is_array($decoded))
         {
             throw new RuntimeException(__('The file could not be interpreted.'));
         }
 
         $lines = [];
-        foreach (array_slice((array) ($decoded['lines'] ?? []), 0, 500) as $line)
+        foreach (array_slice((array) ($decoded['lines'] ?? []), 0, 2000) as $line)
         {
             if (! is_array($line))
             {
@@ -362,8 +459,13 @@ class CommercialDocumentInterpreter
             ];
         }
 
+        if ($lines === [])
+        {
+            throw new RuntimeException(__('The file could not be interpreted.'));
+        }
+
         $kind = ($decoded['kind'] ?? '') === 'requisition' ? 'requisition' : 'price_list';
-        if ($lines !== [] && ! collect($lines)->contains(fn (array $line): bool => $line['cost'] !== null))
+        if (! collect($lines)->contains(fn (array $line): bool => $line['cost'] !== null))
         {
             $kind = 'requisition';
         }
@@ -379,6 +481,52 @@ class CommercialDocumentInterpreter
     }
 
     /**
+     * Large lists often truncate the closing JSON. Keep every complete line object.
+     *
+     * @return array{kind?: string, supplier_name?: ?string, currency?: ?string, lines: list<array<string, mixed>>}|null
+     */
+    private function salvagePartialDocument(string $text): ?array
+    {
+        if (preg_match_all('/\{[^{}]*"name"\s*:\s*"(?:\\\\.|[^"\\\\])*"\s*[^{}]*\}/u', $text, $matches) < 1)
+        {
+            return null;
+        }
+
+        $lines = [];
+        foreach ($matches[0] as $raw)
+        {
+            $line = json_decode($raw, true);
+            if (is_array($line) && trim((string) ($line['name'] ?? '')) !== '')
+            {
+                $lines[] = $line;
+            }
+        }
+
+        if ($lines === [])
+        {
+            return null;
+        }
+
+        $supplier = null;
+        $currency = null;
+        if (preg_match('/"supplier_name"\s*:\s*"((?:\\\\.|[^"\\\\])*)"/u', $text, $match) === 1)
+        {
+            $supplier = stripcslashes($match[1]);
+        }
+        if (preg_match('/"currency"\s*:\s*"([A-Z]{3})"/', $text, $match) === 1)
+        {
+            $currency = $match[1];
+        }
+
+        return [
+            'kind' => 'price_list',
+            'supplier_name' => $supplier,
+            'currency' => $currency,
+            'lines' => $lines,
+        ];
+    }
+
+    /**
      * @return array{kind: string, supplier_name: ?string, currency: ?string, lines: list<array{code: string, name: string, cost: ?float, quantity: ?float, unit: ?string, barcode: ?string, oem: ?string}>}|null
      */
     public function priceListFromText(string $text, string $originalName = ''): ?array
@@ -387,6 +535,12 @@ class CommercialDocumentInterpreter
         if ($columns !== null)
         {
             return $columns;
+        }
+
+        $stacked = $this->stackedPriceListFromText($text, $originalName);
+        if ($stacked !== null)
+        {
+            return $stacked;
         }
 
         $rows = [];
@@ -462,12 +616,117 @@ class CommercialDocumentInterpreter
             return null;
         }
 
+        $haystack = $originalName.' '.implode(' ', $preface);
+        $currency = preg_match('/lista\s*reventa|\breventa\b/i', $haystack) === 1 ? 'ARS' : null;
+
         return [
             'kind' => 'price_list',
-            'supplier_name' => $this->supplierFromPreface($preface, $originalName),
-            'currency' => null,
+            'supplier_name' => $this->supplierLabel($this->supplierFromPreface($preface, $originalName)),
+            'currency' => $currency,
             'lines' => $rows,
         ];
+    }
+
+    /**
+     * Some PDFs extract one field per line: code, then the name, then $1.296,184.
+     *
+     * @return array{kind: string, supplier_name: ?string, currency: ?string, lines: list<array{code: string, name: string, cost: ?float, quantity: null, unit: null, barcode: ?string, oem: null}>}|null
+     */
+    private function stackedPriceListFromText(string $text, string $originalName): ?array
+    {
+        $rawLines = preg_split('/\r\n|\n|\r/', $text) ?: [];
+        $count = count($rawLines);
+        $rows = [];
+        $preface = [];
+        $index = 0;
+
+        while ($index < $count)
+        {
+            $line = trim($rawLines[$index]);
+            if ($line === '' || preg_match('/^\d{5,14}$/', $line) !== 1)
+            {
+                if ($rows === [] && $line !== '')
+                {
+                    $preface[] = $line;
+                }
+                $index++;
+
+                continue;
+            }
+
+            $code = $line;
+            $nameParts = [];
+            $index++;
+            while ($index < $count)
+            {
+                $next = trim($rawLines[$index]);
+                if ($next === '')
+                {
+                    $index++;
+
+                    continue;
+                }
+                if (preg_match('/^\$\s*\d/u', $next) === 1 || preg_match('/^\d{5,14}$/', $next) === 1)
+                {
+                    break;
+                }
+                $nameParts[] = $next;
+                $index++;
+            }
+
+            $priceLine = trim((string) ($rawLines[$index] ?? ''));
+            if (preg_match('/^\$\s*(\d[\d.]*(?:,\d{2,4})?)$/u', $priceLine, $match) !== 1)
+            {
+                continue;
+            }
+
+            $name = trim(implode(' ', $nameParts));
+            $cost = $this->number($match[1]);
+            $index++;
+            if ($name === '' || $cost === null || preg_match('/[A-Za-zÁÉÍÓÚÑáéíóúñ]/u', $name) !== 1)
+            {
+                continue;
+            }
+
+            $rows[] = [
+                'code' => $code,
+                'name' => $name,
+                'cost' => $cost,
+                'quantity' => null,
+                'unit' => null,
+                'barcode' => strlen($code) >= 8 ? $code : null,
+                'oem' => null,
+            ];
+            if (count($rows) >= 4000)
+            {
+                break;
+            }
+        }
+
+        if (count($rows) < 3)
+        {
+            return null;
+        }
+
+        $haystack = $originalName.' '.implode(' ', $preface);
+
+        return [
+            'kind' => 'price_list',
+            'supplier_name' => $this->supplierLabel($this->supplierFromPreface($preface, $originalName)),
+            'currency' => preg_match('/lista\s*reventa|\breventa\b|\$/i', $haystack.$text) === 1 ? 'ARS' : null,
+            'lines' => $rows,
+        ];
+    }
+
+    private function supplierLabel(?string $name): ?string
+    {
+        $name = trim((string) $name);
+        if ($name === '' || preg_match('/^(lista|reventa|precios|fecha|listado)(\b|\s|$)/iu', $name) === 1)
+        {
+            return null;
+        }
+
+        return $name;
     }
 
     /**
@@ -891,8 +1150,9 @@ class CommercialDocumentInterpreter
     private function pricedRow(string $line): ?array
     {
         $line = trim(preg_replace('/[ \t]+/', ' ', $line) ?? $line);
-        $price = '(?:\d{1,3}(?:\.\d{3})+,\d{2}|\d{1,3}(?:,\d{3})+\.\d{2}|\d+[.,]\d{2})';
-        if (preg_match('/^(\d{5,14})\s+(.+?)\s+('.$price.')(?:\s+('.$price.'))?$/', $line, $match) !== 1)
+        // LISTA REVENTA prints "$1229,98". Older sheets omit the dollar sign.
+        $price = '(?:\$\s*)?(?:\d{1,3}(?:\.\d{3})+,\d{2}|\d{1,3}(?:,\d{3})+\.\d{2}|\d+[.,]\d{2})';
+        if (preg_match('/^(\d{5,14})\s+(.+?)\s+('.$price.')(?:\s+('.$price.'))?$/u', $line, $match) !== 1)
         {
             return null;
         }
