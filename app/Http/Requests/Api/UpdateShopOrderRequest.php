@@ -54,7 +54,7 @@ class UpdateShopOrderRequest extends FormRequest
                 'integer',
                 Rule::exists('products', 'id')->where('team_id', $teamId),
             ],
-            'items.*.quantity' => ['required', 'integer', 'min:1', 'max:500'],
+            'items.*.quantity' => ['required', 'integer', 'min:1'],
             'items.*.unit_price' => ['nullable', 'numeric', 'min:0'],
             'items.*.name' => ['nullable', 'string', 'max:255'],
             'items.*.category_name' => ['nullable', 'string', 'max:255'],
