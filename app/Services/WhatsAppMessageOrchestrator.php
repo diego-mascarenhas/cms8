@@ -629,6 +629,118 @@ class WhatsAppMessageOrchestrator implements WhatsAppGateway
         }
     }
 
+    /**
+     * WhatsApp delivers one photo twice a second apart: a small preview, then the
+     * full file, each with its own id. Keep a single inbound row and the larger file.
+     *
+     * @param  list<array{url?: string, content_type?: string}>  $media
+     */
+    private function absorbNearDuplicateInboundImage(string $from, string $to, string $body, array $media): ?Conversation
+    {
+        $incoming = $this->firstImageMediaItem($media);
+        if ($incoming === null || strlen($from) < 8 || strlen($to) < 8)
+        {
+            return null;
+        }
+
+        $incomingBytes = $this->localPublicStorageBytes($incoming['url']);
+        if ($incomingBytes < 1)
+        {
+            return null;
+        }
+
+        $sibling = Conversation::query()
+            ->where('channel', 'whatsapp')
+            ->where('direction', 'inbound')
+            ->where('from', $from)
+            ->where('to', $to)
+            ->where('created_at', '>=', now()->subSeconds(20))
+            ->orderByDesc('id')
+            ->get()
+            ->first(function (Conversation $row) use ($body): bool
+            {
+                if (trim((string) $row->body) !== trim($body))
+                {
+                    return false;
+                }
+
+                return $this->firstImageMediaItem(is_array($row->media) ? $row->media : []) !== null;
+            });
+
+        if ($sibling === null)
+        {
+            return null;
+        }
+
+        $existing = $this->firstImageMediaItem(is_array($sibling->media) ? $sibling->media : []);
+        $existingBytes = $existing !== null ? $this->localPublicStorageBytes($existing['url']) : 0;
+        if ($existingBytes < 1)
+        {
+            return null;
+        }
+
+        $larger = max($incomingBytes, $existingBytes);
+        $smaller = min($incomingBytes, $existingBytes);
+        if ($smaller < 1 || ($larger / $smaller) < 3)
+        {
+            return null;
+        }
+
+        if ($incomingBytes > $existingBytes)
+        {
+            $sibling->media = $media;
+            $sibling->save();
+        }
+
+        return $sibling;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $media
+     * @return array{url: string, content_type: string}|null
+     */
+    private function firstImageMediaItem(array $media): ?array
+    {
+        foreach ($media as $item)
+        {
+            if (! is_array($item))
+            {
+                continue;
+            }
+
+            $url = trim((string) ($item['url'] ?? ''));
+            $contentType = strtolower(trim((string) ($item['content_type'] ?? '')));
+            if ($url !== '' && str_starts_with($contentType, 'image/'))
+            {
+                return [
+                    'url' => $url,
+                    'content_type' => $contentType,
+                ];
+            }
+        }
+
+        return null;
+    }
+
+    private function localPublicStorageBytes(string $url): int
+    {
+        $path = parse_url($url, PHP_URL_PATH);
+        if (! is_string($path) || ! str_contains($path, '/storage/'))
+        {
+            return 0;
+        }
+
+        $relative = ltrim(substr($path, strpos($path, '/storage/') + strlen('/storage/')), '/');
+        if ($relative === '' || str_contains($relative, '..'))
+        {
+            return 0;
+        }
+
+        $absolute = storage_path('app/public/'.$relative);
+
+        return is_file($absolute) ? (int) filesize($absolute) : 0;
+    }
+
     public function processIncomingMessage($request, ?WhatsAppGateway $gateway = null)
     {
         $this->sendingGateway = $gateway ?? $this;
@@ -773,6 +885,26 @@ class WhatsAppMessageOrchestrator implements WhatsAppGateway
                 'media_detected_count' => count($media),
                 'media_urls' => array_values(array_filter(array_map(static fn ($item) => $item['url'] ?? null, $media))),
             ]);
+
+            if ($channel === 'whatsapp')
+            {
+                $absorbed = $this->absorbNearDuplicateInboundImage($cleanFrom, $cleanTo, (string) $body, $media);
+                if ($absorbed !== null)
+                {
+                    Log::info('WhatsApp inbound image collapsed into the recent copy', [
+                        'message_sid' => $messageSid,
+                        'conversation_id' => $absorbed->id,
+                        'from' => $cleanFrom,
+                        'to' => $cleanTo,
+                    ]);
+
+                    return response()->json([
+                        'status' => 'success',
+                        'conversation_id' => $absorbed->id,
+                        'duplicate' => true,
+                    ]);
+                }
+            }
 
             $isMediaPlaceholderBody = preg_match('/^\s*\[(image|imagen|photo|foto|document|documento|video|sticker)\]\s*$/iu', (string) $body) === 1;
             if ($channel === 'whatsapp' && $media === [] && $isMediaPlaceholderBody)
