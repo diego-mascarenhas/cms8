@@ -15,6 +15,7 @@ use App\Services\CommercialDocumentInterpreter;
 use App\Services\EstimatorProductQuoteService;
 use App\Services\ShopBriefOrderService;
 use App\Services\ShopOrderItemsService;
+use App\Services\ShopOrderPublicLinkService;
 use App\Services\ShopOrderWhatsAppQuoteService;
 use App\Support\SearchNormalizer;
 use Illuminate\Http\JsonResponse;
@@ -367,5 +368,113 @@ class OrderController extends Controller
             'data' => $this->formatOrder($order),
             'quote' => $sent,
         ]);
+    }
+
+    public function showPublic(Request $request, string $token, ShopOrderPublicLinkService $links): JsonResponse
+    {
+        $order = $links->findByToken($token);
+        if (! $order)
+        {
+            return response()->json([
+                'success' => false,
+                'message' => 'No encontramos este pedido.',
+            ], 404);
+        }
+
+        $viewer = $request->user('sanctum');
+        $links->recordView($order, $viewer instanceof \App\Models\User ? $viewer : null);
+
+        return response()->json([
+            'success' => true,
+            'data' => $links->payload($order->fresh() ?? $order),
+        ]);
+    }
+
+    public function acceptPublic(string $token, ShopOrderPublicLinkService $links): JsonResponse
+    {
+        $order = $links->findByToken($token);
+        if (! $order)
+        {
+            return response()->json([
+                'success' => false,
+                'message' => 'No encontramos este pedido.',
+            ], 404);
+        }
+
+        $order = $links->accept($order);
+
+        return response()->json([
+            'success' => true,
+            'data' => $links->payload($order->fresh() ?? $order),
+        ]);
+    }
+
+    public function publicLink(Request $request, int $id, ShopOrderPublicLinkService $links): JsonResponse
+    {
+        $order = $this->editableOrder($request, $id);
+        if ($order instanceof JsonResponse)
+        {
+            return $order;
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'token' => $links->ensureToken($order),
+                'public_url' => $links->publicUrl($order),
+            ],
+        ]);
+    }
+
+    public function sendEmail(Request $request, int $id, ShopOrderPublicLinkService $links): JsonResponse
+    {
+        $order = $this->editableOrder($request, $id);
+        if ($order instanceof JsonResponse)
+        {
+            return $order;
+        }
+
+        $user = $request->user();
+        if (! $user)
+        {
+            return response()->json([
+                'success' => false,
+                'message' => __('Unauthenticated.'),
+            ], 401);
+        }
+
+        $appLogoUrl = $request->input('app_logo_url');
+        $sent = $links->sendEmail($order, $user, is_string($appLogoUrl) ? $appLogoUrl : null);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Pedido enviado por email.',
+            'data' => [
+                'email' => $sent['email'],
+                'public_url' => $sent['public_url'],
+            ],
+        ]);
+    }
+
+    private function editableOrder(Request $request, int $id): Order|JsonResponse
+    {
+        $team = $this->shopTeam($request, 'orders');
+        if ($team instanceof JsonResponse)
+        {
+            return $team;
+        }
+
+        $order = Order::query()->with(['contact', 'currency', 'store', 'team'])->find($id);
+        if (! $order)
+        {
+            return response()->json([
+                'success' => false,
+                'message' => __('Order not found'),
+            ], 404);
+        }
+
+        $this->authorize('update', $order);
+
+        return $order;
     }
 }

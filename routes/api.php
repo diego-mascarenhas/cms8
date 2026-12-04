@@ -160,6 +160,15 @@ Route::prefix('public/{teamSlug}')->middleware('throttle:120,1')->group(function
     Route::get('posts/{postType}/{slug}', [PublicPostController::class, 'show'])->name('api.public.posts.show');
 });
 
+Route::get('shop/orders/public/{token}', [ShopOrderController::class, 'showPublic'])
+    ->where('token', '[A-Za-z0-9]{32,80}')
+    ->middleware('throttle:60,1')
+    ->name('api.shop.orders.public');
+Route::post('shop/orders/public/{token}/accept', [ShopOrderController::class, 'acceptPublic'])
+    ->where('token', '[A-Za-z0-9]{32,80}')
+    ->middleware('throttle:30,1')
+    ->name('api.shop.orders.public.accept');
+
 // Public projects quote funnel (idoneo-projects SPA) — no prices exposed to client
 // Status polling needs a higher ceiling than mutating/AI endpoints.
 Route::prefix('projects/funnel')->group(function ()
@@ -604,6 +613,8 @@ Route::middleware('auth.api')->group(function ()
         Route::put('orders/{id}', [ShopOrderController::class, 'update'])->whereNumber('id');
         Route::post('orders/{id}/refresh-prices', [ShopOrderController::class, 'refreshPrices'])->whereNumber('id');
         Route::post('orders/{id}/whatsapp-quote', [ShopOrderController::class, 'sendWhatsAppQuote'])->whereNumber('id');
+        Route::post('orders/{id}/public-link', [ShopOrderController::class, 'publicLink'])->whereNumber('id');
+        Route::post('orders/{id}/email', [ShopOrderController::class, 'sendEmail'])->whereNumber('id');
 
         Route::get('carts', [ShopCartController::class, 'index']);
         Route::get('carts/{id}', [ShopCartController::class, 'show'])->whereNumber('id');

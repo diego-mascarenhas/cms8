@@ -8,6 +8,7 @@ use App\Models\ProductOption;
 use App\Models\ProductVariant;
 use App\Models\Store;
 use App\Services\ProductImageService;
+use App\Services\ShopOrderPublicLinkService;
 use App\Services\WhatsApp\WhatsAppCustomerServiceWindow;
 use App\Support\ProductSupplierNames;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -222,6 +223,7 @@ trait FormatsShopResources
             'checkout_fulfillment_labels' => $order->checkoutFulfillmentDisplayLabels(),
             'created_at' => $order->created_at?->toIso8601String(),
             'updated_at' => $order->updated_at?->toIso8601String(),
+            'public_activity' => app(ShopOrderPublicLinkService::class)->activity($order),
         ];
     }
 
