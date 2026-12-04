@@ -12,6 +12,21 @@ use function Laravel\Ai\agent;
 class ProductNameTranslator
 {
     /**
+     * Shop corrections, source name to the catalog name they picked.
+     *
+     * @var array<string, string>
+     */
+    private array $examples = [];
+
+    /**
+     * @param  array<string, string>  $examples
+     */
+    public function setExamples(array $examples): void
+    {
+        $this->examples = $examples;
+    }
+
+    /**
      * Spanish catalog name for each source name. The key is the original text.
      *
      * @param  list<string>  $names
@@ -97,6 +112,12 @@ Rules:
 - Do not invent a brand or a product that was not asked for.
 PROMPT;
 
+        $corrections = $this->exampleLines();
+        if ($corrections !== '')
+        {
+            $instructions .= "\n\nThis shop already corrected these names. Prefer the same wording for similar products:\n".$corrections;
+        }
+
         try
         {
             $response = AiTasks::prompt(
@@ -142,6 +163,28 @@ PROMPT;
         }
 
         return $mapped;
+    }
+
+    private function exampleLines(): string
+    {
+        $lines = [];
+        foreach ($this->examples as $source => $name)
+        {
+            $source = trim((string) $source);
+            $name = trim((string) $name);
+            if ($source === '' || $name === '')
+            {
+                continue;
+            }
+
+            $lines[] = $source.' is '.$name;
+            if (count($lines) >= 12)
+            {
+                break;
+            }
+        }
+
+        return implode("\n", $lines);
     }
 
     private function cacheKey(string $name): string

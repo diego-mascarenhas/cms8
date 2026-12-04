@@ -8,6 +8,7 @@ use App\Models\ContactStatus;
 use App\Models\Module;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\ProductNameAlias;
 use App\Models\ProductVariant;
 use App\Models\User;
 use App\Services\AssistantToolsService;
@@ -382,6 +383,62 @@ class ShopBriefOrderTest extends TestCase
             ->assertJsonPath('data.items.0.unit_price', 1500)
             ->assertJsonPath('data.items.1.product_id', null)
             ->assertJsonPath('data.total_amount', 1500);
+    }
+
+    public function test_a_chosen_name_is_reused_before_asking_the_translator(): void
+    {
+        [, $team, $token] = $this->adminWithShopModules();
+        $first = Product::factory()->create([
+            'team_id' => $team->id,
+            'name' => 'PAN RALLADO MAROLIO x500g',
+            'code' => 'PAN-1',
+            'price' => 800,
+            'cost' => null,
+            'markup_percent' => null,
+        ]);
+        $chosen = Product::factory()->create([
+            'team_id' => $team->id,
+            'name' => 'PAN RALLADO RIERA x500g',
+            'code' => 'PAN-2',
+            'price' => 900,
+            'cost' => null,
+            'markup_percent' => null,
+        ]);
+        $order = Order::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'order_number' => 'PED-ALIAS001',
+            'total_amount' => 0,
+            'payment_status' => 'pending',
+            'delivery_status' => 'processing',
+            'metadata' => [
+                'source' => 'shop_brief',
+                'items' => [
+                    ['product_id' => null, 'name' => 'BREAD CRUMBS', 'quantity' => 2, 'unit_price' => 0, 'line_total' => 0],
+                    ['product_id' => null, 'name' => 'LUMPIA WRAPPER', 'quantity' => 1, 'unit_price' => 0, 'line_total' => 0],
+                ],
+            ],
+        ]);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/shop/product-name-aliases', [
+                'source' => 'BREAD CRUMBS',
+                'product_id' => $chosen->id,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.id', $chosen->id)
+            ->assertJsonPath('data.name', 'PAN RALLADO RIERA x500g');
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/shop/orders/'.$order->id.'/refresh-prices')
+            ->assertOk()
+            ->assertJsonPath('data.items.0.product_id', $chosen->id)
+            ->assertJsonPath('data.items.0.name', 'PAN RALLADO RIERA x500g')
+            ->assertJsonPath('data.items.0.unit_price', 900)
+            ->assertJsonPath('data.items.1.product_id', null)
+            ->assertJsonPath('data.total_amount', 1800);
+
+        $this->assertSame(1, ProductNameAlias::withoutGlobalScope('team')->where('team_id', $team->id)->count());
+        $this->assertNull(ProductNameAlias::withoutGlobalScope('team')->where('product_id', $first->id)->first());
     }
 
     public function test_a_contact_from_another_team_is_rejected(): void
