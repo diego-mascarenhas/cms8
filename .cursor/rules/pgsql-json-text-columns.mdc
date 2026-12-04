@@ -1,0 +1,36 @@
+---
+description: PostgreSQL JSON queries on text columns (not jsonb)
+alwaysApply: true
+---
+
+# PostgreSQL: JSON stored as text
+
+Production uses **PostgreSQL**. Several columns store JSON as Eloquent `array` casts but the DB type is **`text`**, not `json`/`jsonb`.
+
+Laravel `where('column->key', $value)` generates `column->>'key'`, which **fails on text**:
+
+```
+ERROR: operator does not exist: text ->> unknown
+```
+
+Known examples: `agent_conversation_messages.meta` (and any similar `text` + `array` cast).
+
+## Rules
+
+- Before using `->` / `where('col->key')` / `orderBy('col->key')` on a JSON-looking column, **check the migration**: if the column is `text`/`longText`, do **not** use Laravel JSON path operators on Postgres.
+- Prefer driver-aware helpers:
+
+```php
+// ✅ Postgres text column
+$query->whereRaw("(meta::jsonb->>?) = ?", [$key, $value]);
+
+// ✅ SQLite (tests)
+$query->whereRaw('json_extract(meta, ?) = ?', ['$.'.$key, $value]);
+
+// ❌ text column on pgsql
+$query->where('meta->kind', 'day_brief');
+```
+
+- Prefer a shared helper (see `AssistantDayBriefService::whereMetaEquals`) over scattering casts.
+- Optional long-term: migrate the column to `jsonb` when safe; until then, always cast.
+- Do not assume local MySQL/SQLite behavior matches production Postgres.
