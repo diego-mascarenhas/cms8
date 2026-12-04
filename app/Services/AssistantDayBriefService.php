@@ -30,29 +30,37 @@ class AssistantDayBriefService
      */
     public function deliver(User $user, Team $team): ?string
     {
-        $date = now()->toDateString();
-        if ($this->alreadyDelivered($user, $team, $date))
+        try
         {
+            $date = now()->toDateString();
+            if ($this->alreadyDelivered($user, $team, $date))
+            {
+                return null;
+            }
+
+            $sentence = $this->sentence($user, $team);
+            if ($sentence === null)
+            {
+                return null;
+            }
+
+            $this->conversations->persistAgentReply(
+                $user->id,
+                $sentence,
+                [],
+                ['kind' => self::META_KIND, 'date' => $date],
+                [],
+                [],
+                $team->id,
+            );
+
+            return $sentence;
+        } catch (\Throwable $e)
+        {
+            report($e);
+
             return null;
         }
-
-        $sentence = $this->sentence($user, $team);
-        if ($sentence === null)
-        {
-            return null;
-        }
-
-        $this->conversations->persistAgentReply(
-            $user->id,
-            $sentence,
-            [],
-            ['kind' => self::META_KIND, 'date' => $date],
-            [],
-            [],
-            $team->id,
-        );
-
-        return $sentence;
     }
 
     public function sentence(User $user, Team $team): ?string
@@ -130,17 +138,44 @@ class AssistantDayBriefService
 
     private function alreadyDelivered(User $user, Team $team, string $date): bool
     {
-        return AgentConversationMessage::query()
+        $query = AgentConversationMessage::query()
             ->where('agent', AgentConversationContextService::AGENT_NAME)
             ->where('role', 'assistant')
-            ->where('meta->kind', self::META_KIND)
-            ->where('meta->date', $date)
             ->whereHas('conversation', function (Builder $query) use ($user, $team): void
             {
                 $query->where('user_id', $user->id)
                     ->where('team_id', $team->id);
-            })
-            ->exists();
+            });
+
+        // meta is a text column (not json/jsonb); Postgres needs an explicit cast for ->>.
+        $this->whereMetaEquals($query, 'kind', self::META_KIND);
+        $this->whereMetaEquals($query, 'date', $date);
+
+        return $query->exists();
+    }
+
+    /**
+     * @param  Builder<\App\Models\AgentConversationMessage>  $query
+     */
+    private function whereMetaEquals(Builder $query, string $key, string $value): void
+    {
+        $driver = $query->getConnection()->getDriverName();
+
+        if ($driver === 'pgsql')
+        {
+            $query->whereRaw('(meta::jsonb->>?) = ?', [$key, $value]);
+
+            return;
+        }
+
+        if ($driver === 'sqlite')
+        {
+            $query->whereRaw('json_extract(meta, ?) = ?', ['$.'.$key, $value]);
+
+            return;
+        }
+
+        $query->where('meta->'.$key, $value);
     }
 
     private function openTasks(User $user, Team $team): Builder
