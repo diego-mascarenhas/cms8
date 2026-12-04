@@ -11,6 +11,7 @@ use App\Services\Assistant\AssistantInboundContactCreationService;
 use App\Services\Assistant\AssistantInboundTaskStatusService;
 use App\Services\AssistantAutomationRunner;
 use App\Services\AssistantChatService;
+use App\Services\AssistantDayBriefService;
 use App\Services\AutomationFunnelCompletionNotifier;
 use App\Services\ChatAssistantReplyService;
 use App\Services\PerformanceInsightSlashDispatcher;
@@ -66,6 +67,7 @@ class AssistantChat extends Component
 
     public function mount(
         AgentConversationContextService $conversationContext,
+        AssistantDayBriefService $dayBrief,
         ?string $promptKey = null,
         bool $hideHeader = false,
         ?int $automationId = null,
@@ -79,7 +81,13 @@ class AssistantChat extends Component
             return;
         }
 
-        $teamId = auth()->user()->currentTeam?->id;
+        $team = auth()->user()->currentTeam;
+        if ($team !== null)
+        {
+            $dayBrief->deliver(auth()->user(), $team);
+        }
+
+        $teamId = $team?->id;
         $conversation = $conversationContext->getAssistantConversationForUser(auth()->id(), $teamId);
         if ($conversation === null)
         {

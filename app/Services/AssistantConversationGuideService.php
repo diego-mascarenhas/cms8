@@ -158,6 +158,11 @@ class AssistantConversationGuideService
                 'Ej.: agregá un contacto nuevo para Acme',
                 'Ej.: ¿quién es el responsable de este cliente?',
             ],
+            'assistant_oportunidades' => [
+                'Ej.: creá una oportunidad para Acme por el rediseño web',
+                'Ej.: cargá un deal de María Pérez en propuesta',
+                'Ej.: nueva oportunidad de hosting anual para Toro Logística',
+            ],
             'assistant_tareas' => [
                 'Ej.: creá una tarea para llamar a Acme mañana',
                 'Ej.: ¿qué tareas tengo pendientes hoy?',

@@ -3,9 +3,11 @@
 namespace App\Services;
 
 use App\Models\Contact;
+use App\Models\Currency;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\Store;
+use App\Services\Currency\QuoteMoneyConverter;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
@@ -118,6 +120,7 @@ class WhatsAppCheckoutOrderService
         }
 
         $currencyId = $this->resolveCurrencyId($lines);
+        [$lines, $cartTotal] = $this->convertLinesToQuoteCurrency($lines, $currencyId, $cartTotal);
         $cleanPhone = $phoneDigits !== null && $phoneDigits !== ''
             ? (preg_replace('/[^0-9]/', '', $phoneDigits) ?: '')
             : '';
@@ -339,6 +342,47 @@ class WhatsAppCheckoutOrderService
             'currency_id' => $currencyId,
             'option_label' => $optionLabel !== '' ? $optionLabel : null,
         ];
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $lines
+     * @return array{0: array<int, array<string, mixed>>, 1: float}
+     */
+    private function convertLinesToQuoteCurrency(array $lines, ?int $currencyId, float $cartTotal): array
+    {
+        if ($currencyId === null || $currencyId < 1)
+        {
+            return [$lines, $cartTotal];
+        }
+
+        $codes = Currency::query()->whereIn('id', collect($lines)
+            ->pluck('currency_id')
+            ->push($currencyId)
+            ->filter()
+            ->unique()
+            ->all())->pluck('code', 'id');
+        $target = strtoupper((string) ($codes[$currencyId] ?? ''));
+        if ($target === '')
+        {
+            return [$lines, $cartTotal];
+        }
+
+        $converter = app(QuoteMoneyConverter::class);
+        $total = 0.0;
+        foreach ($lines as $index => $line)
+        {
+            $sourceId = isset($line['currency_id']) ? (int) $line['currency_id'] : 0;
+            $source = strtoupper((string) ($codes[$sourceId] ?? $target));
+            $quantity = max(1, (int) ($line['quantity'] ?? 1));
+            $unitPrice = $converter->convert((float) ($line['unit_price'] ?? 0), $source, $target);
+            $lineTotal = round($unitPrice * $quantity, 2);
+            $lines[$index]['unit_price'] = $unitPrice;
+            $lines[$index]['line_total'] = $lineTotal;
+            $lines[$index]['currency_id'] = $currencyId;
+            $total += $lineTotal;
+        }
+
+        return [$lines, round($total, 2)];
     }
 
     /**

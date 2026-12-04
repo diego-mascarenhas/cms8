@@ -62,6 +62,11 @@ class SendShopOrderWhatsAppQuoteRequest extends FormRequest
             ],
             'items.*.quantity' => ['required', 'integer', 'min:1'],
             'items.*.unit_price' => ['nullable', 'numeric', 'min:0'],
+            'items.*.price_currency_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('currencies', 'id')->where('status', 1),
+            ],
             'items.*.name' => ['nullable', 'string', 'max:255'],
             'items.*.category_name' => ['nullable', 'string', 'max:255'],
         ];

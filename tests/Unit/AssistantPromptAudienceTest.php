@@ -28,6 +28,7 @@ class AssistantPromptAudienceTest extends TestCase
         $catalog = new AssistantPromptCatalog;
 
         $this->assertSame('team', $catalog->audienceFor('tasks:assistant_tareas', 'assistant_tareas'));
+        $this->assertSame('team', $catalog->audienceFor('opportunities:assistant_oportunidades', 'assistant_oportunidades'));
         $this->assertSame('team', $catalog->audienceFor('contacts:assistant_contactos', 'assistant_contactos'));
         $this->assertSame('team', $catalog->audienceFor('communications:assistant_campanas', 'assistant_campanas'));
         $this->assertSame('team', $catalog->audienceFor('list60:primer_contacto', 'primer_contacto'));
@@ -65,8 +66,12 @@ class AssistantPromptAudienceTest extends TestCase
             $catalog->audienceRank('invoices:collections', 'collections'),
         );
         $this->assertLessThan(
-            $catalog->audienceRank('tasks:assistant_tareas', 'assistant_tareas'),
+            $catalog->audienceRank('opportunities:assistant_oportunidades', 'assistant_oportunidades'),
             $catalog->audienceRank('contacts:assistant_contactos', 'assistant_contactos'),
+        );
+        $this->assertLessThan(
+            $catalog->audienceRank('tasks:assistant_tareas', 'assistant_tareas'),
+            $catalog->audienceRank('opportunities:assistant_oportunidades', 'assistant_oportunidades'),
         );
         $this->assertLessThan(
             $catalog->audienceRank('communications:assistant_campanas', 'assistant_campanas'),

@@ -284,6 +284,58 @@ class AssistantTaskToolsTest extends TestCase
         $this->assertSame(ProjectStatus::STATUS_IN_PROGRESS, (int) $project->fresh()->status_id);
     }
 
+    public function test_create_task_assigns_to_a_teammate_by_first_name(): void
+    {
+        $user = $this->createAdminWithTeam();
+        $leticia = User::factory()->create([
+            'name' => 'Leticia Gómez',
+            'email' => 'leticia@example.com',
+        ]);
+        $leticia->teams()->attach($user->currentTeam->id, ['role' => 'editor']);
+
+        $out = $this->assistantTools($user)->execute('create_task', [
+            'title' => 'Emitir las facturas de Acme',
+            'assignee' => 'Leticia',
+        ]);
+
+        $this->assertStringContainsString('Task created', $out);
+        $this->assertStringContainsString('Leticia Gómez', $out);
+
+        $task = Task::withoutGlobalScopes()
+            ->where('team_id', $user->currentTeam->id)
+            ->where('title', 'Emitir las facturas de Acme')
+            ->first();
+
+        $this->assertNotNull($task);
+        $this->assertSame($leticia->id, (int) $task->responsible_id);
+    }
+
+    public function test_create_task_does_not_assign_to_self_when_the_name_is_missing_or_ambiguous(): void
+    {
+        $user = $this->createAdminWithTeam();
+        $teamId = $user->currentTeam->id;
+
+        $missing = $this->assistantTools($user)->execute('create_task', [
+            'title' => 'Facturas de nadie',
+            'assignee' => 'Leticia',
+        ]);
+        $this->assertStringContainsString('was not created', $missing);
+        $this->assertNull(Task::withoutGlobalScopes()->where('title', 'Facturas de nadie')->first());
+
+        foreach (['Leticia Gómez', 'Leticia Ruiz'] as $name)
+        {
+            $member = User::factory()->create(['name' => $name]);
+            $member->teams()->attach($teamId, ['role' => 'editor']);
+        }
+
+        $ambiguous = $this->assistantTools($user)->execute('create_task', [
+            'title' => 'Facturas dudosas',
+            'responsible_email' => 'Leticia',
+        ]);
+        $this->assertStringContainsString('Several team members', $ambiguous);
+        $this->assertNull(Task::withoutGlobalScopes()->where('title', 'Facturas dudosas')->first());
+    }
+
     private function assistantTools(User $user): AssistantToolsService
     {
         $service = app(AssistantToolsService::class);

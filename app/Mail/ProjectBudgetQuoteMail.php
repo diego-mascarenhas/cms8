@@ -236,15 +236,16 @@ class ProjectBudgetQuoteMail extends Mailable
             $quoteCurrency = 'EUR';
         }
 
+        $budget = app(ProjectBudgetSpecService::class);
         $lines = [];
-        foreach (app(ProjectBudgetSpecService::class)->normalizeQuoteProducts($data['quote_products'] ?? null) as $line)
+        foreach ($budget->normalizeQuoteProducts($data['quote_products'] ?? null) as $line)
         {
-            $currency = $line['currency'] !== '' ? $line['currency'] : $quoteCurrency;
-            $total = round($line['quantity'] * $line['unit_price'], 2);
+            $priced = $budget->quoteProductAmount($line, $quoteCurrency);
+            $total = round($line['quantity'] * $priced['unit_price'], 2);
             $quantity = rtrim(rtrim(number_format($line['quantity'], 3, '.', ''), '0'), '.');
             $lines[] = [
                 'label' => trim($line['name'].($line['code'] !== '' ? ' ('.$line['code'].')' : '').' × '.$quantity),
-                'amount' => number_format($total, 2, ',', '.').' '.$currency,
+                'amount' => $budget->formatQuoteMoney($total, $priced['currency']),
             ];
         }
 

@@ -59,6 +59,15 @@ class DefaultAssistantFlowPromptsServiceTest extends TestCase
         $this->assertNotNull($contactos);
         $this->assertSame('Contactos y categorías', $contactos->section_label);
 
+        $oportunidades = \App\Models\Prompt::withoutGlobalScope('team')
+            ->forTeam((int) $team->id)
+            ->where('section_key', 'assistant_oportunidades')
+            ->first();
+        $this->assertNotNull($oportunidades);
+        $this->assertSame('Oportunidades del CRM', $oportunidades->section_label);
+        $this->assertStringContainsString('create_opportunity', (string) $oportunidades->prompt_instruction);
+        $this->assertStringContainsString('search_contacts', (string) $oportunidades->prompt_instruction);
+
         $tareas = \App\Models\Prompt::withoutGlobalScope('team')
             ->forTeam((int) $team->id)
             ->where('section_key', 'assistant_tareas')

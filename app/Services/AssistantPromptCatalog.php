@@ -329,7 +329,7 @@ class AssistantPromptCatalog
 
     /**
      * Customer order: bienvenida → agenda → ventas → cobranzas → router.
-     * Team order: contactos → tareas → campañas → Lista 60.
+     * Team order: contactos → oportunidades → tareas → campañas → Lista 60.
      */
     public function audienceRank(string $routingKey, ?string $sectionKey = null): int
     {
@@ -348,6 +348,7 @@ class AssistantPromptCatalog
             'collections' => 6,
             'general' => 7,
             'assistant_contactos' => 110,
+            'assistant_oportunidades' => 115,
             'assistant_tareas' => 120,
             'assistant_campanas' => 130,
             'message' => 140,
@@ -401,7 +402,7 @@ class AssistantPromptCatalog
             'assistant_citas', 'citas_y_ventas' => 'agenda',
             'assistant_embudo', 'assistant_catalogo', 'assistant_presupuesto' => 'ventas',
             'assistant_hosting' => 'hosting',
-            'assistant_contactos', 'assistant_tareas', 'assistant_campanas' => 'equipo',
+            'assistant_contactos', 'assistant_oportunidades', 'assistant_tareas', 'assistant_campanas' => 'equipo',
             default => null,
         };
     }

@@ -955,13 +955,14 @@ class AssistantToolsService
             ],
             [
                 'name' => 'create_task',
-                'description' => 'Create a task. Optionally assign to a team member by email; if not provided, assigned to the current user. due_days is number of days from today for due date.',
+                'description' => 'Create a task and assign it. If the user names a person ("para Leticia", "que Leticia emita las facturas de Acme"), pass that first name in assignee and put the client and the action in title. Do this in the same turn. If assignee is omitted, the task is assigned to the current user. due_days is days from today.',
                 'input_schema' => [
                     'type' => 'object',
                     'properties' => [
-                        'title' => ['type' => 'string', 'description' => 'Task title'],
+                        'title' => ['type' => 'string', 'description' => 'Task title, including the client when they named one'],
                         'description' => ['type' => 'string', 'description' => 'Task description (optional)'],
-                        'responsible_email' => ['type' => 'string', 'description' => 'Email of the team member to assign (optional)'],
+                        'assignee' => ['type' => 'string', 'description' => 'Team member first name or email (optional). Example: Leticia'],
+                        'responsible_email' => ['type' => 'string', 'description' => 'Same as assignee: first name or email (optional)'],
                         'due_days' => ['type' => 'integer', 'description' => 'Due date in days from today (default 7)'],
                     ],
                     'required' => ['title'],
@@ -4323,7 +4324,7 @@ class AssistantToolsService
         }
 
         $description = isset($input['description']) ? trim((string) $input['description']) : null;
-        $responsibleEmail = isset($input['responsible_email']) ? trim((string) $input['responsible_email']) : null;
+        $assigneeQuery = trim((string) ($input['assignee'] ?? $input['responsible_email'] ?? ''));
         $dueDays = isset($input['due_days']) ? (int) $input['due_days'] : 7;
         if ($dueDays < 1)
         {
@@ -4331,17 +4332,15 @@ class AssistantToolsService
         }
 
         $responsibleId = $currentUserId;
-        if ($responsibleEmail !== null && $responsibleEmail !== '')
+        if ($assigneeQuery !== '')
         {
-            $user = User::withoutGlobalScopes()
-                ->whereHas('teams', fn ($q) => $q->where('teams.id', $teamId))
-                ->where('email', $responsibleEmail)
-                ->first();
-
-            if ($user)
+            $resolved = $this->resolveTaskAssignee($teamId, $assigneeQuery);
+            if (is_string($resolved))
             {
-                $responsibleId = $user->id;
+                return $resolved;
             }
+
+            $responsibleId = $resolved->id;
         }
 
         $boardId = TeamTaskBoardResolver::resolveBoardId($teamId);
@@ -4375,6 +4374,56 @@ class AssistantToolsService
         $editUrl = route('task.edit', $task->id);
 
         return $this->truncate("Task created: {$task->title} (id: {$task->id}), assigned to {$assigneeLabel}, due {$dueStr}, board_id {$boardId}. Edit URL: {$editUrl}");
+    }
+
+    /**
+     * Match a team member by email or by first name. A miss or two matches does not fall back to the current user.
+     */
+    private function resolveTaskAssignee(int $teamId, string $query): User|string
+    {
+        $members = User::withoutGlobalScopes()
+            ->whereHas('teams', fn ($q) => $q->where('teams.id', $teamId))
+            ->orderBy('name')
+            ->get(['id', 'name', 'email']);
+
+        if (str_contains($query, '@'))
+        {
+            $match = $members->first(fn (User $member): bool => strcasecmp((string) $member->email, $query) === 0);
+            if ($match === null)
+            {
+                return 'No team member uses the email '.$query.'. Task was not created.';
+            }
+
+            return $match;
+        }
+
+        $needle = mb_strtolower($query);
+        $matches = $members->filter(function (User $member) use ($needle): bool
+        {
+            $name = mb_strtolower(trim((string) $member->name));
+            if ($name === $needle || str_starts_with($name, $needle.' '))
+            {
+                return true;
+            }
+
+            $first = explode(' ', $name)[0] ?? '';
+
+            return $first === $needle;
+        })->values();
+
+        if ($matches->count() === 1)
+        {
+            return $matches->first();
+        }
+
+        if ($matches->isEmpty())
+        {
+            return 'No team member is named «'.$query.'». Task was not created. Use list_team_users if you need the names on this team.';
+        }
+
+        $lines = $matches->map(fn (User $member): string => $member->name.' ('.$member->email.')')->implode(', ');
+
+        return 'Several team members match «'.$query.'»: '.$lines.'. Ask which one. Task was not created.';
     }
 
     private function searchTasks(int $teamId, array $input): string
