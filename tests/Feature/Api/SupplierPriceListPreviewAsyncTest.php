@@ -6,6 +6,7 @@ use App\Jobs\InterpretSupplierPriceListPreviewJob;
 use App\Models\Module;
 use App\Models\User;
 use App\Services\CommercialDocumentInterpreter;
+use App\Services\DocumentOcrService;
 use Database\Seeders\CurrencySeeder;
 use Database\Seeders\EnterpriseStatusSeeder;
 use Database\Seeders\EnterpriseTypeSeeder;
@@ -79,6 +80,43 @@ class SupplierPriceListPreviewAsyncTest extends TestCase
             ->assertJsonPath('data.supplier_name', 'Don Silvio')
             ->assertJsonPath('data.lines.0.name', 'Asado')
             ->assertJsonPath('data.lines.0.cost', 13890);
+    }
+
+    public function test_a_text_pdf_is_returned_without_waiting(): void
+    {
+        [, , $token] = $this->adminWithShop();
+
+        $this->mock(DocumentOcrService::class, function ($mock): void
+        {
+            $mock->shouldReceive('extractTextFromLocalFile')->once()->andReturn("1101287\nALF.AGUILA\n\$1296,184");
+        });
+        $this->mock(CommercialDocumentInterpreter::class, function ($mock): void
+        {
+            $mock->shouldReceive('priceListFromText')->once()->andReturn([
+                'kind' => 'price_list',
+                'supplier_name' => 'Golomax',
+                'currency' => 'ARS',
+                'lines' => [[
+                    'code' => '1101287',
+                    'name' => 'ALF.AGUILA',
+                    'cost' => 1296.18,
+                    'quantity' => null,
+                    'unit' => null,
+                    'barcode' => '1101287',
+                    'oem' => null,
+                ]],
+            ]);
+            $mock->shouldReceive('interpret')->never();
+        });
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->post('/api/shop/supplier-price-lists/preview', [
+                'file' => UploadedFile::fake()->create('LISTA REVENTA 03.12.pdf', 40, 'application/pdf'),
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.supplier_name', 'Golomax')
+            ->assertJsonPath('data.lines.0.cost', 1296.18)
+            ->assertJsonMissingPath('poll_token');
     }
 
     /**

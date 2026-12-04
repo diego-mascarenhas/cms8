@@ -100,6 +100,45 @@ TEXT, 'LISTA REVENTA 03.12.pdf');
         $this->assertCount(3, $document['lines']);
     }
 
+    public function test_lista_reventa_layout_puts_code_name_and_three_decimals_on_one_line(): void
+    {
+        $documents = new CommercialDocumentInterpreter(new \App\Services\DocumentAiOcrService);
+        $document = $documents->priceListFromText(<<<'TEXT'
+Lista:                                                                                                                     REVENTA
+Fecha:           03/12/2026
+ALFAJORES                          1102326   ALF.FANTOCHE TRIx12u.BCO.                      $8404,395
+                                   1102364   ALF.FANTOCHE TRIx12u.NEGRO                     $8404,395
+                                   1101287   ALF.AGUILA M.TORTAx69g.DARK(21)                $1296,184
+TEXT, 'LISTA REVENTA 03.12.pdf');
+
+        $this->assertNotNull($document);
+        $this->assertSame('Golomax', $document['supplier_name']);
+        $this->assertSame('1102326', $document['lines'][0]['code']);
+        $this->assertSame('ALF.FANTOCHE TRIx12u.BCO.', $document['lines'][0]['name']);
+        $this->assertEquals(8404.4, $document['lines'][0]['cost']);
+        $this->assertEquals(1296.18, $document['lines'][2]['cost']);
+        $this->assertCount(3, $document['lines']);
+    }
+
+    public function test_lista_reventa_layout_reads_two_products_on_the_same_line(): void
+    {
+        $documents = new CommercialDocumentInterpreter(new \App\Services\DocumentAiOcrService);
+        $document = $documents->priceListFromText(<<<'TEXT'
+LISTA REVENTA
+1101287   ALF.AGUILA M.TORTAx69g.DARK(21)           $1296,184   1104962   ALF.FULBITOx44u.x30g.NEGRO RELL.MANI           $8064,974
+1101286   ALF.AGUILA M.TORTAx72g.CLASICO(21)        $1296,184   1103801   ALF.FULL MANIx40g.(24)                          $679,585
+1101227   ALF.AGUILA M.TORTAx74g.BROWNIE(21)        $1296,184
+TEXT, 'LISTA REVENTA 03.12.pdf');
+
+        $this->assertNotNull($document);
+        $this->assertCount(5, $document['lines']);
+        $this->assertSame('1101287', $document['lines'][0]['code']);
+        $this->assertSame('1104962', $document['lines'][1]['code']);
+        $this->assertSame('ALF.FULBITOx44u.x30g.NEGRO RELL.MANI', $document['lines'][1]['name']);
+        $this->assertEquals(8064.97, $document['lines'][1]['cost']);
+        $this->assertSame('1101227', $document['lines'][4]['code']);
+    }
+
     public function test_lista_reventa_pdf_text_is_code_then_name_then_price(): void
     {
         $documents = new CommercialDocumentInterpreter(new \App\Services\DocumentAiOcrService);

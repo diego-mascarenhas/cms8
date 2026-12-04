@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Product;
+use App\Models\ProductNameAlias;
 use App\Models\Prompt;
 use App\Models\Team;
 use App\Support\AiTasks;
@@ -297,6 +298,8 @@ PROMPT;
             return;
         }
 
+        $this->names->setExamples($this->taughtNames($teamId));
+
         foreach ($this->names->spanishNames(array_values($pending)) as $source => $spanish)
         {
             $this->spanishByName[$source] = $spanish;
@@ -332,6 +335,12 @@ PROMPT;
             {
                 return $byName;
             }
+        }
+
+        $taught = ProductNameAlias::productFor($teamId, $line['name']);
+        if ($taught)
+        {
+            return $taught->loadMissing('currency');
         }
 
         if (! $translate)
@@ -397,6 +406,39 @@ PROMPT;
         })->values();
 
         return $hits->count() === 1 ? $hits->first() : null;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function taughtNames(int $teamId): array
+    {
+        $aliases = ProductNameAlias::withoutGlobalScope('team')
+            ->where('team_id', $teamId)
+            ->latest('id')
+            ->limit(12)
+            ->get();
+        if ($aliases->isEmpty())
+        {
+            return [];
+        }
+
+        $products = Product::withoutGlobalScope('team')
+            ->where('team_id', $teamId)
+            ->whereIn('id', $aliases->pluck('product_id'))
+            ->get()
+            ->keyBy('id');
+        $examples = [];
+        foreach ($aliases as $alias)
+        {
+            $product = $products->get($alias->product_id);
+            if ($product instanceof Product)
+            {
+                $examples[$alias->source] = $product->name;
+            }
+        }
+
+        return $examples;
     }
 
     /**
