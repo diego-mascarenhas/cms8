@@ -464,6 +464,51 @@ class WhatsAppLocalWebhookTest extends TestCase
         $this->assertSame(0, $this->documentIngestionAcknowledgementCount());
     }
 
+    public function test_webhook_keeps_one_row_when_the_same_photo_arrives_as_preview_then_full(): void
+    {
+        $team = Team::factory()->create();
+        $team->setSetting('whatsapp_from', '34600000001');
+        $team->setSetting('assistant_auto_respond', '0');
+
+        Http::fake([
+            'localhost:3000/*' => Http::response(['success' => true], 200),
+        ]);
+
+        $preview = base64_encode(str_repeat('a', 80));
+        $full = base64_encode(str_repeat('b', 400));
+
+        $this->postJson(route('webhook.whatsapp-local'), [
+            'from' => '34600000099',
+            'to' => '34600000001',
+            'body' => 'Nieve',
+            'id' => 'photo_preview_1',
+            'media_base64' => $preview,
+            'media_content_type' => 'image/jpeg',
+            'media_file_name' => 'preview.jpg',
+        ])->assertOk();
+
+        $this->postJson(route('webhook.whatsapp-local'), [
+            'from' => '34600000099',
+            'to' => '34600000001',
+            'body' => 'Nieve',
+            'id' => 'photo_full_1',
+            'media_base64' => $full,
+            'media_content_type' => 'image/jpeg',
+            'media_file_name' => 'full.jpg',
+        ])->assertOk()->assertJsonPath('duplicate', true);
+
+        $this->assertSame(0, Conversation::query()->where('message_sid', 'photo_full_1')->count());
+        $kept = Conversation::query()->where('message_sid', 'photo_preview_1')->first();
+        $this->assertNotNull($kept);
+        $this->assertSame(1, Conversation::query()->where('from', '34600000099')->where('direction', 'inbound')->count());
+
+        $url = is_array($kept->media) ? (string) ($kept->media[0]['url'] ?? '') : '';
+        $path = parse_url($url, PHP_URL_PATH);
+        $this->assertIsString($path);
+        $relative = ltrim(substr($path, strpos($path, '/storage/') + strlen('/storage/')), '/');
+        $this->assertGreaterThan(200, filesize(storage_path('app/public/'.$relative)));
+    }
+
     public function test_webhook_skips_document_ingestion_reply_when_contact_disables_assistant(): void
     {
         $user = User::factory()->create();
