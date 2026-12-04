@@ -273,6 +273,32 @@ class ShopBriefOrderTest extends TestCase
         $this->assertSame($contact->id, $order->fresh()->contact_id);
     }
 
+    public function test_an_order_line_can_have_more_than_500_units(): void
+    {
+        [, $team, $token] = $this->adminWithShopModules();
+        $order = Order::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'order_number' => 'PED-QTY1440',
+            'total_amount' => 0,
+            'payment_status' => 'pending',
+            'delivery_status' => 'processing',
+            'metadata' => ['source' => 'shop_manual', 'items' => []],
+        ]);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->putJson('/api/shop/orders/'.$order->id, [
+                'items' => [
+                    ['name' => 'EGG FRESH (GRADE A)', 'quantity' => 1440, 'unit_price' => 10],
+                ],
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.items.0.quantity', 1440);
+
+        $order->refresh();
+        $this->assertSame(1440, (int) ($order->metadata['items'][0]['quantity'] ?? 0));
+        $this->assertSame(14400.0, (float) $order->total_amount);
+    }
+
     public function test_refresh_prices_rematches_catalog_products(): void
     {
         [, $team, $token] = $this->adminWithShopModules();
@@ -439,6 +465,14 @@ class ShopBriefOrderTest extends TestCase
 
         $this->assertSame(1, ProductNameAlias::withoutGlobalScope('team')->where('team_id', $team->id)->count());
         $this->assertNull(ProductNameAlias::withoutGlobalScope('team')->where('product_id', $first->id)->first());
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->deleteJson('/api/shop/product-name-aliases', [
+                'source' => 'BREAD CRUMBS',
+            ])
+            ->assertOk();
+
+        $this->assertSame(0, ProductNameAlias::withoutGlobalScope('team')->where('team_id', $team->id)->count());
     }
 
     public function test_a_contact_from_another_team_is_rejected(): void
