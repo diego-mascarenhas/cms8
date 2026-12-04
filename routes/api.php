@@ -567,6 +567,7 @@ Route::middleware('auth.api')->group(function ()
         Route::post('products/import', [ShopProductController::class, 'import']);
         Route::get('products/quote-search', [ShopSupplierPriceListController::class, 'quoteProducts']);
         Route::post('product-name-aliases', [ShopProductNameAliasController::class, 'store']);
+        Route::delete('product-name-aliases', [ShopProductNameAliasController::class, 'destroy']);
         Route::post('products/quote-document', [ShopSupplierPriceListController::class, 'quoteDocument']);
         Route::get('supplier-price-lists/import', [ShopSupplierPriceListController::class, 'importSchema']);
         Route::post('supplier-price-lists/preview', [ShopSupplierPriceListController::class, 'preview']);

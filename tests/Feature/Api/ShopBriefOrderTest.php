@@ -465,6 +465,14 @@ class ShopBriefOrderTest extends TestCase
 
         $this->assertSame(1, ProductNameAlias::withoutGlobalScope('team')->where('team_id', $team->id)->count());
         $this->assertNull(ProductNameAlias::withoutGlobalScope('team')->where('product_id', $first->id)->first());
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->deleteJson('/api/shop/product-name-aliases', [
+                'source' => 'BREAD CRUMBS',
+            ])
+            ->assertOk();
+
+        $this->assertSame(0, ProductNameAlias::withoutGlobalScope('team')->where('team_id', $team->id)->count());
     }
 
     public function test_a_contact_from_another_team_is_rejected(): void

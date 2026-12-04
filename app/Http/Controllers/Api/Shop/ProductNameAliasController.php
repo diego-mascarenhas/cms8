@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\Shop;
 
 use App\Http\Controllers\Api\Shop\Concerns\ResolvesShopTeam;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\ForgetProductNameAliasRequest;
 use App\Http\Requests\Api\StoreProductNameAliasRequest;
 use App\Models\Product;
 use App\Models\ProductNameAlias;
@@ -46,6 +47,21 @@ class ProductNameAliasController extends Controller
                     'symbol' => $product->currency->symbol,
                 ] : null,
             ],
+        ]);
+    }
+
+    public function destroy(ForgetProductNameAliasRequest $request): JsonResponse
+    {
+        $team = $this->shopTeam($request, 'products');
+        if ($team instanceof JsonResponse)
+        {
+            return $team;
+        }
+
+        ProductNameAlias::forget((int) $team->id, trim((string) $request->validated('source')));
+
+        return response()->json([
+            'success' => true,
         ]);
     }
 }

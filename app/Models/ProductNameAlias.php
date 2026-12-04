@@ -48,6 +48,20 @@ class ProductNameAlias extends Model
         );
     }
 
+    public static function forget(int $teamId, string $source): void
+    {
+        $normalized = mb_substr(SearchNormalizer::normalize($source), 0, 255);
+        if ($normalized === '')
+        {
+            return;
+        }
+
+        static::withoutGlobalScope('team')
+            ->where('team_id', $teamId)
+            ->where('normalized', $normalized)
+            ->delete();
+    }
+
     public static function productFor(int $teamId, string $source): ?Product
     {
         $normalized = mb_substr(SearchNormalizer::normalize($source), 0, 255);
