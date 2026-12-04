@@ -48,6 +48,11 @@ class UpdateShopOrderRequest extends FormRequest
                 'integer',
                 Rule::exists('contacts', 'id')->where('team_id', $teamId),
             ],
+            'currency_id' => [
+                'sometimes',
+                'integer',
+                Rule::exists('currencies', 'id')->where('status', 1),
+            ],
             'items' => ['sometimes', 'array'],
             'items.*.product_id' => [
                 'nullable',
@@ -56,6 +61,11 @@ class UpdateShopOrderRequest extends FormRequest
             ],
             'items.*.quantity' => ['required', 'integer', 'min:1'],
             'items.*.unit_price' => ['nullable', 'numeric', 'min:0'],
+            'items.*.price_currency_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('currencies', 'id')->where('status', 1),
+            ],
             'items.*.name' => ['nullable', 'string', 'max:255'],
             'items.*.category_name' => ['nullable', 'string', 'max:255'],
         ];

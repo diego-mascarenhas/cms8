@@ -271,18 +271,30 @@ class OrderController extends Controller
             ], 404);
         }
 
+        $order->loadMissing('currency');
+        $previousCode = strtoupper((string) ($order->currency?->code ?? ''));
         $validated = $request->validated();
         $items = $validated['items'] ?? null;
         unset($validated['items']);
+        $currencyChanging = array_key_exists('currency_id', $validated)
+            && (int) $validated['currency_id'] !== (int) $order->currency_id;
 
         if ($validated !== [])
         {
-            $order->update($validated);
+            $order->fill($validated);
+            $order->unsetRelation('currency');
+            $order->load('currency');
         }
 
         if (is_array($items))
         {
-            app(ShopOrderItemsService::class)->sync($order, $items);
+            app(ShopOrderItemsService::class)->sync($order, $items, $previousCode);
+        } elseif ($currencyChanging)
+        {
+            app(ShopOrderItemsService::class)->convertStoredPrices($order, $previousCode);
+        } elseif ($order->isDirty())
+        {
+            $order->save();
         }
 
         $order->refresh()->load(['contact', 'currency', 'store']);

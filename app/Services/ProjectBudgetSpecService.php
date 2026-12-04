@@ -800,12 +800,12 @@ class ProjectBudgetSpecService
         $total = 0.0;
         foreach ($this->normalizeQuoteProducts($data['quote_products'] ?? null) as $line)
         {
-            $lineCurrency = $line['currency'] !== '' ? $line['currency'] : $quoteCurrency;
-            if ($lineCurrency !== $quoteCurrency)
+            $priced = $this->quoteProductAmount($line, $quoteCurrency);
+            if (! $priced['converted'])
             {
                 continue;
             }
-            $total += round($line['quantity'] * $line['unit_price'], 2);
+            $total += round($line['quantity'] * $priced['unit_price'], 2);
         }
 
         return round($total, 2);
@@ -824,9 +824,25 @@ class ProjectBudgetSpecService
             return null;
         }
 
+        if (array_key_exists('quote_currency', $data))
+        {
+            $data['quote_currency'] = $this->normalizeQuoteCurrency($data['quote_currency']);
+        }
+
         if (array_key_exists('quote_products', $data))
         {
-            $data['quote_products'] = $this->normalizeQuoteProducts($data['quote_products']);
+            $quoteCurrency = $this->normalizeQuoteCurrency(data_get($data, 'quote_currency', 'EUR'));
+            $data['quote_products'] = array_map(function (array $line) use ($quoteCurrency): array
+            {
+                $priced = $this->quoteProductAmount($line, $quoteCurrency);
+                if ($priced['converted'])
+                {
+                    $line['unit_price'] = $priced['unit_price'];
+                    $line['currency'] = $priced['currency'];
+                }
+
+                return $line;
+            }, $this->normalizeQuoteProducts($data['quote_products']));
         }
 
         if (! isset($data['suggested_tasks']))
@@ -2175,10 +2191,10 @@ PROMPT;
         $productsTotal = 0.0;
         foreach ($productLines as $line)
         {
-            $lineTotal = round($line['quantity'] * $line['unit_price'], 2);
-            $lineCurrency = $line['currency'] !== '' ? $line['currency'] : $quoteCurrency;
-            $formatLine = fn (float|int $amount): string => $this->formatQuoteMoney($amount, $lineCurrency);
-            if ($lineCurrency === $quoteCurrency)
+            $priced = $this->quoteProductAmount($line, $quoteCurrency);
+            $lineTotal = round($line['quantity'] * $priced['unit_price'], 2);
+            $formatLine = fn (float|int $amount): string => $this->formatQuoteMoney($amount, $priced['currency']);
+            if ($priced['converted'])
             {
                 $productsTotal += $lineTotal;
             }
@@ -2186,7 +2202,7 @@ PROMPT;
                 'name' => $line['name'],
                 'code' => $line['code'],
                 'quantity' => $line['quantity'],
-                'unit_price' => $formatLine($line['unit_price']),
+                'unit_price' => $formatLine($priced['unit_price']),
                 'line_total' => $formatLine($lineTotal),
             ];
         }
@@ -2637,6 +2653,45 @@ PROMPT;
         $code = strtoupper(trim((string) $code));
 
         return in_array($code, ['EUR', 'USD', 'ARS'], true) ? $code : 'EUR';
+    }
+
+    /**
+     * @param  array{currency?: string, unit_price?: float|int}  $line
+     * @return array{unit_price: float, currency: string, converted: bool}
+     */
+    public function quoteProductAmount(array $line, string $quoteCurrency): array
+    {
+        $quoteCurrency = $this->normalizeQuoteCurrency($quoteCurrency);
+        $from = strtoupper(trim((string) ($line['currency'] ?? '')));
+        if (! in_array($from, ['EUR', 'USD', 'ARS'], true))
+        {
+            $from = $quoteCurrency;
+        }
+        $unit = round(max(0, (float) ($line['unit_price'] ?? 0)), 2);
+        if ($from === $quoteCurrency)
+        {
+            return [
+                'unit_price' => $unit,
+                'currency' => $quoteCurrency,
+                'converted' => true,
+            ];
+        }
+
+        $converted = ExchangeRate::convert($unit, $from, $quoteCurrency);
+        if ($converted === null)
+        {
+            return [
+                'unit_price' => $unit,
+                'currency' => $from,
+                'converted' => false,
+            ];
+        }
+
+        return [
+            'unit_price' => round($converted, 2),
+            'currency' => $quoteCurrency,
+            'converted' => true,
+        ];
     }
 
     public function amountInQuoteCurrency(float|int $amount, string $fromCurrency, string $toCurrency): float
