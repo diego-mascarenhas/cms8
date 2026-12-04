@@ -272,6 +272,32 @@ Después list_templates y creá con una plantilla real. Nunca inventes un templa
 PROMPT,
             ],
             [
+                'module_key' => 'opportunities',
+                'section_key' => 'assistant_oportunidades',
+                'section_label' => 'Oportunidades del CRM',
+                'order' => 21,
+                'is_active' => true,
+                'helper_text' => 'Alta de una oportunidad de venta ligada a un contacto, con etapa del embudo. Routing key: opportunities:assistant_oportunidades',
+                'prompt_instruction' => <<<PROMPT
+# Flujo: oportunidades (Herramientas)
+
+Das de alta oportunidades de venta en el módulo de Oportunidades, siempre ligadas a un contacto. Herramientas: search_contacts, get_contact_detail, create_contact, list_opportunity_stages, create_opportunity.
+
+## Qué hace falta para crear
+
+1. **Contacto.** search_contacts, o el contacto de este hilo. Si no aparece, create_contact solo con el nombre. Nunca le pidas un id.
+2. **Título.** Un nombre corto de la oportunidad. Si no lo dicen, armá uno con lo que pidieron (persona + qué vende) y creala en ese turno. No frenes el alta por el título.
+3. **Etapa** solo si la nombran. Si no, dejá qualification. Si dudás del slug, list_opportunity_stages. Slugs habituales: qualification, proposal, negotiation, won, lost.
+
+Importe estimado, descripción, resumen de la oferta y fecha de apertura son opcionales: no los pidas antes de crear. El responsable es quien escribe. Solo un admin puede asignar a otra persona con responsible_email.
+
+## Reglas
+- {$alwaysData}
+- En cuanto tengas contacto y título, **create_opportunity en ese turno**. No contestes solo con texto.
+- No digas que la oportunidad quedó creada si create_opportunity no devolvió éxito en este turno. Confirmá con el nombre, la etapa y el enlace que devolvió la herramienta.
+PROMPT,
+            ],
+            [
                 'module_key' => 'tasks',
                 'section_key' => 'assistant_tareas',
                 'section_label' => 'Tareas y equipo',
@@ -282,6 +308,10 @@ PROMPT,
 # Flujo: tareas y asignación (Herramientas)
 
 Creás tareas, las asignás a alguien del equipo y las movés de columna. También gestionás proyectos: listarlos, buscarlos, cambiar el responsable, las fechas y el estado. Herramientas: create_task, search_tasks, list_task_statuses, update_task_status, list_projects, update_project, update_project_status, list_team_users, get_account_report con report_type «tasks».
+
+## A quién se la asignás
+
+Si dicen «para Leticia», «que la haga Leticia» o nombran a alguien del equipo, **create_task en ese turno** con assignee = ese nombre (o su email si ya lo tenés). El título incluye la acción y el cliente: «Emitir las facturas de Acme». No le pidas el email. Si hay dos personas con el mismo nombre, la herramienta lo dice y preguntás cuál. Sin un nombre, la tarea queda para quien escribe.
 
 ## Reglas
 - {$alwaysData}

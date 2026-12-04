@@ -111,6 +111,19 @@ class AssistantPromptCopyTest extends TestCase
         $this->assertStringContainsString('created_from/created_to', $source);
         $this->assertStringContainsString('list_services', $source);
         $this->assertStringContainsString('No digas que no podés filtrar por fecha', $source);
+        $this->assertStringContainsString('create_opportunity', $source);
+        $this->assertStringContainsString('list_opportunity_stages', $source);
+    }
+
+    public function test_opportunity_flow_creates_in_the_same_turn(): void
+    {
+        $instruction = $this->flowInstruction('assistant_oportunidades');
+
+        $this->assertStringContainsString('search_contacts', $instruction);
+        $this->assertStringContainsString('create_contact', $instruction);
+        $this->assertStringContainsString('create_opportunity', $instruction);
+        $this->assertStringContainsString('list_opportunity_stages', $instruction);
+        $this->assertStringContainsString('en ese turno', $instruction);
     }
 
     public function test_task_flow_requires_a_successful_tool_call_before_confirming(): void
@@ -119,5 +132,7 @@ class AssistantPromptCopyTest extends TestCase
 
         $this->assertStringContainsString('search_tasks', $instruction);
         $this->assertStringContainsString('update_task_status', $instruction);
+        $this->assertStringContainsString('assignee', $instruction);
+        $this->assertStringContainsString('Leticia', $instruction);
     }
 }

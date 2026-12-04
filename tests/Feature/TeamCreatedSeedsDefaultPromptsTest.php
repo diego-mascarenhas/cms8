@@ -54,6 +54,7 @@ class TeamCreatedSeedsDefaultPromptsTest extends TestCase
         $this->assertContains('assistant_citas', $keys, 'Calendar flow missing for a fresh team.');
         $this->assertContains('assistant_presupuesto', $keys, 'Quote request flow missing for a fresh team.');
         $this->assertContains('assistant_tareas', $keys, 'Tasks flow missing for a fresh team.');
+        $this->assertContains('assistant_oportunidades', $keys, 'Opportunities flow missing for a fresh team.');
 
         $this->assertNotContains('wordpress', $keys);
         $this->assertNotContains('image_analysis', $keys);

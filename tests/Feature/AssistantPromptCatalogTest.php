@@ -70,6 +70,10 @@ class AssistantPromptCatalogTest extends TestCase
             collect($catalog->items())->firstWhere('key', 'contacts:assistant_contactos')['section_label'] ?? null,
         );
         $this->assertSame(
+            'Oportunidades del CRM',
+            collect($catalog->items())->firstWhere('key', 'opportunities:assistant_oportunidades')['section_label'] ?? null,
+        );
+        $this->assertSame(
             'Campañas y News',
             collect($catalog->items())->firstWhere('key', 'communications:assistant_campanas')['section_label'] ?? null,
         );
