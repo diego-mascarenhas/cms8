@@ -112,7 +112,23 @@ class AssistantDayBriefServiceTest extends TestCase
         $first = $service->deliver($user, $team);
         $this->assertSame('Hoy tenés 1 tarea para hoy.', $first);
         $this->assertNull($service->deliver($user, $team));
-        $this->assertSame(1, AgentConversationMessage::query()->where('meta->kind', AssistantDayBriefService::META_KIND)->count());
+        $this->assertSame(1, AgentConversationMessage::query()
+            ->get()
+            ->filter(fn (AgentConversationMessage $message): bool => ($message->meta['kind'] ?? null) === AssistantDayBriefService::META_KIND)
+            ->count());
+    }
+
+    public function test_already_delivered_matches_meta_on_text_column(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create();
+        $team = $user->currentTeam;
+        $this->enableModules($team, ['tasks']);
+        $todo = TaskStatus::query()->where('name', 'TO_DO')->firstOrFail();
+        $this->task($user, $team, $todo->id, now()->toDateString(), 'Llamar');
+
+        $service = app(AssistantDayBriefService::class);
+        $this->assertSame('Hoy tenés 1 tarea para hoy.', $service->deliver($user, $team));
+        $this->assertNull($service->deliver($user, $team));
     }
 
     public function test_opening_the_assistant_shows_todays_line(): void
