@@ -17,7 +17,7 @@
 				const moduleData = @json($tokenStats['byModule']);
 				const labels = [];
 				const series = [];
-				const colors = ['#696cff', '#8592a3', '#71dd37', '#ffab00', '#ff3e1d', '#03c3ec'];
+				const colors = ['#42bdac', '#8592a3', '#2f7a4a', '#ffab00', '#ff3e1d', '#3d5c73'];
 
 				Object.values(moduleData).forEach(module => {
 					if (module.tokens_used > 0) {

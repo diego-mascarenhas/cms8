@@ -5,7 +5,7 @@
   width: 140px;
   height: 140px;
   border-radius: 50%;
-  background: conic-gradient(#696cff calc(var(--pi-ratio) * 1%), rgba(255, 255, 255, 0.08) 0);
+  background: conic-gradient(#42bdac calc(var(--pi-ratio) * 1%), rgba(255, 255, 255, 0.08) 0);
   display: grid;
   place-items: center;
   position: relative;
@@ -71,8 +71,8 @@
     180deg,
     transparent,
     transparent 31px,
-    rgba(105, 108, 255, 0.1) 31px,
-    rgba(105, 108, 255, 0.1) 32px
+    rgba(66, 189, 172, 0.1) 31px,
+    rgba(66, 189, 172, 0.1) 32px
   );
 }
 
@@ -94,15 +94,15 @@
   max-width: 36px;
   min-height: 14px;
   border-radius: 6px 6px 2px 2px;
-  background: linear-gradient(180deg, #8592ff, #696cff);
-  box-shadow: 0 4px 12px rgba(105, 108, 255, 0.25);
+  background: linear-gradient(180deg, #9ee8dc, #42bdac);
+  box-shadow: 0 4px 12px rgba(66, 189, 172, 0.25);
   height: var(--h, 48px);
 }
 
 .pi-bar-val {
   font-size: 0.65rem;
   font-weight: 700;
-  color: #8592ff;
+  color: #9ee8dc;
   line-height: 1;
 }
 
@@ -138,7 +138,7 @@
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, #696cff, #25d366);
+  background: linear-gradient(90deg, #42bdac, #25d366);
 }
 
 .pi-dashboard-mock {
@@ -164,7 +164,7 @@
 
 .pi-dashboard-mock-focus {
   font-size: 0.8rem;
-  color: #8592ff;
+  color: #9ee8dc;
   font-weight: 600;
 }
 
@@ -188,7 +188,7 @@
 
 .pi-dashboard-mock-body li::before {
   content: "•";
-  color: #696cff;
+  color: #42bdac;
   margin-right: 6px;
 }
 
@@ -254,16 +254,16 @@
   padding: 6px 10px;
   border-radius: 6px;
   border: none;
-  background: #696cff;
-  color: #fff;
+  background: #42bdac;
+  color: #1c2635;
 }
 
 .pi-notif-actions .pi-badge-scheduled {
   font-size: 0.68rem;
   padding: 6px 10px;
   border-radius: 6px;
-  background: rgba(113, 221, 55, 0.12);
-  color: #71dd37;
+  background: rgba(47, 122, 74, 0.12);
+  color: #2f7a4a;
   font-weight: 600;
 }
 
@@ -292,7 +292,7 @@
 
 .pi-channel-card i {
   font-size: 1.75rem;
-  color: #696cff;
+  color: #42bdac;
   display: block;
   margin-bottom: 0.75rem;
 }
@@ -352,8 +352,8 @@
 .pi-hero-chart-ratio {
   font-size: 0.72rem;
   font-weight: 600;
-  color: #696cff;
-  background: rgba(105, 108, 255, 0.1);
+  color: #42bdac;
+  background: rgba(66, 189, 172, 0.1);
   padding: 4px 10px;
   border-radius: 999px;
   white-space: nowrap;
@@ -370,8 +370,8 @@
     180deg,
     transparent,
     transparent 27px,
-    rgba(105, 108, 255, 0.08) 27px,
-    rgba(105, 108, 255, 0.08) 28px
+    rgba(66, 189, 172, 0.08) 27px,
+    rgba(66, 189, 172, 0.08) 28px
   );
 }
 

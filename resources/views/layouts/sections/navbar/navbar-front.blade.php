@@ -1,20 +1,20 @@
 @php
-    $showHumanoSectionNav = Route::is('humano', 'pricing', 'front-pages.pricing');
+    $showHumanoSectionNav = Route::is('humano', 'growhit', 'pricing', 'front-pages.pricing');
 @endphp
 <!-- Navbar: Start -->
 <nav class="layout-navbar shadow-none py-0 humano-front-navbar">
   <div class="container">
     <div class="navbar navbar-expand-lg humano-front-topnav px-0 px-md-2 py-2">
-      <div class="navbar-brand app-brand demo d-flex py-0 py-lg-2 align-items-center ps-1 min-w-0 me-2 flex-shrink-1" style="max-width: min(14rem, calc(100vw - 12rem));">
-        <a href="{{ url('/') }}" class="app-brand-link w-100 min-w-0">
-          <span class="app-brand-logo demo d-flex align-items-center w-100 min-w-0">
+      <div class="navbar-brand app-brand demo d-flex py-0 py-lg-2 align-items-center ps-1 me-3 flex-shrink-0">
+        <a href="{{ url('/') }}" class="app-brand-link">
+          <span class="app-brand-logo demo d-flex align-items-center">
             <img
               src="{{ Helper::logoAsset('light') }}"
               data-app-light-img="{{ Helper::logoThemeDataImg('light') }}"
               data-app-dark-img="{{ Helper::logoThemeDataImg('dark') }}"
               alt="{{ config('app.name') }}"
               class="d-block"
-              style="max-height: 3.25rem; width: auto; height: auto; max-width: 100%; object-fit: contain; object-position: left center;"
+              style="height: 40px; width: auto; max-width: 14rem;"
             >
           </span>
         </a>

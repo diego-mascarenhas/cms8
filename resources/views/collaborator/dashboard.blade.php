@@ -35,15 +35,15 @@
     width: 12px;
     height: 12px;
     border-radius: 50%;
-    background-color: #696cff;
+    background-color: #42bdac;
 }
 
 .timeline-point-primary {
-    background-color: #696cff;
+    background-color: #42bdac;
 }
 
 .timeline-point-success {
-    background-color: #71dd37;
+    background-color: #2f7a4a;
 }
 
 .timeline-item-transparent {

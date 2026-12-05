@@ -25,7 +25,10 @@ $contentLayout = (isset($container) ? (($container === 'container-xxl') ? "layou
     if ($seoMetaDescription === '') {
         $seoMetaDescription = (string) (config('variables.templateDescription') ?: '');
     }
-    $documentTitle = $seoPageTitle !== '' ? $seoPageTitle.' | '.$templateName : $templateName;
+    $documentTitleOverride = trim((string) $__env->yieldContent('documentTitle'));
+    $documentTitle = $documentTitleOverride !== ''
+        ? $documentTitleOverride
+        : ($seoPageTitle !== '' ? $seoPageTitle.' | '.$templateName : $templateName);
   @endphp
 
   <title>{{ $documentTitle }}</title>
@@ -33,31 +36,56 @@ $contentLayout = (isset($container) ? (($container === 'container-xxl') ? "layou
   <meta name="keywords" content="{{ config('variables.templateKeyword') ? config('variables.templateKeyword') : '' }}">
   <!-- laravel CRUD token -->
   <meta name="csrf-token" content="{{ csrf_token() }}">
-  <!-- Canonical SEO -->
-  <link rel="canonical" href="{{ config('variables.productPage') ? config('variables.productPage') : '' }}">
   <!-- Favicon -->
   @include('layouts.partials.favicon')
 
   @php
     $includeSharePreview = (bool) ($includeSharePreview ?? false);
+    $openGraph = \App\Helpers\Helpers::openGraph();
+    $seoOgDescription = $seoMetaDescription;
+    $seoOgSiteName = $templateName;
+    $seoOgLocale = str_replace('-', '_', app()->getLocale());
+    if ($openGraph['brand'] === 'growhit') {
+        $seoOgTitle = $openGraph['title'];
+        $seoOgDescription = $openGraph['description'];
+        $seoOgSiteName = $openGraph['site_name'];
+        $seoOgLocale = $openGraph['locale'];
+        $includeSharePreview = true;
+    }
+    $seoCanonical = trim((string) $__env->yieldContent('canonical'));
+    if ($seoCanonical === '') {
+        $seoCanonical = $openGraph['brand'] === 'growhit'
+            ? url()->current()
+            : (string) (config('variables.productPage') ?: '');
+    }
+    $seoRobots = trim((string) $__env->yieldContent('robots'));
+    if ($seoRobots === '' && $openGraph['brand'] === 'growhit' && request()->routeIs('login')) {
+        $seoRobots = 'noindex, follow';
+    }
   @endphp
+  @if ($seoCanonical !== '')
+  <link rel="canonical" href="{{ $seoCanonical }}" />
+  @endif
+  @if ($seoRobots !== '')
+  <meta name="robots" content="{{ $seoRobots }}" />
+  @endif
   <!-- Open Graph / Facebook / WhatsApp -->
   <meta property="og:type" content="website" />
   <meta property="og:url" content="{{ url()->current() }}" />
   <meta property="og:title" content="{{ $seoOgTitle }}" />
-  <meta property="og:description" content="{{ $seoMetaDescription }}" />
+  <meta property="og:description" content="{{ $seoOgDescription }}" />
   @if ($includeSharePreview)
     @include('layouts.partials.share-preview-meta')
   @else
     <meta name="twitter:card" content="summary" />
   @endif
-  <meta property="og:site_name" content="{{ config('variables.templateName') }}" />
-  <meta property="og:locale" content="{{ str_replace('-', '_', app()->getLocale()) }}" />
+  <meta property="og:site_name" content="{{ $seoOgSiteName }}" />
+  <meta property="og:locale" content="{{ $seoOgLocale }}" />
 
   <!-- Twitter Card -->
   <meta name="twitter:url" content="{{ url()->current() }}" />
   <meta name="twitter:title" content="{{ $seoOgTitle }}" />
-  <meta name="twitter:description" content="{{ $seoMetaDescription }}" />
+  <meta name="twitter:description" content="{{ $seoOgDescription }}" />
   @if(config('variables.twitterUrl'))
   <meta name="twitter:site" content="{{ config('variables.twitterUrl') }}" />
   @endif
@@ -71,6 +99,10 @@ $contentLayout = (isset($container) ? (($container === 'container-xxl') ? "layou
   <!-- Include Scripts for customizer, helper, analytics, config -->
   <!-- $isFront is used to append the front layout scriptsIncludes only on the front layout otherwise the variable will be blank -->
   @include('layouts/sections/scriptsIncludes' . $isFront)
+
+  @if ($isFront === '')
+  <link rel="stylesheet" href="{{ asset('assets/css/custom.css') }}?v=20261205b" />
+  @endif
 
   <!-- Google Analytics - Only in production -->
   @if(app()->environment('production') && config('app.google_analytics_id'))

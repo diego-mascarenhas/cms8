@@ -31,7 +31,7 @@
                         <input type="hidden" name="color" id="color_value" value="{{ old('color', $department->color ?? '#feff9c') }}" />
                         @php
                             $departmentColor = old('color', $department->color ?? '#feff9c');
-                            $primaryColors = ['#feff9c', '#ffc988', '#b4ff88', '#88e1ff', '#696cff', '#ff4d4d', '#71dd37', '#03c3ec'];
+                            $primaryColors = ['#feff9c', '#ffc988', '#b4ff88', '#88e1ff', '#42bdac', '#ff4d4d', '#2f7a4a', '#3d5c73'];
                             if ($departmentColor && !in_array($departmentColor, $primaryColors)) {
                                 array_unshift($primaryColors, $departmentColor);
                             }

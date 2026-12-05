@@ -19,11 +19,11 @@
         .plan-card .desc { font-size: 14px; color: #64748b; text-align: center; margin: 0 0 16px; }
         .plan-card ul { margin: 0; padding: 0; list-style: none; }
         .plan-card li { font-size: 14px; color: #334155; margin-bottom: 8px; padding-left: 22px; position: relative; }
-        .plan-card li::before { content: '✓'; position: absolute; left: 0; color: #696cff; font-weight: 700; }
+        .plan-card li::before { content: '✓'; position: absolute; left: 0; color: #42bdac; font-weight: 700; }
         .btn-wrap { text-align: center; margin: 0 0 10px; }
         a.btn { display: inline-block; padding: 14px 28px; text-decoration: none; border-radius: 999px; font-weight: 700; font-size: 15px; margin: 6px 0; }
-        a.btn-primary { background: #696cff; color: #ffffff !important; }
-        a.btn-secondary { background: #ffffff; color: #696cff !important; border: 2px solid #696cff; }
+        a.btn-primary { background: #42bdac; color: #1c2635 !important; }
+        a.btn-secondary { background: #ffffff; color: #42bdac !important; border: 2px solid #42bdac; }
         .muted { font-size: 13px; color: #64748b; text-align: center; margin: 16px 0 0; }
     </style>
 </head>

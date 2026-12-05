@@ -14,6 +14,17 @@ return [
     'ogImageWidth' => 1200,
     'ogImageHeight' => 630,
     'ogImageAlt' => 'IDONEO — Software Artisans',
+    // Same share card as growhit.net. Used on the hosts in logo_growhit_hosts.
+    'og_growhit' => [
+        'title' => 'Growhit — Company Brain: tus equipos hablan, tu negocio toma el control',
+        'description' => 'Growhit es el Company Brain de tu empresa. Tus equipos hablan desde un chat; la IA estructura datos y procesos bajo tus reglas y permisos.',
+        'site_name' => 'Growhit',
+        'locale' => 'es_AR',
+        'image' => 'og.png',
+        'image_width' => 1200,
+        'image_height' => 630,
+        'image_alt' => 'Growhit. Tus equipos hablan. Tu negocio toma el control.',
+    ],
     'licenseUrl' => 'https://www.gnu.org/licenses/agpl-3.0.html',
     'livePreview' => 'https://humano.revisionalpha.es/',
     'productPage' => 'https://revisionalpha.es',
@@ -43,9 +54,26 @@ return [
         // Optional override for budget/quote logos. Empty = use path_light via Helpers::logoAsset('light').
         'budget_path' => env('APP_LOGO_BUDGET_PATH', ''),
     ],
-    // Hosts that show the Humano mark. Every other host keeps the Idoneo logo above.
+    // Hosts that show the Humano mark.
     'logo_humano_hosts' => [
         'mi.humano.app',
+    ],
+    // Growhit mark on the legacy panel and on local cms8. *.idoneo.dev keeps the Idoneo logo.
+    'logo_growhit_hosts' => [
+        'cms8.test',
+        'growhit.net',
+        'www.growhit.net',
+        'admin.growhit.net',
+    ],
+    'logo_growhit' => [
+        'path' => 'assets/logo-growhit.svg',
+        'path_dark' => 'assets/logo-growhit-white.svg',
+        'path_light' => 'assets/logo-growhit.svg',
+        'path_iso' => 'assets/logo-growhit-mark.svg',
+        'path_iso_dark' => 'assets/logo-growhit-mark-white.svg',
+        'path_iso_light' => 'assets/logo-growhit-mark.svg',
+        'fallback' => 'assets/logo-growhit.svg',
+        'iso_fallback' => 'assets/logo-growhit-mark.svg',
     ],
     'logo_humano' => [
         'path' => 'assets/logo.png',

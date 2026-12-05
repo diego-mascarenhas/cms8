@@ -19,14 +19,14 @@
   const chartColors = {
     donut: {
       series1: config.colors.success,
-      series2: '#28c76fb3',
-      series3: '#28c76f80',
+      series2: '#2f7a4ab3',
+      series3: '#2f7a4a80',
       series4: config.colors_label.success
     },
     line: {
       series1: config.colors.warning,
       series2: config.colors.primary,
-      series3: '#7367f029'
+      series3: '#42bdac29'
     }
   };
 

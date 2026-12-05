@@ -1,6 +1,7 @@
 @php
-    $landingUrl = route('humano');
-    $onLanding = Route::is('humano');
+    $landingRoute = Route::is('growhit') ? 'growhit' : 'humano';
+    $landingUrl = route($landingRoute);
+    $onLanding = Route::is($landingRoute);
 
     $items = [
         [

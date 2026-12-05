@@ -112,8 +112,8 @@
 	}
 
 	.flatpickr-input:focus {
-		border-color: #696cff !important;
-		box-shadow: 0 0 0.25rem rgba(105, 108, 255, 0.1) !important;
+		border-color: #42bdac !important;
+		box-shadow: 0 0 0.25rem rgba(66, 189, 172, 0.1) !important;
 	}
 
 	/* Flatpickr calendar styling */
@@ -125,12 +125,13 @@
 	}
 
 	.flatpickr-day.selected {
-		background: #696cff !important;
-		border-color: #696cff !important;
+		background: #42bdac !important;
+		border-color: #42bdac !important;
+		color: #1c2635 !important;
 	}
 
 	.flatpickr-day:hover {
-		background: #e7e7ff !important;
+		background: #e7f7f4 !important;
 	}
 
 	/* Responsive adjustments for smaller screens */

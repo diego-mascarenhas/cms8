@@ -32,7 +32,7 @@
 
         return implode(' · ', $parts);
     };
-    $incomeChartColors = ['#28c76f', '#55d187', '#83df9e', '#b2edc4', '#1f9d57', '#3dd68c', '#6ee7a8', '#9ef0c4'];
+    $incomeChartColors = ['#2f7a4a', '#3e8f5c', '#6aab84', '#b7dcc9', '#1f5c38', '#4a9a6a', '#8fcdb0', '#d5ebe2'];
     $expenseChartColors = ['#ea5455', '#f08182', '#f5adaf', '#fad8d9', '#d43f3f', '#ff6b6b', '#ff9999', '#ffc9c9'];
     $incomeDelta = $summary['prior_year_income'] > 0
         ? (($summary['income'] - $summary['prior_year_income']) / $summary['prior_year_income']) * 100
@@ -242,7 +242,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 { name: @json(__('Income')), data: monthlyTrend.map(function (d) { return d.income; }) },
                 { name: @json(__('Expenses')), data: monthlyTrend.map(function (d) { return d.expense; }) },
             ],
-            colors: ['#28c76f', '#ea5455'],
+            colors: ['#2f7a4a', '#ea5455'],
             plotOptions: { bar: { columnWidth: '55%', borderRadius: 4 } },
             dataLabels: { enabled: false },
             xaxis: { categories: monthlyTrend.map(function (d) { return d.label; }) },

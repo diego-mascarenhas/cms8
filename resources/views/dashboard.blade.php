@@ -82,7 +82,7 @@
                         offsetX: 0,
                         labels: { colors: analyticsLabelColor },
                     },
-                    colors: ['#696cff', '#71dd37'],
+                    colors: ['#5c5470', '#2f7a4a'],
                     dataLabels: { enabled: false },
                     grid: {
                         borderColor: analyticsBorderColor,
@@ -131,7 +131,7 @@
             const trendData = @json($dashboardContactsCreatedTrend ?? ['labels' => [], 'values' => []]);
             const statusData = @json($dashboardContactStatusBreakdown ?? ['labels' => [], 'values' => []]);
             const interactionsTrendData = @json($dashboardContactInteractionsTrend ?? ['labels' => [], 'series' => [], 'total' => 0]);
-            const interactionTypeColors = ['#696cff', '#71dd37', '#03c3ec', '#ffab00', '#ff3e1d', '#8592a3', '#233446', '#e83e8c'];
+            const interactionTypeColors = ['#5c5470', '#2f7a4a', '#3d5c73', '#ffab00', '#ff3e1d', '#8592a3', '#233446', '#e83e8c'];
             const panelMonthComparisons = @json($dashboardPanelMonthComparisons ?? []);
             const vsLastMonthLabel = @json(__('vs last month'));
             const chartsEnabled = typeof ApexCharts !== 'undefined';
@@ -141,7 +141,7 @@
                 ? (themeConfig.colors_dark && themeConfig.colors_dark.textMuted)
                 : (themeConfig.colors && themeConfig.colors.textMuted);
             const primaryLabel = themeConfig.colors_label ? themeConfig.colors_label.primary : '#8592a1';
-            const primary = themeConfig.colors ? themeConfig.colors.primary : '#696cff';
+            const primary = themeConfig.colors ? themeConfig.colors.primary : '#42bdac';
             const chartInstances = {};
             let latestContactsDt = null;
 
@@ -235,7 +235,7 @@
                     },
                     labels: labels,
                     series: values,
-                    colors: ['#71dd37', '#ffab00', '#03c3ec', '#ff3e1d', '#696cff'],
+                    colors: ['#2f7a4a', '#ffab00', '#3d5c73', '#ff3e1d', '#5c5470'],
                     legend: {
                         position: 'right',
                         horizontalAlign: 'left',
@@ -584,12 +584,12 @@
                             </div>
                             <div class="col-12 col-sm-6 col-xl-3">
                                 <button type="button" class="d-flex align-items-center gap-3 dashboard-metric-item border-0 bg-transparent text-body w-100 text-start p-0" data-dashboard-panel="status-breakdown" aria-pressed="false">
-                                    <span class="bg-label-primary p-2 rounded d-inline-flex align-items-center justify-content-center">
+                                    <span class="bg-label-violet p-2 rounded d-inline-flex align-items-center justify-content-center">
                                         <i class="ti ti-users ti-xl"></i>
                                     </span>
                                     <div class="content-right min-w-0">
                                         <p class="mb-0">{{ __('app.dashboard_contacts_row_total') }}</p>
-                                        <h4 class="text-primary mb-0">{{ $totalContactsCount ?? 0 }}</h4>
+                                        <h4 class="text-violet mb-0">{{ $totalContactsCount ?? 0 }}</h4>
                                     </div>
                                 </button>
                             </div>
@@ -1211,11 +1211,11 @@
 
     .dashboard-metric-item:hover,
     .dashboard-metric-item--active {
-        background-color: rgba(105, 108, 255, 0.06);
+        background-color: rgba(66, 189, 172, 0.06);
     }
 
     .dashboard-metric-item--active {
-        box-shadow: inset 0 0 0 1px rgba(105, 108, 255, 0.35);
+        box-shadow: inset 0 0 0 1px rgba(66, 189, 172, 0.35);
     }
 
     #dashboardContactStatusChart {
@@ -1448,7 +1448,7 @@
     .sentiment-bar {
         width: 100%;
         max-width: 60px;
-        background-color: #696cff;
+        background-color: #5c5470;
         border-radius: 8px;
         position: relative;
         min-height: 32px;

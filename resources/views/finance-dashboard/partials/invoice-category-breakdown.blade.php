@@ -5,7 +5,7 @@
     $selectedYear = $selectedYear ?? (int) date('Y');
     $selectedMonth = $selectedMonth ?? (int) date('n');
     $formatCategoryAmount = static fn (float $amount): string => \App\Helpers\Helpers::formatDecimal($amount, 0);
-    $incomeChartColors = ['#28c76f', '#55d187', '#83df9e', '#b2edc4', '#1f9d57', '#3dd68c', '#6ee7a8', '#9ef0c4'];
+    $incomeChartColors = ['#2f7a4a', '#3e8f5c', '#6aab84', '#b7dcc9', '#1f5c38', '#4a9a6a', '#8fcdb0', '#d5ebe2'];
     $expenseChartColors = ['#ea5455', '#f08182', '#f5adaf', '#fad8d9', '#d43f3f', '#ff6b6b', '#ff9999', '#ffc9c9'];
     $incomeChartId = $incomeChartId ?? 'incomeCategoryChart';
     $expenseChartId = $expenseChartId ?? 'expenseCategoryChart';

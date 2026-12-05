@@ -4,7 +4,7 @@
     <td align="center" style="padding:24px 12px;">
       <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="600" style="max-width:600px;width:100%;background-color:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e4e6ef;">
         <tr>
-          <td style="padding:28px 32px 20px;background:linear-gradient(135deg,#696cff 0%,#8b7bff 100%);">
+          <td style="padding:28px 32px 20px;background:linear-gradient(135deg,#42bdac 0%,#9ee8dc 100%);">
             <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
               <tr>
                 <td>
@@ -12,7 +12,7 @@
                     <img src="{{ $logoUrl }}" alt="Humano" width="120" style="display:block;height:auto;max-width:120px;border:0;">
                   @endif
                 </td>
-                <td align="right" style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:rgba(255,255,255,0.9);">
+                <td align="right" style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#1c2635;">
                   CMS + WordPress
                 </td>
               </tr>
@@ -22,7 +22,7 @@
 
         <tr>
           <td style="padding:32px 32px 8px;">
-            <p style="margin:0 0 12px;font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#696cff;">
+            <p style="margin:0 0 12px;font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#42bdac;">
               Humano CMS
             </p>
             <h1 style="margin:0 0 16px;font-size:28px;line-height:1.2;color:#233446;font-weight:800;">
@@ -42,7 +42,7 @@
                   <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color:#f8f8fc;border:1px solid #e4e6ef;border-radius:12px;">
                     <tr>
                       <td style="padding:16px;">
-                        <p style="margin:0 0 10px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#696cff;">
+                        <p style="margin:0 0 10px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#42bdac;">
                           {{ $adminTitle }}
                         </p>
                         <div style="background:#2f3349;border-radius:8px;padding:10px;margin-bottom:10px;">
@@ -71,7 +71,7 @@
                           {{ $userTitle }}
                         </p>
                         <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;padding:10px;margin-bottom:10px;">
-                          <p style="margin:0 0 6px;font-size:10px;color:#fff;background:#696cff;display:inline-block;padding:6px 8px;border-radius:8px 8px 2px 8px;">
+                          <p style="margin:0 0 6px;font-size:10px;color:#1c2635;background:#42bdac;display:inline-block;padding:6px 8px;border-radius:8px 8px 2px 8px;">
                             ¿Tienen página de contacto?
                           </p>
                           <p style="margin:0;font-size:10px;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;display:inline-block;padding:6px 8px;border-radius:8px 8px 8px 2px;">
@@ -94,7 +94,7 @@
 
         <tr>
           <td style="padding:24px 32px 8px;">
-            <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background:#eef0ff;border-radius:12px;border:1px solid #dfe3ff;">
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background:#e7f7f4;border-radius:12px;border:1px solid #c5ebe4;">
               <tr>
                 <td style="padding:18px 20px;">
                   <p style="margin:0 0 8px;font-size:13px;font-weight:700;color:#233446;">Panel Humano</p>
@@ -112,19 +112,19 @@
             <table role="presentation" cellpadding="0" cellspacing="0" border="0">
               <tr>
                 <td style="padding-right:10px;">
-                  <a href="{{ $landingUrl }}" style="display:inline-block;padding:14px 24px;background:linear-gradient(135deg,#696cff,#8b7bff);color:#ffffff;font-size:15px;font-weight:700;text-decoration:none;border-radius:999px;">
+                  <a href="{{ $landingUrl }}" style="display:inline-block;padding:14px 24px;background:linear-gradient(135deg,#42bdac,#9ee8dc);color:#1c2635;font-size:15px;font-weight:700;text-decoration:none;border-radius:999px;">
                     {{ $cta }}
                   </a>
                 </td>
                 <td>
-                  <a href="{{ $presentationUrl }}" style="display:inline-block;padding:14px 24px;background:#ffffff;color:#696cff;font-size:15px;font-weight:700;text-decoration:none;border-radius:999px;border:1px solid #696cff;">
+                  <a href="{{ $presentationUrl }}" style="display:inline-block;padding:14px 24px;background:#ffffff;color:#42bdac;font-size:15px;font-weight:700;text-decoration:none;border-radius:999px;border:1px solid #42bdac;">
                     {{ $ctaGuide }}
                   </a>
                 </td>
               </tr>
             </table>
             <p style="margin:18px 0 0;font-size:13px;">
-              <a href="{{ $registerUrl }}" style="color:#696cff;font-weight:600;text-decoration:underline;">{{ __('cms_landing.hero.cta_primary') }}</a>
+              <a href="{{ $registerUrl }}" style="color:#42bdac;font-weight:600;text-decoration:underline;">{{ __('cms_landing.hero.cta_primary') }}</a>
             </p>
           </td>
         </tr>

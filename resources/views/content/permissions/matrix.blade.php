@@ -56,7 +56,7 @@
   }
   .perm-cell-yes {
     background-color: #e8f9f1;
-    color: #28c76f;
+    color: #2f7a4a;
     text-align: center;
     font-weight: 600;
   }
@@ -86,7 +86,7 @@
     background-color: #2f3349;
   }
   html[data-bs-theme="dark"] .perm-cell-yes {
-    background-color: rgba(40, 199, 111, .2);
+    background-color: rgba(47, 122, 74, .2);
   }
   html[data-bs-theme="dark"] .perm-cell-no {
     background-color: rgba(234, 84, 85, .2);

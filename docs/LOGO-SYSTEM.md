@@ -79,6 +79,7 @@ Defined in `App\Helpers\Helpers`. Returns the **URL** (via `asset()`) of the log
 ## Where each logo is used
 
 - **Auth / sidebar / invoices (light UI)** — `Helper::logoAsset('light')` or `Helper::logoAssetForStyle(...)`.
+- **Growhit hosts** (`*.growhit.net`, `cms8.test`) use `logo-growhit.svg` (light), `logo-growhit-white.svg` (dark) and `logo-growhit-mark.svg` (collapsed). Those hosts also share the Growhit card (`/og.png`, same title and description as growhit.net). `*.idoneo.dev` keeps the Idoneo files and `og-idoneo.png`. `mi.humano.app` keeps the Humano hand.
 - **Dark landings / newsletters** — `Helper::logoAsset('dark')`.
 - **Small/iso logo (collapsed sidebar, favicon)** — `resources/views/_partials/macros.blade.php` / favicon partial use `Helper::logoAsset('iso')`.
 

@@ -8,7 +8,7 @@
   min-height: 4.5rem;
   padding-top: 0.875rem;
   padding-bottom: 0.5rem;
-  overflow: visible;
+  overflow: hidden;
   margin-bottom: 0;
   align-items: center;
 }
@@ -18,7 +18,7 @@
   min-height: 4.5rem;
   padding-top: 0.875rem;
   padding-bottom: 0.5rem;
-  overflow: visible;
+  overflow: hidden;
   margin-bottom: 0;
   align-items: center;
 }
@@ -73,33 +73,43 @@ html[data-template^="front-"]:not(.layout-navbar-fixed) .first-section-pt {
   }
 }
 
-/* Front top nav: full logo must not use menu iso 34×24 box (vertical clip) */
+/* Front top nav: definite height. A percentage max-width collapses this wide wordmark to 0. */
 .layout-navbar .humano-front-topnav .app-brand .app-brand-logo.demo {
   width: auto;
   height: auto;
-  min-height: 2.75rem;
-  max-width: 100%;
+  min-height: 0;
+  max-width: none;
   justify-content: flex-start;
 }
 
 .layout-navbar .humano-front-topnav .app-brand .app-brand-logo.demo img {
   width: auto;
-  height: auto;
-  max-height: 3.25rem;
-  max-width: 100%;
+  height: 40px;
+  max-height: none;
+  max-width: 14rem;
   display: block;
 }
 
-/* Full logo in menu (expanded): do not crop */
+/* Full logo in menu (expanded). Wide wordmarks (Growhit) must stay inside the sidebar. */
+.menu .app-brand.demo {
+  overflow: hidden;
+}
+.menu .app-brand-link {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
 .menu .app-brand-logo.demo.app-brand-img {
   width: auto;
+  max-width: 12rem;
   height: auto;
-  min-height: 44px;
+  min-height: 0;
   overflow: visible;
 }
 .menu .app-brand-logo.demo.app-brand-img img {
-  height: 44px;
+  height: 32px;
   width: auto;
+  max-width: 12rem;
   display: block;
 }
 

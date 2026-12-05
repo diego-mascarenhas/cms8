@@ -24,14 +24,14 @@
   const chartColors = {
     donut: {
       series1: config.colors.success,
-      series2: '#4fddaa',
-      series3: '#8ae8c7',
-      series4: '#c4f4e3'
+      series2: '#5aaf78',
+      series3: '#8fcdb0',
+      series4: '#d5ebe2'
     },
     bar: {
       series1: config.colors.primary,
-      series2: '#7367F0CC',
-      series3: '#7367f099'
+      series2: '#42bdaccc',
+      series3: '#42bdac99'
     }
   };
 

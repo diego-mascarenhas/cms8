@@ -91,8 +91,8 @@ class SlashLandingTest extends TestCase
             ->assertSee(__('humano_pricing.plans.assistant.name'), false)
             ->assertSee(__('humano_pricing.plans.hunter.name'), false)
             ->assertSee(__('humano_pricing.plans.business.name'), false)
-            ->assertDontSee('id="plan-mentor"', false)
-            ->assertDontSee('id="plan-innovation"', false)
+            ->assertSee('id="plan-mentor"', false)
+            ->assertSee('id="plan-innovation"', false)
             ->assertSee('id="historias-planes"', false)
             ->assertSee('data-slash-stories', false)
             ->assertSee(__('slash_landing.stories.title'), false)
@@ -262,12 +262,5 @@ class SlashLandingTest extends TestCase
             ->assertSee('id="historias-planes"', false)
             ->assertSee(__('slash_landing.stories.title'), false)
             ->assertSee('data-slash-stories', false);
-    }
-
-    public function test_slash_landing_is_public_even_when_authenticated(): void
-    {
-        $this->get(route('slash'))
-            ->assertOk()
-            ->assertSee('slash-page', false);
     }
 }

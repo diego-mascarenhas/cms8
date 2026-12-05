@@ -14,7 +14,7 @@ $configData = Helper::appClasses();
           data-app-light-img="{{ Helper::logoThemeDataImg('light') }}"
           data-app-dark-img="{{ Helper::logoThemeDataImg('dark') }}"
           alt="{{ config('app.name') }}"
-          style="height: 44px; width: auto;"
+          style="height: 32px; width: auto; max-width: 12rem;"
         >
       </span>
       <span class="app-brand-logo demo app-brand-img-collapsed">

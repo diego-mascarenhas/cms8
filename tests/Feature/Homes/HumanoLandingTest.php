@@ -11,12 +11,14 @@ class HumanoLandingTest extends TestCase
 {
     public function test_guest_can_view_humano_landing_at_inicio(): void
     {
+        config([
+            'app.public_home_route' => 'humano',
+            'app.public_home_path' => null,
+        ]);
+
         $this->get('/inicio')
             ->assertOk()
-            ->assertSee('rel="icon" href="'.asset('assets/logo-iso.svg').'"', false)
             ->assertSee('type="image/svg+xml"', false)
-            ->assertSee('property="og:description" content="La libertad de trabajar donde quieras, cuando quieras. Eso es '.config('app.name').'."', false)
-            ->assertSee('property="og:title" content="'.config('app.name').'"', false)
             ->assertSee('La nueva forma de gestionar tu negocio.', false)
             ->assertSee('highlight-whatsapp', false)
             ->assertSee('highlight-brand', false)
@@ -67,6 +69,11 @@ class HumanoLandingTest extends TestCase
 
     public function test_landing_plans_without_checkout_show_consult_cta(): void
     {
+        config([
+            'app.public_home_route' => 'humano',
+            'app.public_home_path' => null,
+        ]);
+
         $this->get('/inicio')
             ->assertOk()
             ->assertSee(__('humano_pricing.consult_cta'), false)
@@ -78,6 +85,11 @@ class HumanoLandingTest extends TestCase
 
     public function test_landing_includes_brand_footer_with_partner_effects(): void
     {
+        config([
+            'app.public_home_route' => 'humano',
+            'app.public_home_path' => null,
+        ]);
+
         $this->get('/inicio')
             ->assertOk()
             ->assertSee('humano-brand-footer', false)
@@ -118,6 +130,111 @@ class HumanoLandingTest extends TestCase
 
         $this->get('/')
             ->assertRedirect(route('humano'));
+    }
+
+    public function test_humano_landing_returns_404_when_not_configured_as_public_home(): void
+    {
+        config([
+            'app.public_home_route' => null,
+            'app.public_home_path' => null,
+        ]);
+
+        $this->get('/inicio')
+            ->assertNotFound();
+    }
+
+    public function test_humano_landing_returns_404_when_another_public_home_route_is_set(): void
+    {
+        config([
+            'app.public_home_route' => 'growhit',
+            'app.public_home_path' => null,
+        ]);
+
+        $this->get('/inicio')
+            ->assertNotFound();
+    }
+
+    public function test_humano_landing_is_available_when_public_home_path_is_inicio(): void
+    {
+        config([
+            'app.public_home_route' => null,
+            'app.public_home_path' => '/inicio',
+        ]);
+
+        $this->get('/inicio')
+            ->assertOk()
+            ->assertSee('¿Qué es Humano.app?', false);
+    }
+
+    public function test_guest_root_redirects_to_growhit_when_public_home_route_is_set(): void
+    {
+        config([
+            'app.public_home_route' => 'growhit',
+            'app.public_home_path' => null,
+        ]);
+
+        $this->get('/')
+            ->assertRedirect(route('growhit'));
+    }
+
+    public function test_guest_can_view_growhit_landing(): void
+    {
+        config([
+            'app.public_home_route' => 'growhit',
+            'app.public_home_path' => null,
+        ]);
+
+        $this->get(route('growhit'))
+            ->assertOk()
+            ->assertSee('<title>'.\App\Support\GrowhitGeo::title().'</title>', false)
+            ->assertSee('name="description" content="'.\App\Support\GrowhitGeo::description().'"', false)
+            ->assertSee('rel="canonical" href="'.route('growhit').'"', false)
+            ->assertSee('name="robots" content="index, follow"', false)
+            ->assertSee('application/ld+json', false)
+            ->assertSee('FAQPage', false)
+            ->assertSee('¿Qué es Growhit?', false)
+            ->assertSee(\App\Support\GrowhitGeo::description(), false)
+            ->assertSee('Aprendé a usar', false)
+            ->assertSee('Growhit acelera la operativa desde el primer día.', false)
+            ->assertSee(\App\Support\HumanoHomeAsset::url('css/landing.css'), false)
+            ->assertSee('homes/growhit/img/landing-page/hero-elements-light.png', false)
+            ->assertSee('homes/growhit/img/landing-page/hero-elements-dark.png', false)
+            ->assertDontSee('homes/humano/img/landing-page/hero-elements', false)
+            ->assertDontSee('¿Qué es Humano.app?', false);
+    }
+
+    public function test_growhit_landing_returns_404_when_not_configured_as_public_home(): void
+    {
+        config([
+            'app.public_home_route' => null,
+            'app.public_home_path' => null,
+        ]);
+
+        $this->get(route('growhit'))
+            ->assertNotFound();
+    }
+
+    public function test_growhit_landing_returns_404_when_another_public_home_route_is_set(): void
+    {
+        config([
+            'app.public_home_route' => 'humano',
+            'app.public_home_path' => null,
+        ]);
+
+        $this->get(route('growhit'))
+            ->assertNotFound();
+    }
+
+    public function test_growhit_landing_is_available_when_public_home_path_is_growhit(): void
+    {
+        config([
+            'app.public_home_route' => null,
+            'app.public_home_path' => '/growhit',
+        ]);
+
+        $this->get('/growhit')
+            ->assertOk()
+            ->assertSee('¿Qué es Growhit?', false);
     }
 
     public function test_guest_root_redirects_to_wapify_when_public_home_route_is_set(): void

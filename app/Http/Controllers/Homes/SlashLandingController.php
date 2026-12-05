@@ -5,67 +5,17 @@ namespace App\Http\Controllers\Homes;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreSlashLandingLeadRequest;
 use App\Mail\SlashLandingInterestMail;
-use App\Services\HumanoPricingPlanResolver;
 use App\Support\ApplicationLocales;
-use App\Support\HumanoGuidePresentations;
+use App\Support\PublicHome;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\View\View;
 
 class SlashLandingController extends Controller
 {
-    /**
-     * @return list<array{url: string, title: string, subtitle: string, description: string, icon: string}>
-     */
-    public static function guidePresentations(): array
-    {
-        return HumanoGuidePresentations::all();
-    }
-
-    public static function isConfiguredAsPublicHome(): bool
-    {
-        if (config('app.public_home_route') === 'slash')
-        {
-            return true;
-        }
-
-        if (filled(config('app.public_home_route')))
-        {
-            return false;
-        }
-
-        $path = config('app.public_home_path');
-
-        if (! is_string($path) || $path === '')
-        {
-            return false;
-        }
-
-        return '/'.ltrim($path, '/') === '/slash';
-    }
-
-    public function index(): View
-    {
-        if (! self::isConfiguredAsPublicHome())
-        {
-            abort(404);
-        }
-
-        app()->setLocale(ApplicationLocales::DEFAULT);
-
-        return view('homes.slash.landing', [
-            'guidePresentations' => self::guidePresentations(),
-            'landingPlans' => app(HumanoPricingPlanResolver::class)->plansWithCheckoutAvailable(),
-        ]);
-    }
-
     public function storeLead(StoreSlashLandingLeadRequest $request): RedirectResponse
     {
-        if (! self::isConfiguredAsPublicHome())
-        {
-            abort(404);
-        }
+        $this->ensurePublicHome();
 
         app()->setLocale(ApplicationLocales::DEFAULT);
 
@@ -102,5 +52,13 @@ class SlashLandingController extends Controller
         return redirect()
             ->to(route('slash').'#precios')
             ->with('slash_lead_sent', true);
+    }
+
+    private function ensurePublicHome(): void
+    {
+        if (! PublicHome::matches('slash', '/slash'))
+        {
+            abort(404);
+        }
     }
 }

@@ -234,7 +234,7 @@
               </div>
               <div class="cms-browser-aside">
                 <strong style="font-size:9px;">Sync</strong>
-                <p style="margin:6px 0 0;font-size:9px;color:#71dd37;">● WordPress OK</p>
+                <p style="margin:6px 0 0;font-size:9px;color:#2f7a4a;">● WordPress OK</p>
               </div>
             </div>
           </div>

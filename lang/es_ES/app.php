@@ -773,9 +773,6 @@ return [
         'accounts' => 'Cuentas',
         'accounts_settings' => 'Ajustes de Cuentas',
     ],
-    'prod_read' => [
-        'toggle_label' => 'Datos reales',
-    ],
     'profile' => [
         'my_profile' => 'Mi Perfil',
         'api_tokens' => 'Tokens API',

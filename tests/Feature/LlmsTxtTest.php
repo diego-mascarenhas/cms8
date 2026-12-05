@@ -10,7 +10,7 @@ class LlmsTxtTest extends TestCase
     {
         config(['app.url' => 'https://admin.idoneo.dev']);
 
-        $response = $this->get('/llms.txt');
+        $response = $this->get('https://admin.idoneo.dev/llms.txt');
 
         $response->assertOk();
         $this->assertStringContainsString('text/plain', (string) $response->headers->get('content-type'));
@@ -22,14 +22,33 @@ class LlmsTxtTest extends TestCase
     {
         config(['app.url' => 'https://admin.idoneo.dev']);
 
-        $this->get('/login')
+        $this->get('https://admin.idoneo.dev/login')
             ->assertOk()
             ->assertSee('application/ld+json', false)
             ->assertSee('IDONEO Admin', false);
 
-        $this->get('/cms')
+        $this->get('https://admin.idoneo.dev/cms')
             ->assertOk()
             ->assertSee('application/ld+json', false)
             ->assertSee('https://admin.idoneo.dev', false);
+    }
+
+    public function test_growhit_host_publishes_growhit_llms_txt_and_entity(): void
+    {
+        $this->get('/llms.txt')
+            ->assertOk()
+            ->assertSee('# Growhit', false)
+            ->assertSee('/growhit', false)
+            ->assertSee('/llms.txt', false)
+            ->assertSee('Company Brain', false)
+            ->assertDontSee('# IDONEO Admin', false)
+            ->assertDontSee('/demo', false);
+
+        $this->get(route('login'))
+            ->assertOk()
+            ->assertSee('Growhit', false)
+            ->assertSee('Company Brain', false)
+            ->assertSee('name="robots" content="noindex, follow"', false)
+            ->assertDontSee('IDONEO Admin', false);
     }
 }

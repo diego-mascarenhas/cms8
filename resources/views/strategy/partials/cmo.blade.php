@@ -17,12 +17,12 @@
             <style>
                 .cmo-run .ai-loader-overlay { position: relative; overflow: hidden; border-radius: 1rem; background: linear-gradient(135deg, var(--bs-body-bg, #fff) 0%, var(--bs-secondary-bg, #f8f9fa) 100%); border: 1px solid var(--bs-border-color, #e9ecef); }
                 .cmo-run .ai-loader-core { position: relative; display: flex; align-items: center; justify-content: center; width: 80px; height: 80px; margin: 0 auto 1.25rem; }
-                .cmo-run .ai-loader-ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid transparent; border-top-color: rgba(105, 108, 255, 0.9); animation: cmo-run-spin 1s linear infinite; }
+                .cmo-run .ai-loader-ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid transparent; border-top-color: rgba(66, 189, 172, 0.9); animation: cmo-run-spin 1s linear infinite; }
                 .cmo-run .ai-loader-ring:nth-child(2) { inset: 8px; animation-duration: 1.4s; animation-direction: reverse; }
                 .cmo-run .ai-loader-ring:nth-child(3) { inset: 16px; animation-duration: 1.8s; }
-                .cmo-run .ai-loader-icon { position: relative; font-size: 1.75rem; color: rgba(105, 108, 255, 0.95); }
+                .cmo-run .ai-loader-icon { position: relative; font-size: 1.75rem; color: rgba(66, 189, 172, 0.95); }
                 .cmo-run .ai-loader-dots { display: inline-flex; gap: 6px; margin-top: 0.5rem; }
-                .cmo-run .ai-loader-dots span { width: 6px; height: 6px; border-radius: 50%; background: rgba(105, 108, 255, 0.8); animation: cmo-run-dot 1.2s ease-in-out infinite both; }
+                .cmo-run .ai-loader-dots span { width: 6px; height: 6px; border-radius: 50%; background: rgba(66, 189, 172, 0.8); animation: cmo-run-dot 1.2s ease-in-out infinite both; }
                 .cmo-run .ai-loader-dots span:nth-child(2) { animation-delay: 0.2s; }
                 .cmo-run .ai-loader-dots span:nth-child(3) { animation-delay: 0.4s; }
                 @keyframes cmo-run-spin { to { transform: rotate(360deg); } }

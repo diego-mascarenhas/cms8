@@ -4,13 +4,21 @@
  * https://humano.app
  */
 :root {
-  --humano-primary: #2563eb;
-  --humano-primary-hover: #1d4ed8;
-  --humano-primary-light: #dbeafe;
+  --humano-primary: #42bdac;
+  --humano-primary-hover: #2f9a8b;
+  --humano-primary-light: #e7f7f4;
+  --humano-primary-text: #1c2635;
   --humano-body-bg: #f8fafc;
-  /* Bootstrap theme: use blue globally so all .btn-primary, .btn-outline-primary, stepper, etc. match */
-  --bs-primary: #2563eb;
-  --bs-primary-rgb: 37, 99, 235;
+  /* Growhit mint. Dark ink on the fill: white fails contrast on #42bdac. */
+  --bs-primary: #42bdac;
+  --bs-primary-rgb: 66, 189, 172;
+  /* Pine, steel and plum sit next to mint, ink and the lime, and stay off warning orange and danger red. */
+  --bs-success: #2f7a4a;
+  --bs-success-rgb: 47, 122, 74;
+  --bs-info: #3d5c73;
+  --bs-info-rgb: 61, 92, 115;
+  --growhit-violet: #5c5470;
+  --growhit-violet-rgb: 92, 84, 112;
 }
 
 /* Only in light mode — a global body !important was forcing a white-ish bg over the whole app in dark mode. */
@@ -36,29 +44,29 @@ html.light-style .bg-body {
 .dropdown-item.active,
 .dropdown-item:active,
 .menu.bg-primary .menu-item.active > .menu-link:not(.menu-toggle),
-.menu.bg-primary.menu-vertical .menu-inner > .menu-item.active > .menu-link:not(.menu-toggle) { background-color: var(--humano-primary) !important; border-color: var(--humano-primary) !important; }
+.menu.bg-primary.menu-vertical .menu-inner > .menu-item.active > .menu-link:not(.menu-toggle) { background-color: var(--humano-primary) !important; border-color: var(--humano-primary) !important; color: var(--humano-primary-text) !important; }
 
 .btn-primary:hover,
 .btn-primary:focus,
-.btn-primary:active { background-color: var(--humano-primary-hover) !important; border-color: var(--humano-primary-hover) !important; }
+.btn-primary:active { background-color: var(--humano-primary-hover) !important; border-color: var(--humano-primary-hover) !important; color: var(--humano-primary-text) !important; }
 
 .bg-label-primary,
 .bg-label-hover-primary { background-color: var(--humano-primary-light) !important; color: var(--humano-primary) !important; }
 .bg-label-hover-primary:hover { background-color: var(--humano-primary) !important; color: #fff !important; }
 
 .btn-outline-primary,
-a.btn-outline-primary { border-color: #2563eb !important; color: #2563eb !important; }
+a.btn-outline-primary { border-color: var(--humano-primary) !important; color: var(--humano-primary-hover) !important; }
 .btn-outline-primary:hover,
-a.btn-outline-primary:hover { background-color: var(--humano-primary-light) !important; border-color: #2563eb !important; color: #2563eb !important; }
+a.btn-outline-primary:hover { background-color: var(--humano-primary-light) !important; border-color: var(--humano-primary) !important; color: var(--humano-primary-hover) !important; }
 .btn-outline-primary:focus,
-a.btn-outline-primary:focus { box-shadow: 0 0 0 0.2rem rgba(37, 99, 235, 0.25); }
+a.btn-outline-primary:focus { box-shadow: 0 0 0 0.2rem rgba(66, 189, 172, 0.28); }
 
 a { color: var(--humano-primary); }
 a:hover { color: var(--humano-primary-hover); }
 
-.bg-menu-theme.menu-vertical .menu-inner > .menu-item.active > .menu-link:not(.menu-toggle) { background: var(--humano-primary) !important; color: #fff !important; box-shadow: 0 2px 6px 0 rgba(37, 99, 235, 0.35); }
-.bg-menu-theme .menu-item.active > .menu-link { color: var(--humano-primary); }
-.bg-menu-theme .menu-inner > .menu-item.active > .menu-link:not(.menu-toggle) { background: linear-gradient(72.47deg, var(--humano-primary) 22.16%, rgba(37, 99, 235, 0.85) 76.47%) !important; color: #fff !important; }
+.bg-menu-theme.menu-vertical .menu-inner > .menu-item.active > .menu-link:not(.menu-toggle) { background: var(--humano-primary) !important; color: var(--humano-primary-text) !important; box-shadow: 0 2px 6px 0 rgba(66, 189, 172, 0.35); }
+.bg-menu-theme .menu-item.active > .menu-link { color: var(--humano-primary-hover); }
+.bg-menu-theme .menu-inner > .menu-item.active > .menu-link:not(.menu-toggle) { background: linear-gradient(72.47deg, var(--humano-primary) 22.16%, rgba(66, 189, 172, 0.85) 76.47%) !important; color: var(--humano-primary-text) !important; }
 
 .input-group:focus-within .form-control,
 .input-group:focus-within .form-select,
@@ -70,3 +78,20 @@ a:hover { color: var(--humano-primary-hover); }
 
 .nav-tabs .nav-link.active { box-shadow: inset 0 -2px 0 var(--humano-primary); }
 .fill-primary { fill: var(--humano-primary); }
+
+.text-success { color: #2f7a4a !important; }
+.text-info { color: #3d5c73 !important; }
+.bg-label-success { background-color: #e5f2eb !important; color: #2f7a4a !important; }
+.bg-label-info { background-color: #e7eef2 !important; color: #3d5c73 !important; }
+.btn-success { background-color: #2f7a4a; border-color: #2f7a4a; color: #fff; }
+.btn-success:hover,
+.btn-success:focus,
+.btn-success:active { background-color: #256543; border-color: #256543; color: #fff; }
+.btn-info { background-color: #3d5c73; border-color: #3d5c73; color: #fff; }
+.btn-info:hover,
+.btn-info:focus,
+.btn-info:active { background-color: #314c60; border-color: #314c60; color: #fff; }
+
+.text-violet { color: #5c5470 !important; }
+.bg-violet { background-color: #5c5470 !important; color: #fff !important; }
+.bg-label-violet { background-color: #eeedf2 !important; color: #5c5470 !important; }

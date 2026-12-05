@@ -45,12 +45,12 @@
     
     .day-unavailable {
         background-color: #e7f6df;
-        color: #71dd37;
+        color: #2f7a4a;
         font-weight: bold;
     }
     
     .day-today {
-        border: 2px solid #696cff;
+        border: 2px solid #42bdac;
     }
     
     .weekday-toggle {
@@ -59,7 +59,7 @@
     }
     
     .weekday-toggle.active {
-        background-color: #696cff;
+        background-color: #42bdac;
         color: white;
     }
     
