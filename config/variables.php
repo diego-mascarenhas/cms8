@@ -14,6 +14,17 @@ return [
     'ogImageWidth' => 1200,
     'ogImageHeight' => 630,
     'ogImageAlt' => 'IDONEO — Software Artisans',
+    // Same share card as growhit.net. Used on the hosts in logo_growhit_hosts.
+    'og_growhit' => [
+        'title' => 'Growhit — Company Brain: tus equipos hablan, tu negocio toma el control',
+        'description' => 'Growhit es el Company Brain de tu empresa. Tus equipos hablan desde un chat; la IA estructura datos y procesos bajo tus reglas y permisos.',
+        'site_name' => 'Growhit',
+        'locale' => 'es_AR',
+        'image' => 'og.png',
+        'image_width' => 1200,
+        'image_height' => 630,
+        'image_alt' => 'Growhit. Tus equipos hablan. Tu negocio toma el control.',
+    ],
     'licenseUrl' => 'https://www.gnu.org/licenses/agpl-3.0.html',
     'livePreview' => 'https://humano.revisionalpha.es/',
     'productPage' => 'https://revisionalpha.es',

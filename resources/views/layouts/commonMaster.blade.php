@@ -40,24 +40,35 @@ $contentLayout = (isset($container) ? (($container === 'container-xxl') ? "layou
 
   @php
     $includeSharePreview = (bool) ($includeSharePreview ?? false);
+    $openGraph = \App\Helpers\Helpers::openGraph();
+    $seoOgDescription = $seoMetaDescription;
+    $seoOgSiteName = $templateName;
+    $seoOgLocale = str_replace('-', '_', app()->getLocale());
+    if ($openGraph['brand'] === 'growhit') {
+        $seoOgTitle = $openGraph['title'];
+        $seoOgDescription = $openGraph['description'];
+        $seoOgSiteName = $openGraph['site_name'];
+        $seoOgLocale = $openGraph['locale'];
+        $includeSharePreview = true;
+    }
   @endphp
   <!-- Open Graph / Facebook / WhatsApp -->
   <meta property="og:type" content="website" />
   <meta property="og:url" content="{{ url()->current() }}" />
   <meta property="og:title" content="{{ $seoOgTitle }}" />
-  <meta property="og:description" content="{{ $seoMetaDescription }}" />
+  <meta property="og:description" content="{{ $seoOgDescription }}" />
   @if ($includeSharePreview)
     @include('layouts.partials.share-preview-meta')
   @else
     <meta name="twitter:card" content="summary" />
   @endif
-  <meta property="og:site_name" content="{{ config('variables.templateName') }}" />
-  <meta property="og:locale" content="{{ str_replace('-', '_', app()->getLocale()) }}" />
+  <meta property="og:site_name" content="{{ $seoOgSiteName }}" />
+  <meta property="og:locale" content="{{ $seoOgLocale }}" />
 
   <!-- Twitter Card -->
   <meta name="twitter:url" content="{{ url()->current() }}" />
   <meta name="twitter:title" content="{{ $seoOgTitle }}" />
-  <meta name="twitter:description" content="{{ $seoMetaDescription }}" />
+  <meta name="twitter:description" content="{{ $seoOgDescription }}" />
   @if(config('variables.twitterUrl'))
   <meta name="twitter:site" content="{{ config('variables.twitterUrl') }}" />
   @endif

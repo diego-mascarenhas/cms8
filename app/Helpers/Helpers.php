@@ -516,6 +516,62 @@ class Helpers
     }
 
     /**
+     * Share card for the current host. Growhit hosts use the same card as growhit.net.
+     *
+     * @return array{
+     *     brand: string,
+     *     title: string,
+     *     description: string,
+     *     site_name: string,
+     *     locale: string,
+     *     image: string,
+     *     image_width: int,
+     *     image_height: int,
+     *     image_alt: string
+     * }
+     */
+    public static function openGraph(): array
+    {
+        if (self::requestUsesGrowhitLogo())
+        {
+            $growhit = config('variables.og_growhit');
+
+            if (! is_array($growhit))
+            {
+                $growhit = [];
+            }
+
+            $path = (string) ($growhit['image'] ?? 'og.png');
+
+            return [
+                'brand' => 'growhit',
+                'title' => (string) ($growhit['title'] ?? 'Growhit'),
+                'description' => (string) ($growhit['description'] ?? ''),
+                'site_name' => (string) ($growhit['site_name'] ?? 'Growhit'),
+                'locale' => (string) ($growhit['locale'] ?? 'es_AR'),
+                'image' => str_starts_with($path, 'http') ? $path : url('/'.ltrim($path, '/')),
+                'image_width' => (int) ($growhit['image_width'] ?? 1200),
+                'image_height' => (int) ($growhit['image_height'] ?? 630),
+                'image_alt' => (string) ($growhit['image_alt'] ?? 'Growhit'),
+            ];
+        }
+
+        $path = (string) config('variables.ogImage', 'assets/logo.png');
+
+        return [
+            'brand' => 'default',
+            'title' => '',
+            'description' => '',
+            'site_name' => (string) config('variables.templateName'),
+            'locale' => str_replace('-', '_', app()->getLocale()),
+            'image' => str_starts_with($path, 'http') ? $path : url('/'.ltrim($path, '/')),
+            'image_width' => (int) config('variables.ogImageWidth', 1200),
+            'image_height' => (int) config('variables.ogImageHeight', 630),
+            'image_alt' => (string) config('variables.ogImageAlt', config('variables.templateName')),
+        ];
+    }
+
+    /**
      * Round hours up to the next 30-minute step (e.g. 0.9 → 1.0, 1.2 → 1.5).
      */
     public static function ceilHoursToHalfHour(mixed $hours): ?float
