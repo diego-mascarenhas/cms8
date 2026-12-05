@@ -144,14 +144,15 @@ Route::middleware('throttle:120,1')->get('/shop/{slug}', [PublicShopController::
 // main
 Route::get('/llms.txt', function ()
 {
-    return response(\App\Support\LlmsTxt::body(), 200, [
+    return response(\App\Support\LlmsTxt::body(request()->getSchemeAndHttpHost()), 200, [
         'Content-Type' => 'text/plain; charset=UTF-8',
     ]);
 })->name('llms');
 
 Route::get('/', [HomeController::class, 'index']);
+Route::get('/growhit', [HumanoLandingController::class, 'growhit'])->name('growhit');
 Route::get('/inicio', [HumanoLandingController::class, 'index'])->name('humano');
-Route::get('/slash', [SlashLandingController::class, 'index'])->name('slash');
+Route::get('/slash', [HumanoLandingController::class, 'slash'])->name('slash');
 Route::middleware('throttle:10,1')->post('/slash/lead', [SlashLandingController::class, 'storeLead'])->name('slash.lead.store');
 Route::get('/cms', [CmsLandingController::class, 'index'])->name('cms.landing');
 Route::middleware('throttle:10,1')->post('/cms/lead', [CmsLandingController::class, 'storeLead'])->name('cms.lead.store');

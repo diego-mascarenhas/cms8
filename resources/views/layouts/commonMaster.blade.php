@@ -25,7 +25,10 @@ $contentLayout = (isset($container) ? (($container === 'container-xxl') ? "layou
     if ($seoMetaDescription === '') {
         $seoMetaDescription = (string) (config('variables.templateDescription') ?: '');
     }
-    $documentTitle = $seoPageTitle !== '' ? $seoPageTitle.' | '.$templateName : $templateName;
+    $documentTitleOverride = trim((string) $__env->yieldContent('documentTitle'));
+    $documentTitle = $documentTitleOverride !== ''
+        ? $documentTitleOverride
+        : ($seoPageTitle !== '' ? $seoPageTitle.' | '.$templateName : $templateName);
   @endphp
 
   <title>{{ $documentTitle }}</title>
@@ -33,8 +36,6 @@ $contentLayout = (isset($container) ? (($container === 'container-xxl') ? "layou
   <meta name="keywords" content="{{ config('variables.templateKeyword') ? config('variables.templateKeyword') : '' }}">
   <!-- laravel CRUD token -->
   <meta name="csrf-token" content="{{ csrf_token() }}">
-  <!-- Canonical SEO -->
-  <link rel="canonical" href="{{ config('variables.productPage') ? config('variables.productPage') : '' }}">
   <!-- Favicon -->
   @include('layouts.partials.favicon')
 
@@ -51,7 +52,23 @@ $contentLayout = (isset($container) ? (($container === 'container-xxl') ? "layou
         $seoOgLocale = $openGraph['locale'];
         $includeSharePreview = true;
     }
+    $seoCanonical = trim((string) $__env->yieldContent('canonical'));
+    if ($seoCanonical === '') {
+        $seoCanonical = $openGraph['brand'] === 'growhit'
+            ? url()->current()
+            : (string) (config('variables.productPage') ?: '');
+    }
+    $seoRobots = trim((string) $__env->yieldContent('robots'));
+    if ($seoRobots === '' && $openGraph['brand'] === 'growhit' && request()->routeIs('login')) {
+        $seoRobots = 'noindex, follow';
+    }
   @endphp
+  @if ($seoCanonical !== '')
+  <link rel="canonical" href="{{ $seoCanonical }}" />
+  @endif
+  @if ($seoRobots !== '')
+  <meta name="robots" content="{{ $seoRobots }}" />
+  @endif
   <!-- Open Graph / Facebook / WhatsApp -->
   <meta property="og:type" content="website" />
   <meta property="og:url" content="{{ url()->current() }}" />

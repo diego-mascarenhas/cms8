@@ -27,6 +27,8 @@ class PublicHumanoPricingPageTest extends TestCase
 
         $response->assertOk();
         $response->assertSee('humano-front-topnav', false);
+        $response->assertSee('logo-growhit.svg', false);
+        $response->assertSee('height: 40px', false);
         $response->assertSee('Beneficios', false);
         $response->assertSee(route('humano').'#landingFAQ', false);
         $response->assertSee(__('humano_pricing.plans.assistant.name'), false);
