@@ -100,9 +100,11 @@ $contentLayout = (isset($container) ? (($container === 'container-xxl') ? "layou
   <!-- $isFront is used to append the front layout scriptsIncludes only on the front layout otherwise the variable will be blank -->
   @include('layouts/sections/scriptsIncludes' . $isFront)
 
-  @if ($isFront === '')
-  <link rel="stylesheet" href="{{ asset('assets/css/custom.css') }}?v=20261205b" />
+  @if ($isFront === '' || \App\Helpers\Helpers::usesGrowhitBrand())
+  <link rel="stylesheet" href="{{ asset('assets/css/custom.css') }}?v=20261205d" />
   @endif
+
+  @stack('styles-after-theme')
 
   <!-- Google Analytics - Only in production -->
   @if(app()->environment('production') && config('app.google_analytics_id'))

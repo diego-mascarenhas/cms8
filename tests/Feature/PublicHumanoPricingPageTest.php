@@ -27,6 +27,7 @@ class PublicHumanoPricingPageTest extends TestCase
 
         $response->assertOk();
         $response->assertSee('humano-front-topnav', false);
+        $response->assertSee('assets/css/custom.css', false);
         $response->assertSee('logo-growhit.svg', false);
         $response->assertSee('height: 40px', false);
         $response->assertSee('Beneficios', false);
@@ -96,6 +97,13 @@ class PublicHumanoPricingPageTest extends TestCase
 
         $this->get('/pricing')
             ->assertRedirect(route('slash').'#precios');
+    }
+
+    public function test_idoneo_host_pricing_keeps_its_own_palette(): void
+    {
+        $this->get('https://admin.idoneo.dev/pricing')
+            ->assertOk()
+            ->assertDontSee('assets/css/custom.css', false);
     }
 
     public function test_pricing_is_accessible_when_humano_is_public_home(): void
