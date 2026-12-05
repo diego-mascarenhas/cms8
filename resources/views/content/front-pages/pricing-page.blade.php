@@ -1,6 +1,14 @@
 @extends('layouts/layoutMaster')
 
-@section('title', __('humano_pricing.page_title'))
+@if (\App\Helpers\Helpers::usesGrowhitBrand())
+  @section('documentTitle', 'Precios — Growhit')
+  @section('title', 'Precios — Growhit')
+  @section('metaDescription', \App\Support\GrowhitGeo::description())
+  @section('canonical', route('pricing'))
+  @section('robots', 'index, follow')
+@else
+  @section('title', __('humano_pricing.page_title'))
+@endif
 
 @section('page-style')
 <link rel="stylesheet" href="{{ asset('assets/vendor/css/pages/front-page-pricing.css') }}" />

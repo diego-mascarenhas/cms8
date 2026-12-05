@@ -24,6 +24,7 @@ return [
         'image_width' => 1200,
         'image_height' => 630,
         'image_alt' => 'Growhit. Tus equipos hablan. Tu negocio toma el control.',
+        'keywords' => 'growhit, company brain, equipos, chat, inteligencia artificial, permisos, procesos',
     ],
     'licenseUrl' => 'https://www.gnu.org/licenses/agpl-3.0.html',
     'livePreview' => 'https://humano.revisionalpha.es/',

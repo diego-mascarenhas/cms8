@@ -206,12 +206,32 @@ class HumanoLandingTest extends TestCase
             ->assertSee('homes/growhit/img/landing-page/hero-elements-light.png', false)
             ->assertSee('homes/growhit/img/landing-page/hero-elements-dark.png', false)
             ->assertDontSee('homes/humano/img/landing-page/hero-elements', false)
-            ->assertDontSee('¿Qué es Humano.app?', false);
+            ->assertDontSee('¿Qué es Humano.app?', false)
+            ->assertDontSee('Humano • Onboarding', false)
+            ->assertDontSee('https://www.youtube.com/playlist?list=PLebHHjcT7KEc', false)
+            ->assertDontSee('Cómo funciona Humano', false)
+            ->assertSee('Cómo funciona Growhit', false)
+            ->assertSee('Gestiona entradas y páginas en Growhit', false)
+            ->assertDontSee('Humano', false)
+            ->assertSee('name="keywords" content="'.config('variables.og_growhit.keywords').'"', false)
+            ->assertDontSee('name="keywords" content="'.config('variables.templateKeyword').'"', false)
+            ->assertSee('Pedí una demo', false)
+            ->assertSee('Que lo llamemos', false)
+            ->assertSee('Si necesitas ayuda', false)
+            ->assertSee('data-growhit-cta="demo_form"', false)
+            ->assertSee('data-growhit-cta="call_me"', false)
+            ->assertSee('data-growhit-cta="help_email"', false)
+            ->assertSee('data-growhit-cta="help_phone"', false)
+            ->assertSee('mailto:hola@idoneo.dev', false)
+            ->assertSee('+34 613 194 131', false)
+            ->assertSee('© '.date('Y').' Growhit', false)
+            ->assertDontSee('© '.date('Y').' '.__('slash_landing.footer.brand_name'), false);
 
         $growhitLandingCss = (string) file_get_contents(public_path('homes/growhit/css/landing.css'));
         $humanoLandingCss = (string) file_get_contents(public_path('homes/humano/css/landing.css'));
 
         $this->assertStringContainsString('#42bdac', $growhitLandingCss);
+        $this->assertStringContainsString('#landingContact .card', $growhitLandingCss);
         $this->assertStringContainsString('#f5f7f8', $growhitLandingCss);
         $this->assertStringContainsString('#eae8fd', $humanoLandingCss);
         $this->assertStringNotContainsString('#42bdac', $humanoLandingCss);

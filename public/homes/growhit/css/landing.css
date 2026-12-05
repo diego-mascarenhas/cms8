@@ -42,3 +42,19 @@
 .dark-style body {
   background-color: #0e1726;
 }
+
+/* Contact details stay on paper in both themes. The dark section was swallowing the card. */
+#landingContact .card {
+  background-color: #f5f7f8;
+  border: 1px solid rgba(66, 189, 172, 0.4);
+  color: #1c2635;
+}
+
+#landingContact .card .text-heading,
+#landingContact .card a.text-heading {
+  color: #1c2635 !important;
+}
+
+#landingContact .card .text-muted {
+  color: #5d6c7b !important;
+}

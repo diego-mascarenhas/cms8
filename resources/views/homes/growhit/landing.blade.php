@@ -5,6 +5,7 @@ $configData = Helper::appClasses();
 $humanoImg = static fn (string $path): string => HumanoHomeAsset::url('img/'.$path);
 $growhitIcon = static fn (string $file): string => asset('homes/growhit/img/icons/'.$file);
 $growhitHero = static fn (string $file): string => asset('homes/growhit/img/landing-page/'.$file);
+$growhitCopy = static fn (string $value): string => str_replace(['Humano.app', 'Humano'], 'Growhit', $value);
 $heroImageStyle = $configData['style'] === 'dark' ? 'dark' : 'light';
 @endphp
 
@@ -32,7 +33,7 @@ $heroImageStyle = $configData['style'] === 'dark' ? 'dark' : 'light';
 @endsection
 
 @push('styles-after-theme')
-<link rel="stylesheet" href="{{ asset('homes/growhit/css/landing.css') }}?v=20261205" />
+<link rel="stylesheet" href="{{ asset('homes/growhit/css/landing.css') }}?v=20261205b" />
 @endpush
 
 @section('vendor-script')
@@ -44,6 +45,41 @@ $heroImageStyle = $configData['style'] === 'dark' ? 'dark' : 'light';
 
 @section('page-script')
 <script src="{{ HumanoHomeAsset::url('js/landing.js') }}"></script>
+<script>
+  function growhitTrack(eventName, label) {
+    window.dataLayer = window.dataLayer || [];
+    window.dataLayer.push({ event: eventName, event_category: 'growhit', event_label: label });
+    if (typeof window.gtag === 'function') {
+      window.gtag('event', eventName, { event_category: 'growhit', event_label: label });
+    }
+  }
+
+  document.addEventListener('click', function (event) {
+    var el = event.target.closest('[data-growhit-cta]');
+    if (!el) {
+      return;
+    }
+    growhitTrack('cta_click', el.getAttribute('data-growhit-cta'));
+  });
+
+  @if (session('growhit_lead_label'))
+  growhitTrack('generate_lead', @json(session('growhit_lead_label')));
+  @endif
+
+  document.querySelectorAll('[data-growhit-show]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      var target = button.getAttribute('data-growhit-show');
+      var demo = document.getElementById('growhitDemoForm');
+      var call = document.getElementById('growhitCallForm');
+      if (demo) {
+        demo.hidden = target !== 'demo';
+      }
+      if (call) {
+        call.hidden = target !== 'call';
+      }
+    });
+  });
+</script>
 @endsection
 
 @section('content')
@@ -151,16 +187,6 @@ $heroImageStyle = $configData['style'] === 'dark' ? 'dark' : 'light';
             Presentaciones paso a paso por módulo.<br class="d-none d-xl-block" />
             Empezamos por cómo funciona la plataforma.
           </p>
-          @if ($landingYoutubeUrl = \App\Support\LandingYouTube::url())
-            <a
-              href="{{ $landingYoutubeUrl }}"
-              class="btn btn-label-danger mb-4"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <i class="ti ti-brand-youtube me-1"></i>{{ __('slash_landing.nav.youtube_tutorials') }}
-            </a>
-          @endif
           <div class="landing-reviews-btns">
             <button id="reviews-previous-btn" class="btn btn-label-primary reviews-btn me-3 scaleX-n1-rtl" type="button">
               <i class="ti ti-chevron-left ti-sm"></i>
@@ -174,27 +200,6 @@ $heroImageStyle = $configData['style'] === 'dark' ? 'dark' : 'light';
           <div class="swiper-reviews-carousel overflow-hidden mb-5 pb-md-2 pb-md-3">
             <div class="swiper" id="swiper-reviews">
               <div class="swiper-wrapper">
-                @if ($landingYoutubeUrl = \App\Support\LandingYouTube::url())
-                  <div class="swiper-slide">
-                    <a href="{{ $landingYoutubeUrl }}" class="card h-100 text-body text-decoration-none border-danger border-opacity-25" target="_blank" rel="noopener noreferrer">
-                      <div class="card-body d-flex flex-column justify-content-between h-100">
-                        <div class="mb-3 d-flex align-items-center gap-3">
-                          <span class="badge bg-label-danger rounded p-2 flex-shrink-0">
-                            <i class="ti ti-brand-youtube ti-md"></i>
-                          </span>
-                          <div class="min-w-0">
-                            <h6 class="mb-0">{{ __('slash_landing.guides.youtube_card.title') }}</h6>
-                            <p class="small text-danger mb-0 fw-semibold">{{ __('slash_landing.guides.youtube_card.subtitle') }}</p>
-                          </div>
-                        </div>
-                        <p class="mb-2">{{ __('slash_landing.guides.youtube_card.description') }}</p>
-                        <span class="text-danger small fw-semibold mt-3 d-inline-flex align-items-center gap-1">
-                          {{ __('slash_landing.guides.youtube_card.cta') }} <i class="ti ti-arrow-right ti-xs"></i>
-                        </span>
-                      </div>
-                    </a>
-                  </div>
-                @endif
                 @foreach ($guidePresentations as $guide)
                   <div class="swiper-slide">
                     <a href="{{ $guide['url'] }}" class="card h-100 text-body text-decoration-none">
@@ -204,11 +209,11 @@ $heroImageStyle = $configData['style'] === 'dark' ? 'dark' : 'light';
                             <i class="ti ti-{{ $guide['icon'] }} ti-md"></i>
                           </span>
                           <div class="min-w-0">
-                            <h6 class="mb-0">{{ $guide['title'] }}</h6>
-                            <p class="small text-primary mb-0 fw-semibold">{{ $guide['subtitle'] }}</p>
+                            <h6 class="mb-0">{{ $growhitCopy($guide['title']) }}</h6>
+                            <p class="small text-primary mb-0 fw-semibold">{{ $growhitCopy($guide['subtitle']) }}</p>
                           </div>
                         </div>
-                        <p class="mb-2">{{ $guide['description'] }}</p>
+                        <p class="mb-2">{{ $growhitCopy($guide['description']) }}</p>
                         <span class="text-primary small fw-semibold mt-3 d-inline-flex align-items-center gap-1">
                           Ver presentación <i class="ti ti-arrow-right ti-xs"></i>
                         </span>
@@ -282,37 +287,105 @@ $heroImageStyle = $configData['style'] === 'dark' ? 'dark' : 'light';
         <span class="badge bg-label-primary">Contacto</span>
       </div>
       <h3 class="text-center mb-1"><span class="section-title">Hablemos</span> de tu negocio</h3>
-      <p class="text-center mb-4 mb-lg-5 pb-md-3">¿Alguna duda? Escríbenos.</p>
-      <div class="row justify-content-center">
-        <div class="col-lg-8">
-          <div class="card">
+      <p class="text-center mb-4 mb-lg-5 pb-md-3">Contanos de tu negocio o escribinos si preferís hablar ahora.</p>
+      <div class="row justify-content-center g-4">
+        <div class="col-lg-7">
+          <div class="card h-100">
             <div class="card-body">
-              <div class="row g-4">
-                <div class="col-md-6">
-                  <div class="d-flex align-items-center">
-                    <div class="badge bg-label-primary rounded p-2 me-3"><i class="ti ti-mail ti-sm"></i></div>
-                    <div>
-                      <p class="mb-0 text-muted">Email</p>
-                      <h5 class="mb-0"><a href="mailto:hola@idoneo.dev" class="text-heading">hola@idoneo.dev</a></h5>
+              @if (session('growhit_lead_sent'))
+                <p class="text-primary fw-semibold mb-1">Listo</p>
+                <h5 class="mb-2">{{ session('growhit_lead_label') === 'call_me' ? 'Te llamamos pronto' : 'Consulta enviada' }}</h5>
+                <p class="mb-0 text-muted">Usamos estos datos solo para responderte.</p>
+              @else
+                @if (session('growhit_lead_error'))
+                  <p class="text-danger mb-3" role="alert">{{ session('growhit_lead_error') }}</p>
+                @endif
+                <form id="growhitDemoForm" action="{{ route('growhit.lead.store') }}" method="POST" @if (old('intent') === 'call') hidden @endif>
+                  @csrf
+                  <input type="hidden" name="intent" value="demo">
+                  <div class="row g-3">
+                    <div class="col-md-6">
+                      <label class="form-label" for="growhit-name">Nombre</label>
+                      <input id="growhit-name" name="name" type="text" class="form-control @error('name') is-invalid @enderror" value="{{ old('intent', 'demo') === 'demo' ? old('name') : '' }}" autocomplete="given-name" required>
+                      @error('name')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                    </div>
+                    <div class="col-md-6">
+                      <label class="form-label" for="growhit-surname">Apellido</label>
+                      <input id="growhit-surname" name="surname" type="text" class="form-control @error('surname') is-invalid @enderror" value="{{ old('intent', 'demo') === 'demo' ? old('surname') : '' }}" autocomplete="family-name" required>
+                      @error('surname')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                    </div>
+                    <div class="col-md-6">
+                      <label class="form-label" for="growhit-email">Email</label>
+                      <input id="growhit-email" name="email" type="email" class="form-control @error('email') is-invalid @enderror" value="{{ old('intent', 'demo') === 'demo' ? old('email') : '' }}" autocomplete="email" required>
+                      @error('email')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                    </div>
+                    <div class="col-md-6">
+                      <label class="form-label" for="growhit-phone">Teléfono</label>
+                      <input id="growhit-phone" name="phone" type="tel" class="form-control @error('phone') is-invalid @enderror" value="{{ old('intent', 'demo') === 'demo' ? old('phone') : '' }}" autocomplete="tel" placeholder="+54 9 11 0000 0000">
+                      @error('phone')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                    </div>
+                    <div class="col-12">
+                      <label class="form-label" for="growhit-business">Negocio</label>
+                      <input id="growhit-business" name="business" type="text" class="form-control @error('business') is-invalid @enderror" value="{{ old('intent', 'demo') === 'demo' ? old('business') : '' }}" autocomplete="organization" required>
+                      @error('business')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
                   </div>
-                </div>
-                <div class="col-md-6">
-                  <div class="d-flex align-items-center">
-                    <div class="badge bg-label-success rounded p-2 me-3"><i class="ti ti-phone-call ti-sm"></i></div>
-                    <div>
-                      <p class="mb-0 text-muted">Teléfono</p>
-                      <h5 class="mb-0"><a href="tel:+34613194131" class="text-heading">+34 613 194 131</a></h5>
+                  <div class="d-none" aria-hidden="true">
+                    <label for="growhit-leave-blank">Dejar en blanco</label>
+                    <input id="growhit-leave-blank" name="leave_blank" type="text" tabindex="-1" autocomplete="off">
+                  </div>
+                  <div class="d-flex flex-wrap gap-2 mt-4">
+                    <button class="btn btn-primary" type="submit" data-growhit-cta="demo_form">Pedí una demo</button>
+                    <button class="btn btn-label-primary" type="button" data-growhit-show="call" data-growhit-cta="call_me">Que lo llamemos</button>
+                  </div>
+                  <p class="text-muted small mb-0 mt-3">Usamos estos datos solo para responderte.</p>
+                </form>
+                <form id="growhitCallForm" action="{{ route('growhit.lead.store') }}" method="POST" @if (old('intent') !== 'call') hidden @endif>
+                  @csrf
+                  <input type="hidden" name="intent" value="call">
+                  <h5 class="mb-1">Dejanos tu contacto</h5>
+                  <p class="text-muted mb-3">Nombre y teléfono. Sin compromiso.</p>
+                  <div class="row g-3">
+                    <div class="col-md-6">
+                      <label class="form-label" for="growhit-call-name">Nombre</label>
+                      <input id="growhit-call-name" name="name" type="text" class="form-control @error('name') is-invalid @enderror" value="{{ old('intent') === 'call' ? old('name') : '' }}" autocomplete="given-name" required>
+                      @error('name')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                    </div>
+                    <div class="col-md-6">
+                      <label class="form-label" for="growhit-call-phone">Teléfono</label>
+                      <input id="growhit-call-phone" name="phone" type="tel" class="form-control @error('phone') is-invalid @enderror" value="{{ old('intent') === 'call' ? old('phone') : '' }}" autocomplete="tel" placeholder="+54 9 11 0000 0000" required>
+                      @error('phone')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
                   </div>
-                </div>
+                  <div class="d-none" aria-hidden="true">
+                    <label for="growhit-call-leave-blank">Dejar en blanco</label>
+                    <input id="growhit-call-leave-blank" name="leave_blank" type="text" tabindex="-1" autocomplete="off">
+                  </div>
+                  <div class="d-flex flex-wrap gap-2 mt-4">
+                    <button class="btn btn-primary" type="submit" data-growhit-cta="call_me">Llámame</button>
+                    <button class="btn btn-label-primary" type="button" data-growhit-show="demo">Volver</button>
+                  </div>
+                </form>
+              @endif
+            </div>
+          </div>
+        </div>
+        <div class="col-lg-4">
+          <div class="card h-100">
+            <div class="card-body d-flex flex-column">
+              <p class="text-primary fw-semibold mb-1">Si necesitas ayuda</p>
+              <h5 class="mb-2">Escríbenos o llámanos</h5>
+              <p class="text-muted mb-4">Respondemos nosotros. Sin formulario si preferís ir directo.</p>
+              <div class="d-grid gap-2 mt-auto">
+                <a href="mailto:hola@idoneo.dev" class="btn btn-primary" data-growhit-cta="help_email">hola@idoneo.dev</a>
+                <a href="tel:+34613194131" class="btn btn-label-primary" data-growhit-cta="help_phone">+34 613 194 131</a>
               </div>
             </div>
           </div>
         </div>
       </div>
       <div class="humano-brand-footer">
-        @include('homes.partials.brand-footer-bottom')
+        @include('homes.partials.brand-footer-bottom', ['footerBrandName' => 'Growhit'])
       </div>
     </div>
   </section>

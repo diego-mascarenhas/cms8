@@ -18,7 +18,7 @@
     </span>
     <img src="{{ asset('assets/logo-idoneo-iso.svg') }}" alt="">
   </a>
-  <span class="slash-footer-copy">© {{ date('Y') }} {{ __('slash_landing.footer.brand_name') }} <span class="slash-footer-copy-sep" aria-hidden="true">|</span> {{ __('slash_landing.footer.copyright') }}</span>
+  <span class="slash-footer-copy">© {{ date('Y') }} {{ $footerBrandName ?? __('slash_landing.footer.brand_name') }} <span class="slash-footer-copy-sep" aria-hidden="true">|</span> {{ __('slash_landing.footer.copyright') }}</span>
   <a
     href="https://revisionalpha.com"
     class="slash-footer-powered"
