@@ -44,8 +44,8 @@ body {
 }
 .landing-widget textarea:focus {
   outline: none;
-  border-color: #696cff;
-  box-shadow: 0 0 0 2px rgba(105, 108, 255, 0.2);
+  border-color: #42bdac;
+  box-shadow: 0 0 0 2px rgba(66, 189, 172, 0.2);
 }
 .landing-widget .btn {
   display: inline-flex;
@@ -84,11 +84,11 @@ body {
   }
 }
 .landing-widget .btn-primary {
-  background: #696cff;
-  color: #fff;
+  background: #42bdac;
+  color: #1c2635;
 }
 .landing-widget .btn-primary:hover:not(:disabled) {
-  background: #5f61e6;
+  background: #2f9a8b;
 }
 .landing-widget .btn:disabled {
   opacity: 0.7;
@@ -165,7 +165,7 @@ body {
 }
 .landing-widget input:focus {
   outline: none;
-  border-color: #696cff;
+  border-color: #42bdac;
 }
 .landing-widget .success-msg {
   color: #16a34a;
@@ -215,11 +215,11 @@ body {
   font-size: 0.875rem;
 }
 .humano-widget-slot:hover:not(:disabled) {
-  border-color: #696cff;
+  border-color: #42bdac;
 }
 .humano-widget-slot-active {
-  border-color: #696cff;
-  box-shadow: 0 0 0 2px rgba(105, 108, 255, 0.2);
+  border-color: #42bdac;
+  box-shadow: 0 0 0 2px rgba(66, 189, 172, 0.2);
 }
 .humano-widget-slot-disabled {
   opacity: 0.45;
@@ -241,7 +241,7 @@ body {
   border-radius: 6px;
 }
 .humano-widget-msg-bot {
-  background: #eef2ff;
+  background: #e7f7f4;
 }
 .humano-widget-msg-user {
   background: #f1f5f9;
@@ -262,8 +262,8 @@ body {
   padding: 8px 14px;
   border-radius: 6px;
   border: none;
-  background: #696cff;
-  color: #fff;
+  background: #42bdac;
+  color: #1c2635;
   font-weight: 500;
   cursor: pointer;
   font-size: 0.875rem;

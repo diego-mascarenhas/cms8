@@ -1211,11 +1211,11 @@
 
     .dashboard-metric-item:hover,
     .dashboard-metric-item--active {
-        background-color: rgba(105, 108, 255, 0.06);
+        background-color: rgba(66, 189, 172, 0.06);
     }
 
     .dashboard-metric-item--active {
-        box-shadow: inset 0 0 0 1px rgba(105, 108, 255, 0.35);
+        box-shadow: inset 0 0 0 1px rgba(66, 189, 172, 0.35);
     }
 
     #dashboardContactStatusChart {

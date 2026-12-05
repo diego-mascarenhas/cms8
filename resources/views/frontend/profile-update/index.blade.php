@@ -624,8 +624,8 @@
 
 		/* Software badges */
 		.badge.bg-label-primary {
-			background-color: rgba(105, 108, 255, 0.16) !important;
-			color: #696cff !important;
+			background-color: rgba(66, 189, 172, 0.16) !important;
+			color: #42bdac !important;
 		}
 
 		.badge.rounded-pill {

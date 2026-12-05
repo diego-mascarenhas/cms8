@@ -142,10 +142,10 @@ class WhatsAppThreadCategoryService
     {
         return match ($labelClass)
         {
-            'bg-label-success' => '#28c76f',
+            'bg-label-success' => '#2f7a4a',
             'bg-label-warning' => '#ffab00',
-            'bg-label-info' => '#00cfe8',
-            'bg-label-primary' => '#696cff',
+            'bg-label-info' => '#3d5c73',
+            'bg-label-primary' => '#42bdac',
             'bg-label-danger' => '#ea5455',
             'bg-label-dark' => '#4b4b4b',
             'bg-label-secondary' => '#82868b',

@@ -318,7 +318,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 data: monthlyData.map(function (d) { return d.expense; })
             }
         ],
-        colors: ['#28c76f', '#ea5455'],
+        colors: ['#2f7a4a', '#ea5455'],
         plotOptions: {
             bar: {
                 horizontal: false,
@@ -373,7 +373,7 @@ document.addEventListener('DOMContentLoaded', function () {
             name: @json(__('Profit')),
             data: monthlyData.map(function (d) { return d.profit; })
         }],
-        colors: ['#00cfe8'],
+        colors: ['#3d5c73'],
         stroke: {
             curve: 'smooth',
             width: 3

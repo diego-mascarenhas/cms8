@@ -14,7 +14,7 @@
     box-shadow: 0 4px 12px rgba(0,0,0,0.1);
 }
 .plan-card.active {
-    border-color: #696cff;
+    border-color: #42bdac;
     background: linear-gradient(135deg, #f8f7ff 0%, #ffffff 100%);
 }
 .usage-bar {

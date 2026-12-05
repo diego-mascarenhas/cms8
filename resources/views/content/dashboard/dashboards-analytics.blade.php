@@ -55,7 +55,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 }
             },
             colors: [
-                '#696cff', '#696cff', '#696cff', '#696cff', '#696cff', '#696cff', '#696cff'
+                '#42bdac', '#42bdac', '#42bdac', '#42bdac', '#42bdac', '#42bdac', '#42bdac'
             ],
             dataLabels: {
                 enabled: false
@@ -146,13 +146,13 @@ document.addEventListener('DOMContentLoaded', function () {
                     }
                 }
             },
-            colors: ['#696cff'],
+            colors: ['#42bdac'],
             fill: {
                 type: 'gradient',
                 gradient: {
                     shade: 'dark',
                     shadeIntensity: 0.5,
-                    gradientToColors: ['#696cff'],
+                    gradientToColors: ['#42bdac'],
                     inverseColors: true,
                     opacityFrom: 1,
                     opacityTo: 0.6,

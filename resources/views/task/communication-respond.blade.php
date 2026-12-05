@@ -27,16 +27,16 @@
 			text-align: center;
 			margin-bottom: 40px;
 			padding-bottom: 30px;
-			border-bottom: 2px solid #7367f0;
+			border-bottom: 2px solid #42bdac;
 		}
 		.header-section h1 {
-			color: #7367f0;
+			color: #42bdac;
 			font-size: 28px;
 			margin-bottom: 10px;
 		}
 		.info-box {
 			background-color: #f8f9fa;
-			border-left: 4px solid #7367f0;
+			border-left: 4px solid #42bdac;
 			padding: 20px;
 			margin-bottom: 30px;
 			border-radius: 6px;
@@ -46,7 +46,7 @@
 			color: #333;
 		}
 		.info-box strong {
-			color: #7367f0;
+			color: #42bdac;
 		}
 		.message-section {
 			background-color: #fff;
@@ -56,7 +56,7 @@
 			margin-bottom: 30px;
 		}
 		.message-section h3 {
-			color: #7367f0;
+			color: #42bdac;
 			font-size: 18px;
 			margin-bottom: 15px;
 		}
@@ -78,12 +78,12 @@
 		}
 		.form-control:focus {
 			outline: none;
-			border-color: #7367f0;
-			box-shadow: 0 0 0 3px rgba(115, 103, 240, 0.1);
+			border-color: #42bdac;
+			box-shadow: 0 0 0 3px rgba(66, 189, 172, 0.28);
 		}
 		.btn-primary {
-			background-color: #7367f0;
-			color: white;
+			background-color: #42bdac;
+			color: #1c2635;
 			padding: 12px 30px;
 			border: none;
 			border-radius: 6px;

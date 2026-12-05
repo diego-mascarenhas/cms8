@@ -27,22 +27,22 @@
   .drawflow .drawflow-node.selected,
   .drawflow .drawflow-node:hover {
     background: #fff;
-    border-color: #696cff;
-    box-shadow: 0 0 0 2px rgba(105,108,255,.2);
+    border-color: #42bdac;
+    box-shadow: 0 0 0 2px rgba(66,189,172,.2);
   }
   .drawflow .drawflow-node.selected .box,
   .drawflow .drawflow-node:hover .box {
     background: #fff;
   }
   .drawflow .drawflow-node .title-box {
-    background: #696cff;
-    color: #fff;
+    background: #42bdac;
+    color: #1c2635;
     padding: .5rem .75rem;
     font-weight: 600;
     font-size: .8125rem;
     border-radius: .5rem .5rem 0 0;
   }
-  .drawflow .drawflow-node.is-entry .title-box { background: #28c76f; }
+  .drawflow .drawflow-node.is-entry .title-box { background: #2f7a4a; }
   .drawflow .drawflow-node .box {
     padding: .75rem;
     font-size: .75rem;

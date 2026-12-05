@@ -184,7 +184,7 @@ document.addEventListener('DOMContentLoaded', function() {
             },
             series: [{{ (int) ($activeDomains ?? 0) }}, {{ (int) ($suspendedDomains ?? 0) }}],
             labels: ['Activos', 'Suspendidos'],
-            colors: ['#71dd37', '#ff3e1d'],
+            colors: ['#2f7a4a', '#ff3e1d'],
             stroke: { width: 0 },
             dataLabels: { enabled: false },
             legend: {

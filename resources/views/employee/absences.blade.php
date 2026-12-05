@@ -58,7 +58,7 @@
 	}
 
 	.day-today {
-		border: 2px solid #696cff;
+		border: 2px solid #42bdac;
 	}
 
 	.weekday-toggle {

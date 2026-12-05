@@ -224,7 +224,7 @@ class AssistantCommercialStatsApiTest extends TestCase
         $this->assertArrayHasKey('statuses', $response->json('data.contact_catalog'));
         $this->assertNotContains('Finalizado', collect($response->json('data.contact_catalog.statuses'))->pluck('name')->all());
         $lead = collect($response->json('data.contact_catalog.statuses'))->firstWhere('name', 'Lead');
-        $this->assertSame('#28c76f', $lead['color']);
+        $this->assertSame('#2f7a4a', $lead['color']);
     }
 
     /**

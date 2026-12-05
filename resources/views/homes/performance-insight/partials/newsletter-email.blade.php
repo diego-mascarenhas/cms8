@@ -4,7 +4,7 @@
     <td align="center" style="padding:24px 12px;">
       <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="600" style="max-width:600px;width:100%;background-color:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e4e6ef;">
         <tr>
-          <td style="padding:28px 32px 20px;background:linear-gradient(135deg,#696cff 0%,#5a5fd4 100%);">
+          <td style="padding:28px 32px 20px;background:linear-gradient(135deg,#42bdac 0%,#2f9a8b 100%);">
             <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
               <tr>
                 <td>
@@ -12,7 +12,7 @@
                     <img src="{{ $logoUrl }}" alt="Humano" width="120" style="display:block;height:auto;max-width:120px;border:0;">
                   @endif
                 </td>
-                <td align="right" style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:rgba(255,255,255,0.9);">
+                <td align="right" style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#1c2635;">
                   {{ $badge }}
                 </td>
               </tr>
@@ -22,7 +22,7 @@
 
         <tr>
           <td style="padding:32px 32px 8px;">
-            <p style="margin:0 0 12px;font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#696cff;">
+            <p style="margin:0 0 12px;font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#42bdac;">
               {{ $badge }}
             </p>
             <h1 style="margin:0 0 16px;font-size:28px;line-height:1.2;color:#233446;font-weight:800;">
@@ -36,17 +36,17 @@
 
         <tr>
           <td style="padding:16px 32px 8px;">
-            <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background:#eef0ff;border-radius:12px;border:1px solid #dfe3ff;">
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background:#e7f7f4;border-radius:12px;border:1px solid #c5ebe4;">
               <tr>
                 <td style="padding:18px 20px;">
                   <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
                     <tr>
                       <td width="50%" valign="top" style="padding-right:8px;">
-                        <p style="margin:0 0 6px;font-size:11px;font-weight:700;text-transform:uppercase;color:#696cff;">{{ $ratioLabel }}</p>
+                        <p style="margin:0 0 6px;font-size:11px;font-weight:700;text-transform:uppercase;color:#42bdac;">{{ $ratioLabel }}</p>
                         <p style="margin:0;font-size:28px;font-weight:800;color:#233446;">{{ $ratioValue }}</p>
                       </td>
-                      <td width="50%" valign="top" style="padding-left:8px;border-left:1px solid #dfe3ff;">
-                        <p style="margin:0 0 6px;font-size:11px;font-weight:700;text-transform:uppercase;color:#696cff;">{{ $focusLabel }}</p>
+                      <td width="50%" valign="top" style="padding-left:8px;border-left:1px solid #c5ebe4;">
+                        <p style="margin:0 0 6px;font-size:11px;font-weight:700;text-transform:uppercase;color:#42bdac;">{{ $focusLabel }}</p>
                         <p style="margin:0;font-size:15px;font-weight:700;color:#233446;line-height:1.4;">{{ $focusValue }}</p>
                       </td>
                     </tr>
@@ -65,12 +65,12 @@
                   <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color:#f8f8fc;border:1px solid #e4e6ef;border-radius:12px;">
                     <tr>
                       <td style="padding:16px;">
-                        <p style="margin:0 0 10px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#696cff;">
+                        <p style="margin:0 0 10px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#42bdac;">
                           {{ $adminTitle }}
                         </p>
                         <div style="background:#fff;border:1px solid #e4e6ef;border-radius:8px;padding:12px;margin-bottom:10px;">
                           <p style="margin:0 0 4px;font-size:13px;font-weight:800;color:#233446;">⚡ Enfócate</p>
-                          <p style="margin:0 0 8px;font-size:12px;color:#696cff;font-weight:600;">Cobrar facturas vencidas hoy</p>
+                          <p style="margin:0 0 8px;font-size:12px;color:#42bdac;font-weight:600;">Cobrar facturas vencidas hoy</p>
                           <p style="margin:0;font-size:11px;line-height:1.5;color:#566a7f;">5 facturas impagadas · 8 correos sin leer · 4 citas hoy</p>
                         </div>
                         <ul style="margin:0;padding:0 0 0 18px;font-size:13px;line-height:1.55;color:#566a7f;">
@@ -95,7 +95,7 @@
                             <tr>
                               <td style="padding:3px 0;">
                                 <div style="height:6px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
-                                  <div style="height:6px;width:{{ $pct }}%;background:linear-gradient(90deg,#696cff,#25d366);border-radius:999px;"></div>
+                                  <div style="height:6px;width:{{ $pct }}%;background:linear-gradient(90deg,#42bdac,#25d366);border-radius:999px;"></div>
                                 </div>
                               </td>
                             </tr>
@@ -123,7 +123,7 @@
                   <p style="margin:0 0 8px;font-size:13px;font-weight:700;color:#fff;">Captura · Respuesta sugerida</p>
                   <p style="margin:0 0 10px;font-size:11px;color:rgba(255,255,255,0.75);">contabilidad@idoneo.dev · Factura pendiente</p>
                   <p style="margin:0;font-size:12px;line-height:1.55;color:rgba(255,255,255,0.9);font-style:italic;">«Hola Laura. Te escribo por la factura F-IDO-2026-01 vencida (4.820,00 €). ¿Podemos coordinar el pago esta semana?»</p>
-                  <p style="margin:12px 0 0;font-size:11px;color:#71dd37;font-weight:600;">Programar correo (2 h) · Desprogramar</p>
+                  <p style="margin:12px 0 0;font-size:11px;color:#8fcdb0;font-weight:600;">Programar correo (2 h) · Desprogramar</p>
                 </td>
               </tr>
             </table>
@@ -132,8 +132,8 @@
 
         <tr>
           <td align="center" style="padding:28px 32px 32px;">
-            <a href="{{ $landingUrl }}" style="display:inline-block;padding:14px 28px;background:#696cff;color:#ffffff;font-size:15px;font-weight:700;text-decoration:none;border-radius:10px;margin-right:8px;">{{ $cta }}</a>
-            <a href="{{ $presentationUrl }}" style="display:inline-block;padding:14px 28px;background:#ffffff;color:#696cff;font-size:15px;font-weight:700;text-decoration:none;border-radius:10px;border:1px solid #696cff;">{{ $ctaGuide }}</a>
+            <a href="{{ $landingUrl }}" style="display:inline-block;padding:14px 28px;background:#42bdac;color:#1c2635;font-size:15px;font-weight:700;text-decoration:none;border-radius:10px;margin-right:8px;">{{ $cta }}</a>
+            <a href="{{ $presentationUrl }}" style="display:inline-block;padding:14px 28px;background:#ffffff;color:#42bdac;font-size:15px;font-weight:700;text-decoration:none;border-radius:10px;border:1px solid #42bdac;">{{ $ctaGuide }}</a>
           </td>
         </tr>
 

@@ -35,7 +35,7 @@
 		font-family: monospace;
 	}
 	.timer-card {
-		border-left: 4px solid #696cff;
+		border-left: 4px solid #42bdac;
 	}
 </style>
 

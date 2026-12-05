@@ -17,7 +17,7 @@
         .row .label { color: #64748b; }
         .row .value { color: #0f172a; font-weight: 600; text-align: right; }
         .total { border-top: 1px solid #e2e8f0; margin-top: 14px; padding-top: 14px; }
-        .total .value { color: #696cff; font-size: 18px; }
+        .total .value { color: #42bdac; font-size: 18px; }
         .muted { font-size: 13px; color: #64748b; text-align: center; margin: 16px 0 0; }
     </style>
 </head>
