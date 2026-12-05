@@ -82,6 +82,7 @@ class HelpersLogoAssetTest extends TestCase
         $this->app['request']->headers->set('HOST', 'cms8.test');
 
         $this->assertStringContainsString('logo-growhit.svg', Helpers::logoAsset('light'));
+        $this->assertTrue(Helpers::usesGrowhitBrand());
     }
 
     public function test_humano_host_uses_the_hand_logo(): void

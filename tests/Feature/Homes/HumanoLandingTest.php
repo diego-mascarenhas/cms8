@@ -52,6 +52,7 @@ class HumanoLandingTest extends TestCase
             ->assertSee(GuidePresentation::url('embudos'), false)
             ->assertSee(__('Embudos'), false)
             ->assertSee(\App\Support\HumanoHomeAsset::url('css/landing.css'), false)
+            ->assertDontSee('homes/growhit/css/landing.css', false)
             ->assertSee('Ver presentación', false)
             ->assertSee('https://www.youtube.com/playlist?list=PLebHHjcT7KEc', false)
             ->assertSee(__('slash_landing.nav.youtube_tutorials'), false)
@@ -197,10 +198,23 @@ class HumanoLandingTest extends TestCase
             ->assertSee('Aprendé a usar', false)
             ->assertSee('Growhit acelera la operativa desde el primer día.', false)
             ->assertSee(\App\Support\HumanoHomeAsset::url('css/landing.css'), false)
+            ->assertSee('assets/css/custom.css', false)
+            ->assertSee('homes/growhit/css/landing.css', false)
+            ->assertSee('homes/growhit/img/icons/laptop.png', false)
+            ->assertSee('homes/growhit/img/icons/cloud.svg', false)
+            ->assertDontSee('homes/humano/img/icons/', false)
             ->assertSee('homes/growhit/img/landing-page/hero-elements-light.png', false)
             ->assertSee('homes/growhit/img/landing-page/hero-elements-dark.png', false)
             ->assertDontSee('homes/humano/img/landing-page/hero-elements', false)
             ->assertDontSee('¿Qué es Humano.app?', false);
+
+        $growhitLandingCss = (string) file_get_contents(public_path('homes/growhit/css/landing.css'));
+        $humanoLandingCss = (string) file_get_contents(public_path('homes/humano/css/landing.css'));
+
+        $this->assertStringContainsString('#42bdac', $growhitLandingCss);
+        $this->assertStringContainsString('#f5f7f8', $growhitLandingCss);
+        $this->assertStringContainsString('#eae8fd', $humanoLandingCss);
+        $this->assertStringNotContainsString('#42bdac', $humanoLandingCss);
     }
 
     public function test_growhit_landing_returns_404_when_not_configured_as_public_home(): void

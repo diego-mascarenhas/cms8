@@ -3,6 +3,7 @@ use App\Support\HumanoHomeAsset;
 
 $configData = Helper::appClasses();
 $humanoImg = static fn (string $path): string => HumanoHomeAsset::url('img/'.$path);
+$growhitIcon = static fn (string $file): string => asset('homes/growhit/img/icons/'.$file);
 $growhitHero = static fn (string $file): string => asset('homes/growhit/img/landing-page/'.$file);
 $heroImageStyle = $configData['style'] === 'dark' ? 'dark' : 'light';
 @endphp
@@ -29,6 +30,10 @@ $heroImageStyle = $configData['style'] === 'dark' ? 'dark' : 'light';
 <link rel="stylesheet" href="{{ asset('homes/shared/css/brand-footer.css') }}" />
 <link rel="stylesheet" href="{{ asset('homes/shared/css/landing-highlight.css') }}" />
 @endsection
+
+@push('styles-after-theme')
+<link rel="stylesheet" href="{{ asset('homes/growhit/css/landing.css') }}?v=20261205" />
+@endpush
 
 @section('vendor-script')
 <script src="{{ HumanoHomeAsset::url('vendor/swiper/swiper.js') }}"></script>
@@ -90,42 +95,42 @@ $heroImageStyle = $configData['style'] === 'dark' ? 'dark' : 'light';
       <div class="features-icon-wrapper row gx-0 gy-4 g-sm-5">
         <div class="col-lg-4 col-sm-6 text-center features-icon-box">
           <div class="text-center mb-3">
-            <img src="{{ $humanoImg('icons/laptop.png') }}" alt="" />
+            <img src="{{ $growhitIcon('laptop.png') }}" alt="" />
           </div>
           <h5 class="mb-3">Sin el mega excel</h5>
           <p class="features-icon-description">Dejá macros opacos y permisos confusos. Toda la empresa ve la misma información con roles claros.</p>
         </div>
         <div class="col-lg-4 col-sm-6 text-center features-icon-box">
           <div class="text-center mb-3">
-            <img src="{{ $humanoImg('icons/check.png') }}" alt="" />
+            <img src="{{ $growhitIcon('check.png') }}" alt="" />
           </div>
           <h5 class="mb-3">Los datos son tuyos</h5>
           <p class="features-icon-description">Servidores en Europa. Exportá y llevate tus datos cuando quieras, sin límites.</p>
         </div>
         <div class="col-lg-4 col-sm-6 text-center features-icon-box">
           <div class="text-center mb-3">
-            <img src="{{ $humanoImg('icons/rocket.png') }}" alt="" />
+            <img src="{{ $growhitIcon('rocket.png') }}" alt="" />
           </div>
           <h5 class="mb-3">Menos gestión, más vida</h5>
           <p class="features-icon-description">Procesos probados sin inventarlos vos. Growhit acelera la operativa desde el primer día.</p>
         </div>
         <div class="col-lg-4 col-sm-6 text-center features-icon-box">
           <div class="text-center mb-3">
-            <img src="{{ $humanoImg('icons/cloud.svg') }}" alt="" />
+            <img src="{{ $growhitIcon('cloud.svg') }}" alt="" />
           </div>
           <h5 class="mb-3">Sistema en la nube</h5>
           <p class="features-icon-description">Accedé desde móvil, tablet u ordenador desde cualquier parte del mundo.</p>
         </div>
         <div class="col-lg-4 col-sm-6 text-center features-icon-box">
           <div class="text-center mb-3">
-            <img src="{{ $humanoImg('icons/user.png') }}" alt="" />
+            <img src="{{ $growhitIcon('user.png') }}" alt="" />
           </div>
           <h5 class="mb-3">Control por WhatsApp</h5>
           <p class="features-icon-description">Gestioná tu negocio desde WhatsApp. Vos das las órdenes, Growhit responde.</p>
         </div>
         <div class="col-lg-4 col-sm-6 text-center features-icon-box">
           <div class="text-center mb-3">
-            <img src="{{ $humanoImg('icons/keyboard.png') }}" alt="" />
+            <img src="{{ $growhitIcon('keyboard.png') }}" alt="" />
           </div>
           <h5 class="mb-3">Consultor IA personalizado</h5>
           <p class="features-icon-description">Respuestas útiles para tu negocio y tu equipo, con tu tono de marca.</p>

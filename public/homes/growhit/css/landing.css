@@ -1,0 +1,44 @@
+/*
+ * Growhit landing only. The shared Humano sheet stays violet.
+ * Tokens match public/assets/css/custom.css and the Growhit brand.
+ */
+.light-style #hero-animation .landing-hero {
+  background-color: #f5f7f8;
+  background-image: linear-gradient(138.18deg, #f5f7f8 0%, #e7f7f4 94.44%);
+}
+
+.landing-hero .hero-title {
+  background-image: linear-gradient(90deg, #1c2635 0%, #2f9a8b 46%, #42bdac 100%);
+  color: #1c2635;
+}
+
+.light-style .landing-cta {
+  background-image: linear-gradient(138.18deg, #e7f7f4 0%, #f5f7f8 94.44%);
+}
+
+.humano-landing-page .section-title:after {
+  background-image: none;
+  background-color: rgba(66, 189, 172, 0.28);
+  border-radius: 0.35rem;
+}
+
+.dark-style .landing-hero {
+  background: #0e1726;
+}
+
+.dark-style .landing-hero:after {
+  background-color: #16263a;
+}
+
+.dark-style .landing-hero .hero-title {
+  background-image: linear-gradient(90deg, #e7f7f4 0%, #42bdac 55%, #e8ff4a 100%);
+  color: #e7f7f4;
+}
+
+.dark-style .landing-cta {
+  background-image: linear-gradient(138.18deg, #0e1726 0%, #16263a 94.44%);
+}
+
+.dark-style body {
+  background-color: #0e1726;
+}

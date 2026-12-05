@@ -497,6 +497,14 @@ class Helpers
         return in_array($host, $hosts, true);
     }
 
+    /**
+     * Growhit hosts share the Growhit mark and palette. Idoneo and Humano hosts do not.
+     */
+    public static function usesGrowhitBrand(): bool
+    {
+        return self::requestUsesGrowhitLogo();
+    }
+
     private static function requestUsesGrowhitLogo(): bool
     {
         if (! app()->bound('request'))
