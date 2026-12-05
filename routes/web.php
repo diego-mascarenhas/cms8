@@ -42,6 +42,7 @@ use App\Http\Controllers\HaciendaPublicController;
 use App\Http\Controllers\HelpController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\Homes\CmsLandingController;
+use App\Http\Controllers\Homes\GrowhitLandingLeadController;
 use App\Http\Controllers\Homes\GuidePresentationController;
 use App\Http\Controllers\Homes\HumanoLandingController;
 use App\Http\Controllers\Homes\PerformanceInsightLandingController;
@@ -151,6 +152,7 @@ Route::get('/llms.txt', function ()
 
 Route::get('/', [HomeController::class, 'index']);
 Route::get('/growhit', [HumanoLandingController::class, 'growhit'])->name('growhit');
+Route::middleware('throttle:10,1')->post('/growhit/lead', [GrowhitLandingLeadController::class, 'store'])->name('growhit.lead.store');
 Route::get('/inicio', [HumanoLandingController::class, 'index'])->name('humano');
 Route::get('/slash', [HumanoLandingController::class, 'slash'])->name('slash');
 Route::middleware('throttle:10,1')->post('/slash/lead', [SlashLandingController::class, 'storeLead'])->name('slash.lead.store');

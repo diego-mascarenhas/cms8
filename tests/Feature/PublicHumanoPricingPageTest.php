@@ -26,6 +26,10 @@ class PublicHumanoPricingPageTest extends TestCase
         $response = $this->get('/pricing');
 
         $response->assertOk();
+        $response->assertSee('<title>Precios — Growhit</title>', false);
+        $response->assertSee('name="description" content="'.\App\Support\GrowhitGeo::description().'"', false);
+        $response->assertSee('name="keywords" content="'.config('variables.og_growhit.keywords').'"', false);
+        $response->assertDontSee('Precios — Humano', false);
         $response->assertSee('humano-front-topnav', false);
         $response->assertSee('assets/css/custom.css', false);
         $response->assertSee('logo-growhit.svg', false);
@@ -103,7 +107,8 @@ class PublicHumanoPricingPageTest extends TestCase
     {
         $this->get('https://admin.idoneo.dev/pricing')
             ->assertOk()
-            ->assertDontSee('assets/css/custom.css', false);
+            ->assertDontSee('assets/css/custom.css', false)
+            ->assertSee('<title>'.__('humano_pricing.page_title').' | ', false);
     }
 
     public function test_pricing_is_accessible_when_humano_is_public_home(): void

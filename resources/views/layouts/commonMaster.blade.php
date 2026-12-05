@@ -33,7 +33,6 @@ $contentLayout = (isset($container) ? (($container === 'container-xxl') ? "layou
 
   <title>{{ $documentTitle }}</title>
   <meta name="description" content="{{ $seoMetaDescription }}" />
-  <meta name="keywords" content="{{ config('variables.templateKeyword') ? config('variables.templateKeyword') : '' }}">
   <!-- laravel CRUD token -->
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <!-- Favicon -->
@@ -45,12 +44,19 @@ $contentLayout = (isset($container) ? (($container === 'container-xxl') ? "layou
     $seoOgDescription = $seoMetaDescription;
     $seoOgSiteName = $templateName;
     $seoOgLocale = str_replace('-', '_', app()->getLocale());
+    $seoKeywords = (string) (config('variables.templateKeyword') ?: '');
     if ($openGraph['brand'] === 'growhit') {
         $seoOgTitle = $openGraph['title'];
         $seoOgDescription = $openGraph['description'];
         $seoOgSiteName = $openGraph['site_name'];
         $seoOgLocale = $openGraph['locale'];
         $includeSharePreview = true;
+        if ($isFront !== '') {
+            $growhitKeywords = config('variables.og_growhit.keywords');
+            if (is_string($growhitKeywords) && $growhitKeywords !== '') {
+                $seoKeywords = $growhitKeywords;
+            }
+        }
     }
     $seoCanonical = trim((string) $__env->yieldContent('canonical'));
     if ($seoCanonical === '') {
@@ -69,6 +75,7 @@ $contentLayout = (isset($container) ? (($container === 'container-xxl') ? "layou
   @if ($seoRobots !== '')
   <meta name="robots" content="{{ $seoRobots }}" />
   @endif
+  <meta name="keywords" content="{{ $seoKeywords }}">
   <!-- Open Graph / Facebook / WhatsApp -->
   <meta property="og:type" content="website" />
   <meta property="og:url" content="{{ url()->current() }}" />
