@@ -368,7 +368,7 @@
 <div class="sheet">
     <div class="report-header">
         <h1>{{ __('Proposal') }}</h1>
-        <img src="{{ $logoUrl }}" alt="IDONEO">
+        <img src="{{ $logoUrl }}" alt="{{ config('app.name') }}">
     </div>
 
     @if ($projectName !== '')

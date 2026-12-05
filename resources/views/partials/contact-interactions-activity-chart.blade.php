@@ -3,7 +3,7 @@
     $trendData = $trendData ?? ['labels' => [], 'series' => [], 'total' => 0];
     $chartHeight = $chartHeight ?? 200;
     $subtitle = $subtitle ?? __('app.contact_interactions_chart_subtitle', ['days' => 30]);
-    $interactionChartColors = ['#696cff', '#71dd37', '#03c3ec', '#ffab00', '#ff3e1d', '#8592a3', '#233446', '#e83e8c'];
+    $interactionChartColors = ['#5c5470', '#2f7a4a', '#3d5c73', '#ffab00', '#ff3e1d', '#8592a3', '#233446', '#e83e8c'];
 @endphp
 
 @if (($trendData['total'] ?? 0) > 0)

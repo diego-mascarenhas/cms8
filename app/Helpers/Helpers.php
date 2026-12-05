@@ -279,13 +279,11 @@ class Helpers
             {
                 $normalized = str_replace('.', '', $normalized);
                 $normalized = str_replace(',', '.', $normalized);
-            }
-            else
+            } else
             {
                 $normalized = str_replace(',', '', $normalized);
             }
-        }
-        elseif ($hasComma)
+        } elseif ($hasComma)
         {
             $normalized = str_replace('.', '', $normalized);
             $normalized = str_replace(',', '.', $normalized);
@@ -450,7 +448,8 @@ class Helpers
     }
 
     /**
-     * Idoneo is the default mark. mi.humano.app uses the Humano hand.
+     * Idoneo is the default mark. Growhit hosts use the Growhit wordmark.
+     * mi.humano.app uses the Humano hand.
      *
      * @return array<string, mixed>
      */
@@ -463,19 +462,21 @@ class Helpers
             $logo = [];
         }
 
-        if (! self::requestUsesHumanoLogo())
+        if (self::requestUsesHumanoLogo())
         {
-            return $logo;
+            $humano = config('variables.logo_humano');
+
+            return is_array($humano) ? array_merge($logo, $humano) : $logo;
         }
 
-        $humano = config('variables.logo_humano');
-
-        if (! is_array($humano))
+        if (self::requestUsesGrowhitLogo())
         {
-            return $logo;
+            $growhit = config('variables.logo_growhit');
+
+            return is_array($growhit) ? array_merge($logo, $growhit) : $logo;
         }
 
-        return array_merge($logo, $humano);
+        return $logo;
     }
 
     private static function requestUsesHumanoLogo(): bool
@@ -494,6 +495,24 @@ class Helpers
         }
 
         return in_array($host, $hosts, true);
+    }
+
+    private static function requestUsesGrowhitLogo(): bool
+    {
+        if (! app()->bound('request'))
+        {
+            return false;
+        }
+
+        $host = strtolower(request()->getHost());
+        if ($host === 'growhit.net' || str_ends_with($host, '.growhit.net'))
+        {
+            return true;
+        }
+
+        $hosts = config('variables.logo_growhit_hosts', []);
+
+        return is_array($hosts) && in_array($host, $hosts, true);
     }
 
     /**

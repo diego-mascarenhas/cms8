@@ -10,10 +10,11 @@
 // JS global variables
 let config = {
   colors: {
-    primary: '#7367f0',
+    primary: '#42bdac',
     secondary: '#a8aaae',
-    success: '#28c76f',
-    info: '#00cfe8',
+    success: '#2f7a4a',
+    info: '#3d5c73',
+    violet: '#5c5470',
     warning: '#ff9f43',
     danger: '#ea5455',
     dark: '#4b4b4b',
@@ -27,10 +28,11 @@ let config = {
     borderColor: '#dbdade'
   },
   colors_label: {
-    primary: '#7367f029',
+    primary: '#42bdac29',
     secondary: '#a8aaae29',
-    success: '#28c76f29',
-    info: '#00cfe829',
+    success: '#2f7a4a29',
+    info: '#3d5c7329',
+    violet: '#5c547029',
     warning: '#ff9f4329',
     danger: '#ea545529',
     dark: '#4b4b4b29'

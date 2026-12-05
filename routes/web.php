@@ -350,21 +350,6 @@ Route::middleware(['auth'])->group(function ()
     Route::get('meeting/{meeting}', [MeetingTranscriptController::class, 'show'])->name('meeting.show');
     Route::delete('meeting/{meeting}', [MeetingTranscriptController::class, 'destroy'])->name('meeting.destroy');
 
-    if (app()->isLocal())
-    {
-        Route::post('/dev/prod-read-database', function (\Illuminate\Http\Request $request)
-        {
-            if (! config('app.allow_prod_read_toggle'))
-            {
-                abort(404);
-            }
-
-            $request->session()->put('use_prod_read_database', $request->boolean('enabled'));
-
-            return redirect()->back();
-        })->name('dev.prod-read-database');
-    }
-
     Route::get('/dashboard', function ()
     {
         return redirect()->route('dashboard');

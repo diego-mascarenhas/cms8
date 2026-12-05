@@ -22,12 +22,16 @@ class HelpersLogoAssetTest extends TestCase
 
     public function test_logo_light_and_dark_paths_resolve(): void
     {
+        $this->app['request']->headers->set('HOST', 'admin.idoneo.dev');
+
         $this->assertStringContainsString('logo-light.svg', Helpers::logoAsset('light'));
         $this->assertStringContainsString('logo-dark.svg', Helpers::logoAsset('dark'));
     }
 
     public function test_logo_theme_data_img_is_relative_to_assets_img(): void
     {
+        $this->app['request']->headers->set('HOST', 'admin.idoneo.dev');
+
         $this->assertSame('../logo-light.svg', Helpers::logoThemeDataImg('light'));
         $this->assertSame('../logo-dark.svg', Helpers::logoThemeDataImg('dark'));
     }
@@ -60,6 +64,24 @@ class HelpersLogoAssetTest extends TestCase
         $this->assertStringContainsString('logo-light.svg', Helpers::logoAsset('light'));
         $this->assertStringContainsString('logo-dark.svg', Helpers::logoAsset('dark'));
         $this->assertStringContainsString('logo-iso.svg', Helpers::logoAsset('iso'));
+    }
+
+    public function test_growhit_host_uses_the_growhit_logo(): void
+    {
+        $this->app['request']->headers->set('HOST', 'admin.growhit.net');
+
+        $this->assertStringContainsString('logo-growhit.svg', Helpers::logoAsset('light'));
+        $this->assertStringContainsString('logo-growhit-white.svg', Helpers::logoAsset('dark'));
+        $this->assertStringContainsString('logo-growhit-mark.svg', Helpers::logoAsset('iso'));
+        $this->assertSame('../logo-growhit.svg', Helpers::logoThemeDataImg('light'));
+        $this->assertSame('../logo-growhit-white.svg', Helpers::logoThemeDataImg('dark'));
+    }
+
+    public function test_local_cms_uses_the_growhit_logo(): void
+    {
+        $this->app['request']->headers->set('HOST', 'cms8.test');
+
+        $this->assertStringContainsString('logo-growhit.svg', Helpers::logoAsset('light'));
     }
 
     public function test_humano_host_uses_the_hand_logo(): void

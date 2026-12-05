@@ -14,24 +14,6 @@ class DemoPresentationTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_prod_read_toggle_is_hidden_on_demo_team(): void
-    {
-        config([
-            'app.allow_prod_read_toggle' => true,
-            'app.prod_read_credentials_configured' => true,
-        ]);
-
-        $user = User::factory()->withPersonalTeam()->create();
-        $team = $user->ownedTeams()->first();
-        $team->forceFill(['name' => DemoTeam::TEAM_NAME])->save();
-        $user->forceFill(['current_team_id' => $team->id])->save();
-
-        $this->actingAs($user)
-            ->get(route('dashboard'))
-            ->assertOk()
-            ->assertDontSee(__('app.prod_read.toggle_label'), false);
-    }
-
     public function test_demo_team_helper_matches_demo_team_name(): void
     {
         $team = Team::factory()->create(['name' => DemoTeam::TEAM_NAME]);

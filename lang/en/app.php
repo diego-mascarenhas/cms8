@@ -785,9 +785,6 @@ return [
         'accounts' => 'Accounts',
         'accounts_settings' => 'Accounts Settings',
     ],
-    'prod_read' => [
-        'toggle_label' => 'Real data',
-    ],
     'profile' => [
         'my_profile' => 'My Profile',
         'api_tokens' => 'API Tokens',
