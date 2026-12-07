@@ -17,7 +17,8 @@
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center mb-3">
     <div class="d-flex flex-column justify-content-center">
         <h4 class="mb-1 mt-3">{{ __('Prompts') }}</h4>
-        <p class="text-muted">{{ __('Instrucciones por módulo para IA') }}</p>
+        <p class="text-muted mb-0">{{ __('Instrucciones por módulo para IA') }}</p>
+        <a href="{{ route('prompt.map') }}">Ver el mapa del asistente</a>
     </div>
     @can('create', \App\Models\Prompt::class)
     <div class="mt-3 mt-md-0">

@@ -28,6 +28,8 @@ class TeamSiteAssistantPromptService
 
     public const WIDGET_GLOBAL = 'CMS8_WIDGETS_API_BASE';
 
+    public const WIDGET_PROMPT_KEY = 'CMS8_SITE_PROMPT_KEY';
+
     public const WIDGET_DATA_ATTR = 'data-cms8-widget';
 
     /**
@@ -428,9 +430,17 @@ class TeamSiteAssistantPromptService
         $script = $this->embedScriptUrl();
         $jsonFlags = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
 
+        $promptLine = '';
+        $promptKey = $automation->resolvedEntryPromptKey();
+        if (is_string($promptKey) && $promptKey !== '' && ! self::isReservedOffKey($promptKey))
+        {
+            $promptLine = '  window.'.self::WIDGET_PROMPT_KEY.' = '.json_encode($promptKey, $jsonFlags).';'."\n";
+        }
+
         return '<div '.self::WIDGET_DATA_ATTR.'="assistant"></div>'."\n"
             .'<script>'."\n"
             .'  window.'.self::WIDGET_GLOBAL.' = '.json_encode($base, $jsonFlags).';'."\n"
+            .$promptLine
             .'</script>'."\n"
             .'<script src='.json_encode($script, $jsonFlags).' async></script>';
     }

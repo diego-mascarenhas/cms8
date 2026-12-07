@@ -87,6 +87,9 @@
                 <pre class="bg-lighter p-3 rounded small mb-0" style="white-space: pre-wrap;">&lt;div data-cms8-widget="assistant"&gt;&lt;/div&gt;
 &lt;script&gt;
   window.CMS8_WIDGETS_API_BASE = @json(url('/api/embed/automation/'.$automation->public_token));
+@if ($automation->resolvedEntryPromptKey())
+  window.CMS8_SITE_PROMPT_KEY = @json($automation->resolvedEntryPromptKey());
+@endif
 &lt;/script&gt;
 &lt;script src="@json(url('/js/cms8-widgets.js'))" async&gt;&lt;/script&gt;</pre>
             </div>
