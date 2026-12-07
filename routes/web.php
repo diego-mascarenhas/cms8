@@ -70,6 +70,7 @@ use App\Http\Controllers\MockupController;
 use App\Http\Controllers\MultimediaController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\NotificationTrackingController;
+use App\Http\Controllers\OperationsActivityController;
 use App\Http\Controllers\OpportunityController;
 use App\Http\Controllers\OrderCartController;
 use App\Http\Controllers\OrderController;
@@ -358,6 +359,8 @@ Route::middleware(['auth'])->group(function ()
     {
         return redirect()->route('dashboard');
     });
+
+    Route::get('/activity', OperationsActivityController::class)->name('activity.index');
 
     Route::get('/profile/data', function (\Illuminate\Http\Request $request)
     {

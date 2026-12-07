@@ -20,6 +20,12 @@
       "module_key": "today"
     },
     {
+      "url": "activity",
+      "name": "Actividad",
+      "icon": "menu-icon tf-icons ti ti-history",
+      "slug": "activity.index"
+    },
+    {
       "url": "contact/list",
       "name": "Contacts",
       "icon": "menu-icon tf-icons ti ti-users",
