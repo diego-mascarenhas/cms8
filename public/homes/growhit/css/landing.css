@@ -2,6 +2,16 @@
  * Growhit landing only. The shared Humano sheet stays violet.
  * Tokens match public/assets/css/custom.css and the Growhit brand.
  */
+
+/* Reinforce shared humano overflow clip (iOS Safari lateral scroll) */
+html,
+body,
+.humano-landing-page {
+  overflow-x: clip;
+  max-width: 100%;
+  overscroll-behavior-x: none;
+}
+
 .light-style #hero-animation .landing-hero {
   background-color: #f5f7f8;
   background-image: linear-gradient(138.18deg, #f5f7f8 0%, #e7f7f4 94.44%);

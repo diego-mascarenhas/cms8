@@ -233,7 +233,10 @@ class HumanoLandingTest extends TestCase
         $this->assertStringContainsString('#42bdac', $growhitLandingCss);
         $this->assertStringContainsString('#landingContact .card', $growhitLandingCss);
         $this->assertStringContainsString('#f5f7f8', $growhitLandingCss);
+        $this->assertStringContainsString('overflow-x: clip', $growhitLandingCss);
         $this->assertStringContainsString('#eae8fd', $humanoLandingCss);
+        $this->assertStringContainsString('overflow-x:clip', $humanoLandingCss);
+        $this->assertStringContainsString('overscroll-behavior-x:none', $humanoLandingCss);
         $this->assertStringNotContainsString('#42bdac', $humanoLandingCss);
     }
 

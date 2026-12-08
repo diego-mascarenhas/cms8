@@ -72,12 +72,57 @@ class OperationsActivityTest extends TestCase
         $this->actingAs($user)
             ->get(route('activity.index'))
             ->assertOk()
-            ->assertSee('Ana Cliente', false)
-            ->assertSee('WhatsApp', false)
-            ->assertSee('Recordatorio de factura', false)
-            ->assertSee($user->name, false)
-            ->assertSee('Sin identificar', false)
-            ->assertSee('Facturas y pagos', false);
+            ->assertSee('id="activity-table"', false)
+            ->assertSee('datatables-bootstrap5.js', false);
+
+        $response = $this->actingAs($user)->withHeaders([
+            'X-Requested-With' => 'XMLHttpRequest',
+            'Accept' => 'application/json',
+        ])->get($this->activityDataTableUrl(''));
+
+        $response->assertOk();
+        $this->assertSame(2, (int) $response->json('recordsTotal'));
+        $body = json_encode($response->json('data'));
+        $this->assertStringContainsString('Ana Cliente', (string) $body);
+        $this->assertStringContainsString('WhatsApp', (string) $body);
+        $this->assertStringContainsString('Recordatorio de factura', (string) $body);
+        $this->assertStringContainsString($user->name, (string) $body);
+        $this->assertStringContainsString('Sin identificar', (string) $body);
+        $this->assertStringContainsString('Facturas y pagos', (string) $body);
+
+        $filtered = $this->actingAs($user)->withHeaders([
+            'X-Requested-With' => 'XMLHttpRequest',
+            'Accept' => 'application/json',
+        ])->get($this->activityDataTableUrl('Facturas'));
+
+        $filtered->assertOk();
+        $this->assertSame(1, (int) $filtered->json('recordsFiltered'));
+        $this->assertStringContainsString('Facturas y pagos', (string) json_encode($filtered->json('data')));
+    }
+
+    private function activityDataTableUrl(string $searchValue): string
+    {
+        $columnKeys = ['occurred_at', 'occurred_label', 'person', 'channel', 'detail', 'actor'];
+        $columns = [];
+        foreach ($columnKeys as $data)
+        {
+            $columns[] = [
+                'data' => $data,
+                'name' => $data,
+                'searchable' => $data === 'occurred_at' ? 'false' : 'true',
+                'orderable' => 'true',
+                'search' => ['value' => '', 'regex' => 'false'],
+            ];
+        }
+
+        return route('activity.index').'?'.http_build_query([
+            'draw' => 1,
+            'start' => 0,
+            'length' => 25,
+            'search' => ['value' => $searchValue, 'regex' => 'false'],
+            'order' => [['column' => 0, 'dir' => 'desc']],
+            'columns' => $columns,
+        ]);
     }
 
     private function createUserWithTeam(): User

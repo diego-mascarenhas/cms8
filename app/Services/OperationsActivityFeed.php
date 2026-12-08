@@ -6,22 +6,23 @@ use App\Models\AutomationFlowSession;
 use App\Models\Contact;
 use App\Models\ContactInteraction;
 use App\Models\Team;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 class OperationsActivityFeed
 {
     /**
-     * @return list<array{
-     *     at: Carbon,
+     * @return Collection<int, array{
+     *     id: string,
+     *     occurred_at: string,
+     *     occurred_label: string,
      *     person: string,
      *     person_url: string|null,
      *     channel: string,
      *     detail: string,
-     *     actor: string|null
+     *     actor: string
      * }>
      */
-    public function forTeam(Team $team, int $limit = 50): array
+    public function forTeam(Team $team): Collection
     {
         $interactions = ContactInteraction::query()
             ->with(['contact', 'user'])
@@ -30,26 +31,21 @@ class OperationsActivityFeed
                 $query->withoutGlobalScopes()->where('team_id', $team->id);
             })
             ->orderByDesc('occurred_at')
-            ->limit($limit)
             ->get();
 
         $sessions = AutomationFlowSession::query()
             ->with(['currentStep', 'automation'])
             ->where('team_id', $team->id)
             ->orderByDesc('last_message_at')
-            ->limit($limit)
             ->get();
 
         $contacts = $this->contactsForSessions($team, $sessions);
 
-        $rows = $interactions
+        return $interactions
             ->map(fn (ContactInteraction $interaction): array => $this->interactionRow($interaction))
             ->concat($sessions->map(fn (AutomationFlowSession $session): array => $this->sessionRow($session, $contacts)))
-            ->sortByDesc(fn (array $row): int => $row['at']->getTimestamp())
-            ->take($limit)
+            ->sortByDesc(fn (array $row): string => $row['occurred_at'])
             ->values();
-
-        return $rows->all();
     }
 
     /**
@@ -78,40 +74,46 @@ class OperationsActivityFeed
     }
 
     /**
-     * @return array{at: Carbon, person: string, person_url: string|null, channel: string, detail: string, actor: string|null}
+     * @return array{id: string, occurred_at: string, occurred_label: string, person: string, person_url: string|null, channel: string, detail: string, actor: string}
      */
     private function interactionRow(ContactInteraction $interaction): array
     {
         $contact = $interaction->contact;
+        $at = $interaction->occurred_at ?? $interaction->created_at ?? now();
         $detail = trim((string) ($interaction->subject ?: $interaction->body));
 
         return [
-            'at' => $interaction->occurred_at ?? $interaction->created_at ?? now(),
+            'id' => 'interaction-'.$interaction->id,
+            'occurred_at' => $at->format('Y-m-d H:i:s'),
+            'occurred_label' => $at->isoFormat('D MMM YYYY, HH:mm'),
             'person' => $this->personName($contact),
             'person_url' => $contact ? route('contact.show', $contact->id) : null,
             'channel' => $interaction->type->label(),
             'detail' => $detail !== '' ? $detail : $interaction->type->label(),
-            'actor' => $interaction->user?->name,
+            'actor' => (string) ($interaction->user?->name ?? ''),
         ];
     }
 
     /**
      * @param  Collection<int, Contact>  $contacts
-     * @return array{at: Carbon, person: string, person_url: string|null, channel: string, detail: string, actor: string|null}
+     * @return array{id: string, occurred_at: string, occurred_label: string, person: string, person_url: string|null, channel: string, detail: string, actor: string}
      */
     private function sessionRow(AutomationFlowSession $session, Collection $contacts): array
     {
         $contact = $contacts->get((int) data_get($session->meta, 'contact_id', 0));
+        $at = $session->last_message_at ?? $session->updated_at ?? now();
         $step = $session->currentStep?->label;
         $funnel = $session->automation?->name;
 
         return [
-            'at' => $session->last_message_at ?? $session->updated_at ?? now(),
+            'id' => 'session-'.$session->id,
+            'occurred_at' => $at->format('Y-m-d H:i:s'),
+            'occurred_label' => $at->isoFormat('D MMM YYYY, HH:mm'),
             'person' => $contact ? $this->personName($contact) : __('Sin identificar'),
             'person_url' => $contact ? route('contact.show', $contact->id) : null,
             'channel' => __('Embudo'),
             'detail' => trim(($funnel ? $funnel.' · ' : '').($step ?: __('Sin paso'))),
-            'actor' => null,
+            'actor' => '',
         ];
     }
 

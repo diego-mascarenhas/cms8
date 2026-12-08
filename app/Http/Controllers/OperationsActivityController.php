@@ -2,18 +2,16 @@
 
 namespace App\Http\Controllers;
 
-use App\Services\OperationsActivityFeed;
+use App\DataTables\OperationsActivityDataTable;
+use Illuminate\Http\JsonResponse;
 use Illuminate\View\View;
 
 class OperationsActivityController extends Controller
 {
-    public function __invoke(OperationsActivityFeed $feed): View
+    public function __invoke(OperationsActivityDataTable $dataTable): View|JsonResponse
     {
-        $team = auth()->user()->currentTeam;
-        abort_unless($team !== null, 403);
+        abort_unless(auth()->user()?->currentTeam !== null, 403);
 
-        return view('operations.activity', [
-            'rows' => $feed->forTeam($team),
-        ]);
+        return $dataTable->render('operations.activity');
     }
 }

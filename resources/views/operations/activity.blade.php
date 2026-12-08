@@ -2,6 +2,15 @@
 
 @section('title', __('Actividad'))
 
+@section('vendor-style')
+    <link rel="stylesheet" href="{{ asset('assets/vendor/libs/datatables-bs5/datatables.bootstrap5.css') }}">
+    <link rel="stylesheet" href="{{ asset('assets/vendor/libs/datatables-responsive-bs5/responsive.bootstrap5.css') }}">
+@endsection
+
+@section('vendor-script')
+    <script src="{{ asset('assets/vendor/libs/datatables-bs5/datatables-bootstrap5.js') }}"></script>
+@endsection
+
 @section('content')
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center mb-3">
     <div class="d-flex flex-column justify-content-center">
@@ -11,45 +20,12 @@
 </div>
 
 <div class="card">
-    <div class="table-responsive">
-        <table class="table table-hover mb-0">
-            <thead>
-                <tr>
-                    <th>{{ __('Fecha') }}</th>
-                    <th>{{ __('Persona') }}</th>
-                    <th>{{ __('Canal') }}</th>
-                    <th>{{ __('Qué pasó') }}</th>
-                    <th>{{ __('De nuestro equipo') }}</th>
-                </tr>
-            </thead>
-            <tbody>
-                @forelse ($rows as $row)
-                    <tr>
-                        <td class="text-nowrap small text-muted">{{ $row['at']->isoFormat('D MMM YYYY, HH:mm') }}</td>
-                        <td>
-                            @if ($row['person_url'])
-                                <a href="{{ $row['person_url'] }}" class="text-body">{{ $row['person'] }}</a>
-                            @else
-                                <span class="text-muted">{{ $row['person'] }}</span>
-                            @endif
-                        </td>
-                        <td><span class="badge bg-label-primary">{{ $row['channel'] }}</span></td>
-                        <td>{{ \Illuminate\Support\Str::limit($row['detail'], 120) }}</td>
-                        <td>
-                            @if ($row['actor'])
-                                {{ $row['actor'] }}
-                            @else
-                                <span class="text-muted">—</span>
-                            @endif
-                        </td>
-                    </tr>
-                @empty
-                    <tr>
-                        <td colspan="5" class="text-muted">{{ __('app.contact_interactions_chart_empty') }}</td>
-                    </tr>
-                @endforelse
-            </tbody>
-        </table>
+    <div class="card-body">
+        {!! $dataTable->table(['class' => 'table table-hover']) !!}
     </div>
 </div>
 @endsection
+
+@push('scripts')
+    {!! $dataTable->scripts() !!}
+@endpush
