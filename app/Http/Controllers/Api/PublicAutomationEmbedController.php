@@ -10,6 +10,7 @@ use App\Services\AssistantAutomationRunner;
 use App\Services\SiteAssistantConversationService;
 use App\Services\SiteAssistantInboxIdentityService;
 use App\Services\SiteAssistantMediaStore;
+use App\Services\SiteAssistantShopReplyService;
 use App\Services\SiteAssistantVisitorIdentityService;
 use App\Services\TeamSiteAssistantPromptService;
 use Illuminate\Http\JsonResponse;
@@ -32,6 +33,7 @@ class PublicAutomationEmbedController extends Controller
         SiteAssistantConversationService $conversations,
         TeamSiteAssistantPromptService $siteAssistant,
         SiteAssistantInboxIdentityService $inboxIdentity,
+        SiteAssistantShopReplyService $shop,
     ): JsonResponse {
         $validated = $request->validate([
             'message' => 'nullable|string|max:2000',
@@ -188,6 +190,35 @@ class PublicAutomationEmbedController extends Controller
                 'visitor' => $identity->publicVisitor($visitor),
                 'demo' => false,
             ]);
+        }
+
+        if ($automation->team)
+        {
+            $shopReply = $shop->reply($automation->team, $sessionKey, $message);
+            if ($shopReply !== null)
+            {
+                $conversations->recordTurn(
+                    $automation,
+                    $sessionKey,
+                    $message,
+                    $shopReply,
+                    $origin,
+                    $media,
+                );
+
+                return response()->json([
+                    'success' => true,
+                    'reply' => $shopReply,
+                    'response' => $shopReply,
+                    'routed_to' => 'Catálogo',
+                    'automation_slug' => $automation->slug,
+                    'step_key' => null,
+                    'flow_completed' => false,
+                    'session_key' => $sessionKey,
+                    'visitor' => $identity->publicVisitor($visitor),
+                    'demo' => false,
+                ]);
+            }
         }
 
         try
