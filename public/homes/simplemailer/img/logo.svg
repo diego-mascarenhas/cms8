@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 336 56" fill="#1a1a1a" role="img" aria-label="SimpleMailer">
+  <title>SimpleMailer</title>
+  <rect x="0" y="19" width="16" height="2.8" rx="1.4"/>
+  <rect x="5" y="26.6" width="11" height="2.8" rx="1.4"/>
+  <rect x="8.5" y="34.2" width="7.5" height="2.8" rx="1.4"/>
+  <path fill-rule="evenodd" d="M28 11h36a4 4 0 0 1 4 4v26a4 4 0 0 1-4 4H28a4 4 0 0 1-4-4V15a4 4 0 0 1 4-4zm3.4 6.4 14.6 11.2L61 17.4l-2.4-1.9-12.2 9.4L34.2 15.5l-2.4 1.9z"/>
+  <text x="80" y="40" font-family="Arial, Helvetica, sans-serif" font-size="32" font-weight="700" font-style="italic" letter-spacing="0.6">SIMPLEMAILER</text>
+</svg>

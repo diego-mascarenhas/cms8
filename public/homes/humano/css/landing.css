@@ -23,14 +23,27 @@
 }
 #landingContact.landing-contact.section-py{padding-bottom:1.25rem}
 @media(max-width:767.98px){#landingContact.landing-contact.section-py{padding-bottom:1rem}}
-.humano-landing-page{padding-bottom:0;margin-bottom:0}
+.humano-landing-page{padding-bottom:0;margin-bottom:0;overflow-x:clip;max-width:100%}
+/* Kill iOS Safari horizontal scroll from swiper transforms / decorative offsets */
+html,body{overflow-x:clip;max-width:100%;overscroll-behavior-x:none}
+#hero-animation,
+.landing-hero,
+.landing-features,
+.landing-reviews,
+.landing-plans,
+.landing-faq,
+.landing-cta,
+.landing-contact{overflow-x:clip;max-width:100%}
+.landing-reviews .swiper-reviews-carousel,
+#swiper-reviews{overflow:hidden;max-width:100%;touch-action:pan-y}
+.humano-landing-page .section-title{overflow:hidden}
 /* Hero dashboard mockup — keep aspect ratio (fixes mobile stretch) */
 #hero-animation .humano-landing-hero-img{display:block;width:100%;height:auto;max-width:100%;object-fit:contain;aspect-ratio:3612/2328}
 #hero-animation .landing-hero .hero-animation-img .hero-dashboard-img{height:auto}
 #hero-animation .landing-hero .hero-animation-img .hero-dashboard-img img{width:100%;height:auto;object-fit:contain}
 @media(max-width:1199.98px){#hero-animation .landing-hero .hero-animation-img .hero-dashboard-img{width:92%;transform:none!important}}
 @media(max-width:575.98px){#hero-animation .landing-hero .hero-animation-img .hero-dashboard-img{width:100%;transform:none!important}}
-/* Hero dashboard — no mouse-tilt; preserve PNG shadow */
+/* Hero dashboard — no mouse-tilt; clip horizontal shadow bleed on mobile */
 #hero-animation .landing-hero .hero-animation-img .hero-dashboard-img{
   transform-style:flat;
   transition:none;
@@ -38,4 +51,8 @@
   background:transparent;
   border:none;
   box-shadow:none;
+}
+@media(max-width:767.98px){
+  #hero-animation .landing-hero .hero-animation-img{overflow-x:clip}
+  #hero-animation .landing-hero .hero-animation-img .hero-dashboard-img{overflow:hidden}
 }

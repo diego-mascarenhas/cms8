@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Api;
 
+use App\Mail\PasswordResetMail;
 use App\Models\Time;
 use App\Models\User;
 use Illuminate\Auth\Notifications\ResetPassword;
@@ -486,9 +487,10 @@ class UserApiTest extends TestCase
         Notification::assertSentTo($member, ResetPassword::class, function (ResetPassword $notification) use ($member)
         {
             $mail = $notification->toMail($member);
+            $this->assertInstanceOf(PasswordResetMail::class, $mail);
 
-            return str_contains((string) $mail->actionUrl, 'https://idoneo-assistant.test/reset-password?')
-                && str_contains((string) $mail->actionUrl, 'email='.urlencode($member->email));
+            return str_contains($mail->resetUrl, 'https://idoneo-assistant.test/reset-password?')
+                && str_contains($mail->resetUrl, 'email='.urlencode($member->email));
         });
     }
 }

@@ -27,13 +27,13 @@ $heroImageStyle = $configData['style'] === 'dark' ? 'dark' : 'light';
 @endsection
 
 @section('page-style')
-<link rel="stylesheet" href="{{ HumanoHomeAsset::url('css/landing.css') }}" />
+<link rel="stylesheet" href="{{ HumanoHomeAsset::url('css/landing.css') }}?v=20261208a" />
 <link rel="stylesheet" href="{{ asset('homes/shared/css/brand-footer.css') }}" />
 <link rel="stylesheet" href="{{ asset('homes/shared/css/landing-highlight.css') }}" />
 @endsection
 
 @push('styles-after-theme')
-<link rel="stylesheet" href="{{ asset('homes/growhit/css/landing.css') }}?v=20261205b" />
+<link rel="stylesheet" href="{{ asset('homes/growhit/css/landing.css') }}?v=20261208a" />
 @endpush
 
 @section('vendor-script')
@@ -44,7 +44,7 @@ $heroImageStyle = $configData['style'] === 'dark' ? 'dark' : 'light';
 @endsection
 
 @section('page-script')
-<script src="{{ HumanoHomeAsset::url('js/landing.js') }}"></script>
+<script src="{{ HumanoHomeAsset::url('js/landing.js') }}?v=20261208a"></script>
 <script>
   function growhitTrack(eventName, label) {
     window.dataLayer = window.dataLayer || [];

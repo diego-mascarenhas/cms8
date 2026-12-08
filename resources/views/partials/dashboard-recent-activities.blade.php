@@ -23,6 +23,9 @@
                     {{ __('app.dashboard_latest_contacts_next') }}<i class="ti ti-chevron-right ti-xs ms-1"></i>
                 </button>
             </div>
+            <a href="{{ route('activity.index') }}" class="btn btn-sm btn-label-secondary" id="dashboardActivityLink">
+                <i class="ti ti-history ti-xs me-1"></i>{{ __('Actividad') }}
+            </a>
             @can('contact.list')
                 <a href="{{ route('contact-list') }}" class="btn btn-sm btn-label-primary" id="dashboardContactPanelListLink">
                     <i class="ti ti-list ti-xs me-1"></i>{{ __('app.dashboard_contacts_view_list') }}

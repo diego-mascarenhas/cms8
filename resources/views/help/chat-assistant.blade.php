@@ -45,12 +45,13 @@
                     <pre class="language-html"><code>&lt;div data-cms8-widget="assistant"&gt;&lt;/div&gt;
 &lt;script&gt;
   window.CMS8_WIDGETS_API_BASE = "{{ url('/api/embed/automation/PUBLIC_TOKEN') }}";
+  window.CMS8_SITE_PROMPT_KEY = "chat:assistant_presupuesto";
 &lt;/script&gt;
 &lt;script src="{{ url('/js/cms8-widgets.js') }}" async&gt;&lt;/script&gt;</code></pre>
                     <p>{{ __('Replace PUBLIC_TOKEN with the public token shown in settings (or on the Asistente web automation). The widget calls:') }}</p>
                     <ul>
                         <li><code>GET {{ url('/api/embed/automation/{token}') }}</code> — {{ __('name and welcome message') }}</li>
-                        <li><code>POST {{ url('/api/embed/automation/{token}/assistant') }}</code> — {{ __('JSON body:') }} <code>{"message":"...","session_key":"..."}</code></li>
+                        <li><code>POST {{ url('/api/embed/automation/{token}/assistant') }}</code> — {{ __('JSON body:') }} <code>{"message":"...","session_key":"...","prompt_key":"CMS8_SITE_PROMPT_KEY"}</code></li>
                     </ul>
                     <p class="mb-0">{{ __('Keep the API channel enabled on that automation. Regenerating the public token in the automation form invalidates the old snippet.') }}</p>
 

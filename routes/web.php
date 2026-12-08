@@ -9,8 +9,9 @@ use App\Http\Controllers\ApolloController;
 use App\Http\Controllers\apps\Calendar;
 use App\Http\Controllers\apps\InvoiceList;
 use App\Http\Controllers\AssistantActivityController;
-use App\Http\Controllers\AssistantCapabilityRequestController;
+use App\Http\Controllers\AssistantBoardController;
 // use App\Http\Controllers\AcademyController; // Now using humano-academy package
+use App\Http\Controllers\AssistantCapabilityRequestController;
 use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\AutomationController;
@@ -69,6 +70,7 @@ use App\Http\Controllers\MockupController;
 use App\Http\Controllers\MultimediaController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\NotificationTrackingController;
+use App\Http\Controllers\OperationsActivityController;
 use App\Http\Controllers\OpportunityController;
 use App\Http\Controllers\OrderCartController;
 use App\Http\Controllers\OrderController;
@@ -357,6 +359,8 @@ Route::middleware(['auth'])->group(function ()
     {
         return redirect()->route('dashboard');
     });
+
+    Route::get('/activity', OperationsActivityController::class)->name('activity.index');
 
     Route::get('/profile/data', function (\Illuminate\Http\Request $request)
     {
@@ -1210,6 +1214,7 @@ Route::middleware(['auth'])->group(function ()
     Route::delete('/fare/{fare}', [FareController::class, 'destroy'])->name('fare.destroy');
 
     // Prompts (module_prompts; gated by team module "prompts")
+    Route::get('/prompt/map', AssistantBoardController::class)->name('prompt.map');
     Route::get('/prompt/list', [PromptController::class, 'index'])->name('prompt-list');
     Route::get('/prompt/create', [PromptController::class, 'create'])->name('prompt.create');
     Route::post('/prompt', [PromptController::class, 'store'])->name('prompt.store');

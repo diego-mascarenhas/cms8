@@ -2,6 +2,7 @@
  * Minimal embed loader for static landings: mounts widgets into [data-cms8-widget] nodes.
  * Set window.CMS8_WIDGETS_API_BASE to your app origin + /api/embed/automation/{public_token}
  * (or /api/embed/demo for the echo demo). No trailing slash.
+ * Optional window.CMS8_SITE_PROMPT_KEY pins the entry prompt for this site.
  * Legacy HUMANO_WIDGETS_API_BASE and data-humano-widget remain supported.
  */
 (function ()
@@ -15,6 +16,13 @@
         var base = cms8 || legacy;
 
         return base.replace(/\/$/, '');
+    }
+
+    function sitePromptKey()
+    {
+        var raw = typeof window.CMS8_SITE_PROMPT_KEY === 'string' ? window.CMS8_SITE_PROMPT_KEY : '';
+
+        return raw.trim();
     }
 
     function el(tag, attrs, text)
@@ -163,14 +171,21 @@
             input.value = '';
             send.disabled = true;
 
+            var payload = {
+                message: text,
+                session_key: window.CMS8_WIDGET_SESSION_KEY || window.HUMANO_WIDGET_SESSION_KEY || null,
+            };
+            var promptKey = sitePromptKey();
+            if (promptKey)
+            {
+                payload.prompt_key = promptKey;
+            }
+
             fetch(base + '/assistant', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
                 credentials: 'omit',
-                body: JSON.stringify({
-                    message: text,
-                    session_key: window.CMS8_WIDGET_SESSION_KEY || window.HUMANO_WIDGET_SESSION_KEY || null,
-                }),
+                body: JSON.stringify(payload),
             })
                 .then(function (r)
                 {

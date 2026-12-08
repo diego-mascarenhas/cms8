@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Helpers\TokenHelper;
+use App\Mail\PasswordResetMail;
 use App\Models\Automation;
 use App\Models\Team;
 use App\Models\User;
@@ -131,10 +132,12 @@ class ApiAuthRegisterAndPasswordResetTest extends TestCase
         Notification::assertSentTo($user, ResetPassword::class, function (ResetPassword $notification) use ($user)
         {
             $mail = $notification->toMail($user);
+            $this->assertInstanceOf(PasswordResetMail::class, $mail);
+            $url = $mail->resetUrl;
 
-            return str_contains((string) $mail->actionUrl, 'https://idoneo-assistant.test/reset-password?')
-                && str_contains((string) $mail->actionUrl, 'email='.urlencode($user->email))
-                && str_contains((string) $mail->actionUrl, 'token=');
+            return str_contains($url, 'https://idoneo-assistant.test/reset-password?')
+                && str_contains($url, 'email='.urlencode($user->email))
+                && str_contains($url, 'token=');
         });
     }
 
@@ -157,10 +160,12 @@ class ApiAuthRegisterAndPasswordResetTest extends TestCase
         Notification::assertSentTo($user, ResetPassword::class, function (ResetPassword $notification) use ($user)
         {
             $mail = $notification->toMail($user);
+            $this->assertInstanceOf(PasswordResetMail::class, $mail);
+            $url = $mail->resetUrl;
 
-            return str_contains((string) $mail->actionUrl, 'https://idoneo-mailer.test/reset-password?')
-                && str_contains((string) $mail->actionUrl, 'email='.urlencode($user->email))
-                && str_contains((string) $mail->actionUrl, 'token=');
+            return str_contains($url, 'https://idoneo-mailer.test/reset-password?')
+                && str_contains($url, 'email='.urlencode($user->email))
+                && str_contains($url, 'token=');
         });
     }
 
@@ -182,9 +187,11 @@ class ApiAuthRegisterAndPasswordResetTest extends TestCase
         Notification::assertSentTo($user, ResetPassword::class, function (ResetPassword $notification) use ($user)
         {
             $mail = $notification->toMail($user);
+            $this->assertInstanceOf(PasswordResetMail::class, $mail);
+            $url = $mail->resetUrl;
 
-            return str_starts_with((string) $mail->actionUrl, 'https://idoneo-assistant.test/reset-password?')
-                && ! str_contains((string) $mail->actionUrl, 'evil.example');
+            return str_starts_with($url, 'https://idoneo-assistant.test/reset-password?')
+                && ! str_contains($url, 'evil.example');
         });
     }
 
@@ -316,10 +323,12 @@ class ApiAuthRegisterAndPasswordResetTest extends TestCase
         Notification::assertSentTo($user, ResetPassword::class, function (ResetPassword $notification) use ($user)
         {
             $mail = $notification->toMail($user);
+            $this->assertInstanceOf(PasswordResetMail::class, $mail);
+            $url = $mail->resetUrl;
 
-            return str_contains((string) $mail->actionUrl, 'https://revisionalpha.test/reset-password?')
-                && str_contains((string) $mail->actionUrl, 'email='.urlencode($user->email))
-                && str_contains((string) $mail->actionUrl, 'token=');
+            return str_contains($url, 'https://revisionalpha.test/reset-password?')
+                && str_contains($url, 'email='.urlencode($user->email))
+                && str_contains($url, 'token=');
         });
     }
 

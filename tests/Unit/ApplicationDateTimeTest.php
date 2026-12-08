@@ -65,4 +65,17 @@ class ApplicationDateTimeTest extends TestCase
         $this->assertSame('11 julio', ApplicationDateTime::formatUpcomingContactDate('2026-07-11'));
         $this->assertSame('3 mayo 2025', ApplicationDateTime::formatUpcomingContactDate('2025-05-03'));
     }
+
+    public function test_format_relative_day_skips_the_clock_time(): void
+    {
+        app()->setLocale('es_ES');
+        Carbon::setTestNow(Carbon::parse('2026-12-08 12:00:00', config('app.timezone')));
+
+        $this->assertSame('Hoy', ApplicationDateTime::formatRelativeDay('2026-12-08 06:20:00'));
+        $this->assertSame('Ayer', ApplicationDateTime::formatRelativeDay('2026-12-07 20:19:00'));
+        $this->assertSame('Hace 3 días', ApplicationDateTime::formatRelativeDay('2026-12-05 20:19:00'));
+        $monthsAgo = ApplicationDateTime::formatRelativeDay('2026-07-14 06:20:00');
+        $this->assertStringNotContainsString('06:20', $monthsAgo);
+        $this->assertStringContainsString('mes', $monthsAgo);
+    }
 }

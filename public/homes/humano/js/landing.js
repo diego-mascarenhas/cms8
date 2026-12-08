@@ -93,6 +93,8 @@
       },
       smoothWheel: true,
       touchMultiplier: 1.8,
+      orientation: 'vertical',
+      gestureOrientation: 'vertical',
     });
 
     lenis.on('scroll', ScrollTrigger.update);

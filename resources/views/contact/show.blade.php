@@ -94,15 +94,6 @@
                 @endif
             @endcan
             @unless ($data->trashed())
-                @can('delete', $data)
-                    <form method="POST" action="{{ route('contact.destroy', $data->id) }}" onsubmit="return confirm('¿Deseas eliminar este contacto?');">
-                        @csrf
-                        @method('DELETE')
-                        <button type="submit" class="btn btn-label-danger waves-effect waves-light">
-                            <i class="ti ti-trash me-1"></i>Eliminar
-                        </button>
-                    </form>
-                @endcan
                 @can('update', $data)
                     <a href="{{ route('contact.edit', $data->id) }}" class="btn btn-primary waves-effect waves-light"><i class="ti ti-edit me-1"></i>Editar</a>
                 @endcan

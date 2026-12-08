@@ -609,6 +609,7 @@ class AuthController extends Controller
         $request->validate([
             'email' => ['required', 'email'],
             'frontend_url' => ['nullable', 'string', 'max:255'],
+            'brand' => ['nullable', 'string', 'max:64', 'in:'.implode(',', \App\Support\FrontendAppBrand::allowedKeys())],
         ]);
 
         Password::sendResetLink($request->only('email'));
