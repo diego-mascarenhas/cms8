@@ -19,22 +19,26 @@
             <div class="timeline-event">
                 <div class="timeline-header mb-1">
                     <h6 class="mb-0">
-                        {{ $interaction->type->label() }}
+                        @if (! $summaryOnly && filled($interaction->body))
+                            <button type="button" class="interaction-body-toggle" data-bs-toggle="collapse" data-bs-target="#interaction-body-{{ $interaction->id }}" aria-expanded="false" aria-controls="interaction-body-{{ $interaction->id }}">
+                                <span class="interaction-body-chevron" aria-hidden="true">&gt;</span>
+                                {{ $interaction->type->label() }}
+                            </button>
+                        @else
+                            {{ $interaction->type->label() }}
+                        @endif
                         @if (! $summaryOnly && $interaction->subject)
                             — {{ $interaction->subject }}
                         @endif
                     </h6>
-                    <small class="text-muted">{{ $interaction->occurred_at->isoFormat('D MMM YYYY, HH:mm') }}
+                    <small class="text-muted" title="{{ \App\Support\ApplicationDateTime::formatUpcomingContactDateTitle($interaction->occurred_at) }}">
+                        {{ \App\Support\ApplicationDateTime::formatRelativeDay($interaction->occurred_at) }}
                         @if ($interaction->user)
                             — {{ $interaction->user->name }}
                         @endif
                     </small>
                 </div>
                 @if (! $summaryOnly && filled($interaction->body))
-                    <button type="button" class="btn btn-sm btn-link px-0 interaction-body-toggle" data-bs-toggle="collapse" data-bs-target="#interaction-body-{{ $interaction->id }}" aria-expanded="false" aria-controls="interaction-body-{{ $interaction->id }}">
-                        <span class="when-closed">{{ __('Details') }}</span>
-                        <span class="when-open d-none">{{ __('actions.hide') }}</span>
-                    </button>
                     <div class="collapse" id="interaction-body-{{ $interaction->id }}">
                         @php
                             $chatLines = $interaction->chatLines();
@@ -68,25 +72,27 @@
 @endif
 @if (! $summaryOnly)
     @once
-        @push('scripts')
-            <script>
-                document.addEventListener('shown.bs.collapse', function (event) {
-                    var button = document.querySelector('.interaction-body-toggle[data-bs-target="#' + event.target.id + '"]');
-                    if (!button) {
-                        return;
-                    }
-                    button.querySelector('.when-closed').classList.add('d-none');
-                    button.querySelector('.when-open').classList.remove('d-none');
-                });
-                document.addEventListener('hidden.bs.collapse', function (event) {
-                    var button = document.querySelector('.interaction-body-toggle[data-bs-target="#' + event.target.id + '"]');
-                    if (!button) {
-                        return;
-                    }
-                    button.querySelector('.when-open').classList.add('d-none');
-                    button.querySelector('.when-closed').classList.remove('d-none');
-                });
-            </script>
-        @endpush
+        <style>
+            .interaction-body-toggle {
+                display: inline-flex;
+                align-items: center;
+                gap: 0.35rem;
+                border: 0;
+                background: transparent;
+                padding: 0;
+                color: inherit;
+                font: inherit;
+                font-weight: 600;
+            }
+
+            .interaction-body-chevron {
+                display: inline-block;
+                transition: transform 0.15s ease;
+            }
+
+            .interaction-body-toggle[aria-expanded="true"] .interaction-body-chevron {
+                transform: rotate(90deg);
+            }
+        </style>
     @endonce
 @endif

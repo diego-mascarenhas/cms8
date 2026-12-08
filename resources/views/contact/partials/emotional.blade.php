@@ -25,12 +25,8 @@
                         <div class="timeline-event">
                             <div class="timeline-header mb-1">
                                 <h6 class="mb-0">{{ $sentimentHistory->notes }}</h6>
-                                <small class="text-muted">
-                                    @if ($sentimentHistory->created_at->diffInDays(now()) < 7)
-                                        {{ $sentimentHistory->created_at->diffForHumans() }}
-                                    @else
-                                        {{ $sentimentHistory->created_at->isoFormat('D [de] MMMM [de] YYYY, HH:mm [hs]') }}
-                                    @endif
+                                <small class="text-muted" title="{{ \App\Support\ApplicationDateTime::formatUpcomingContactDateTitle($sentimentHistory->created_at) }}">
+                                    {{ \App\Support\ApplicationDateTime::formatRelativeDay($sentimentHistory->created_at) }}
                                 </small>
                             </div>
                         </div>

@@ -17,7 +17,9 @@ class OperationsActivityFeed
      *     occurred_label: string,
      *     person: string,
      *     person_url: string|null,
+     *     activity_url: string|null,
      *     channel: string,
+     *     funnel: string,
      *     detail: string,
      *     actor: string
      * }>
@@ -74,21 +76,26 @@ class OperationsActivityFeed
     }
 
     /**
-     * @return array{id: string, occurred_at: string, occurred_label: string, person: string, person_url: string|null, channel: string, detail: string, actor: string}
+     * @return array{id: string, occurred_at: string, occurred_label: string, person: string, person_url: string|null, activity_url: string|null, channel: string, funnel: string, detail: string, actor: string}
      */
     private function interactionRow(ContactInteraction $interaction): array
     {
         $contact = $interaction->contact;
         $at = $interaction->occurred_at ?? $interaction->created_at ?? now();
-        $detail = trim((string) ($interaction->subject ?: $interaction->body));
+        $subject = trim((string) $interaction->subject);
+        $body = trim((string) $interaction->body);
+        $detail = mb_strlen($body) > mb_strlen($subject) ? $body : $subject;
+        $personUrl = $contact ? route('contact.show', $contact->id) : null;
 
         return [
             'id' => 'interaction-'.$interaction->id,
             'occurred_at' => $at->format('Y-m-d H:i:s'),
-            'occurred_label' => $at->isoFormat('D MMM YYYY, HH:mm'),
+            'occurred_label' => $at->copy()->locale('es')->diffForHumans(),
             'person' => $this->personName($contact),
-            'person_url' => $contact ? route('contact.show', $contact->id) : null,
+            'person_url' => $personUrl,
+            'activity_url' => $personUrl ? $personUrl.'#activity' : null,
             'channel' => $interaction->type->label(),
+            'funnel' => '',
             'detail' => $detail !== '' ? $detail : $interaction->type->label(),
             'actor' => (string) ($interaction->user?->name ?? ''),
         ];
@@ -96,23 +103,26 @@ class OperationsActivityFeed
 
     /**
      * @param  Collection<int, Contact>  $contacts
-     * @return array{id: string, occurred_at: string, occurred_label: string, person: string, person_url: string|null, channel: string, detail: string, actor: string}
+     * @return array{id: string, occurred_at: string, occurred_label: string, person: string, person_url: string|null, activity_url: string|null, channel: string, funnel: string, detail: string, actor: string}
      */
     private function sessionRow(AutomationFlowSession $session, Collection $contacts): array
     {
         $contact = $contacts->get((int) data_get($session->meta, 'contact_id', 0));
         $at = $session->last_message_at ?? $session->updated_at ?? now();
         $step = $session->currentStep?->label;
-        $funnel = $session->automation?->name;
+        $funnel = (string) ($session->automation?->name ?? '');
+        $personUrl = $contact ? route('contact.show', $contact->id) : null;
 
         return [
             'id' => 'session-'.$session->id,
             'occurred_at' => $at->format('Y-m-d H:i:s'),
-            'occurred_label' => $at->isoFormat('D MMM YYYY, HH:mm'),
+            'occurred_label' => $at->copy()->locale('es')->diffForHumans(),
             'person' => $contact ? $this->personName($contact) : __('Sin identificar'),
-            'person_url' => $contact ? route('contact.show', $contact->id) : null,
+            'person_url' => $personUrl,
+            'activity_url' => $personUrl ? $personUrl.'#activity' : null,
             'channel' => __('Embudo'),
-            'detail' => trim(($funnel ? $funnel.' · ' : '').($step ?: __('Sin paso'))),
+            'funnel' => $funnel,
+            'detail' => trim(($funnel !== '' ? $funnel.' · ' : '').($step ?: __('Sin paso'))),
             'actor' => '',
         ];
     }

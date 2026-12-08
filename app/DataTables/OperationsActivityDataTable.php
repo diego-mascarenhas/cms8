@@ -4,6 +4,7 @@ namespace App\DataTables;
 
 use App\Services\OperationsActivityFeed;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 use Yajra\DataTables\CollectionDataTable;
 use Yajra\DataTables\Html\Builder as HtmlBuilder;
 use Yajra\DataTables\Html\Column;
@@ -11,9 +12,15 @@ use Yajra\DataTables\Services\DataTable;
 
 class OperationsActivityDataTable extends DataTable
 {
+    private const DETAIL_LIMIT = 140;
+
     public function dataTable(Collection $query): CollectionDataTable
     {
         return (new CollectionDataTable($query))
+            ->editColumn('occurred_label', function (array $row): string
+            {
+                return '<span title="'.e($row['occurred_at']).'">'.e($row['occurred_label']).'</span>';
+            })
             ->editColumn('person', function (array $row): string
             {
                 if ($row['person_url'])
@@ -27,6 +34,10 @@ class OperationsActivityDataTable extends DataTable
             {
                 return '<span class="badge bg-label-primary">'.e($row['channel']).'</span>';
             })
+            ->editColumn('detail', function (array $row): string
+            {
+                return $this->detailCell($row);
+            })
             ->editColumn('actor', function (array $row): string
             {
                 if ($row['actor'] === '')
@@ -36,7 +47,7 @@ class OperationsActivityDataTable extends DataTable
 
                 return e($row['actor']);
             })
-            ->rawColumns(['person', 'channel', 'actor'])
+            ->rawColumns(['occurred_label', 'person', 'channel', 'detail', 'actor'])
             ->setRowId('id');
     }
 
@@ -45,7 +56,21 @@ class OperationsActivityDataTable extends DataTable
         $team = auth()->user()?->currentTeam;
         abort_unless($team !== null, 403);
 
-        return $feed->forTeam($team);
+        $rows = $feed->forTeam($team);
+        $channel = trim((string) request()->input('channel_filter', ''));
+        $funnel = trim((string) request()->input('funnel_filter', ''));
+
+        if ($channel !== '' && $channel !== 'all')
+        {
+            $rows = $rows->where('channel', $channel);
+        }
+
+        if ($funnel !== '' && $funnel !== 'all')
+        {
+            $rows = $rows->where('funnel', $funnel);
+        }
+
+        return $rows->values();
     }
 
     public function html(): HtmlBuilder
@@ -53,7 +78,10 @@ class OperationsActivityDataTable extends DataTable
         return $this->builder()
             ->setTableId('activity-table')
             ->columns($this->getColumns())
-            ->minifiedAjax()
+            ->minifiedAjax(
+                '',
+                "data.channel_filter = document.getElementById('activity-channel-filter')?.value || 'all'; data.funnel_filter = document.getElementById('activity-funnel-filter')?.value || 'all';",
+            )
             ->dom('frtip')
             ->orderBy(0, 'desc')
             ->responsive(true)
@@ -77,7 +105,7 @@ class OperationsActivityDataTable extends DataTable
             Column::make('occurred_label')->title(__('Fecha'))->name('occurred_label')->orderable(false),
             Column::make('person')->title(__('Persona'))->name('person'),
             Column::make('channel')->title(__('Canal'))->name('channel'),
-            Column::make('detail')->title(__('Qué pasó'))->name('detail'),
+            Column::make('detail')->title(__('Qué pasó'))->name('detail')->addClass('activity-detail'),
             Column::make('actor')->title(__('De nuestro equipo'))->name('actor'),
         ];
     }
@@ -85,5 +113,22 @@ class OperationsActivityDataTable extends DataTable
     protected function filename(): string
     {
         return 'Activity_'.date('YmdHis');
+    }
+
+    /**
+     * @param  array{detail: string, activity_url: string|null}  $row
+     */
+    private function detailCell(array $row): string
+    {
+        $detail = $row['detail'];
+        $visible = Str::limit($detail, self::DETAIL_LIMIT);
+        $html = '<span class="activity-detail-text">'.e($visible).'</span>';
+
+        if ($row['activity_url'] && mb_strlen($detail) > self::DETAIL_LIMIT)
+        {
+            $html .= ' <a href="'.e($row['activity_url']).'">'.e(__('Ver actividad')).'</a>';
+        }
+
+        return $html;
     }
 }

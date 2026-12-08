@@ -47,7 +47,27 @@ class OperationsActivityTest extends TestCase
             'type' => ContactInteractionType::WhatsApp,
             'subject' => 'Recordatorio de factura',
             'body' => 'Te escribo por WhatsApp.',
-            'occurred_at' => now(),
+            'occurred_at' => now()->subHours(3),
+        ]);
+        $longTail = 'FINAL-QUE-NO-ENTRA-EN-LA-FILA';
+        $longContact = Contact::withoutGlobalScope('team')->create([
+            'team_id' => $user->current_team_id,
+            'name' => 'Lidia',
+            'surname' => 'Vinciguerra',
+            'email' => 'lidia@example.test',
+            'language' => 'es',
+            'country' => 724,
+            'creator_id' => $user->id,
+            'responsible_id' => $user->id,
+            'status_id' => ContactStatus::query()->where('name', 'Cliente')->value('id'),
+        ]);
+        ContactInteraction::query()->create([
+            'contact_id' => $longContact->id,
+            'user_id' => $user->id,
+            'type' => ContactInteractionType::WhatsApp,
+            'subject' => null,
+            'body' => str_repeat('Hola Lidia, el mensaje de WhatsApp sigue. ', 8).$longTail,
+            'occurred_at' => now()->subHour(),
         ]);
 
         $funnel = Automation::factory()->funnel()->create([
@@ -73,6 +93,9 @@ class OperationsActivityTest extends TestCase
             ->get(route('activity.index'))
             ->assertOk()
             ->assertSee('id="activity-table"', false)
+            ->assertSee('id="activity-channel-filter"', false)
+            ->assertSee('id="activity-funnel-filter"', false)
+            ->assertSee('Revision Alpha', false)
             ->assertSee('datatables-bootstrap5.js', false);
 
         $response = $this->actingAs($user)->withHeaders([
@@ -81,14 +104,18 @@ class OperationsActivityTest extends TestCase
         ])->get($this->activityDataTableUrl(''));
 
         $response->assertOk();
-        $this->assertSame(2, (int) $response->json('recordsTotal'));
-        $body = json_encode($response->json('data'));
-        $this->assertStringContainsString('Ana Cliente', (string) $body);
-        $this->assertStringContainsString('WhatsApp', (string) $body);
-        $this->assertStringContainsString('Recordatorio de factura', (string) $body);
-        $this->assertStringContainsString($user->name, (string) $body);
-        $this->assertStringContainsString('Sin identificar', (string) $body);
-        $this->assertStringContainsString('Facturas y pagos', (string) $body);
+        $this->assertSame(3, (int) $response->json('recordsTotal'));
+        $body = str_replace('\\/', '/', (string) json_encode($response->json('data')));
+        $this->assertStringContainsString('Ana Cliente', $body);
+        $this->assertStringContainsString('WhatsApp', $body);
+        $this->assertStringContainsString('Te escribo por WhatsApp.', $body);
+        $this->assertStringContainsString('hace 3 horas', $body);
+        $this->assertStringContainsString($user->name, $body);
+        $this->assertStringContainsString('Sin identificar', $body);
+        $this->assertStringContainsString('Facturas y pagos', $body);
+        $this->assertStringContainsString('Ver actividad', $body);
+        $this->assertStringContainsString(route('contact.show', $longContact->id).'#activity', $body);
+        $this->assertStringNotContainsString($longTail, $body);
 
         $filtered = $this->actingAs($user)->withHeaders([
             'X-Requested-With' => 'XMLHttpRequest',
@@ -98,9 +125,34 @@ class OperationsActivityTest extends TestCase
         $filtered->assertOk();
         $this->assertSame(1, (int) $filtered->json('recordsFiltered'));
         $this->assertStringContainsString('Facturas y pagos', (string) json_encode($filtered->json('data')));
+
+        $byChannel = $this->actingAs($user)->withHeaders([
+            'X-Requested-With' => 'XMLHttpRequest',
+            'Accept' => 'application/json',
+        ])->get($this->activityDataTableUrl('', ['channel_filter' => 'WhatsApp']));
+
+        $byChannel->assertOk();
+        $this->assertSame(2, (int) $byChannel->json('recordsFiltered'));
+        $channelBody = (string) json_encode($byChannel->json('data'));
+        $this->assertStringContainsString('Ana Cliente', $channelBody);
+        $this->assertStringNotContainsString('Facturas y pagos', $channelBody);
+
+        $byFunnel = $this->actingAs($user)->withHeaders([
+            'X-Requested-With' => 'XMLHttpRequest',
+            'Accept' => 'application/json',
+        ])->get($this->activityDataTableUrl('', ['funnel_filter' => 'Revision Alpha']));
+
+        $byFunnel->assertOk();
+        $this->assertSame(1, (int) $byFunnel->json('recordsFiltered'));
+        $funnelBody = (string) json_encode($byFunnel->json('data'));
+        $this->assertStringContainsString('Facturas y pagos', $funnelBody);
+        $this->assertStringNotContainsString('Ana Cliente', $funnelBody);
     }
 
-    private function activityDataTableUrl(string $searchValue): string
+    /**
+     * @param  array<string, string>  $extra
+     */
+    private function activityDataTableUrl(string $searchValue, array $extra = []): string
     {
         $columnKeys = ['occurred_at', 'occurred_label', 'person', 'channel', 'detail', 'actor'];
         $columns = [];
@@ -115,14 +167,14 @@ class OperationsActivityTest extends TestCase
             ];
         }
 
-        return route('activity.index').'?'.http_build_query([
+        return route('activity.index').'?'.http_build_query(array_merge([
             'draw' => 1,
             'start' => 0,
             'length' => 25,
             'search' => ['value' => $searchValue, 'regex' => 'false'],
             'order' => [['column' => 0, 'dir' => 'desc']],
             'columns' => $columns,
-        ]);
+        ], $extra));
     }
 
     private function createUserWithTeam(): User

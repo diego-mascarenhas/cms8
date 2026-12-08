@@ -21,11 +21,55 @@
 
 <div class="card">
     <div class="card-body">
+        <div class="row g-3 mb-3">
+            <div class="col-sm-6 col-md-3">
+                <label for="activity-channel-filter" class="form-label mb-1">{{ __('Canal') }}</label>
+                <select id="activity-channel-filter" class="form-select">
+                    <option value="all">{{ __('Todos') }}</option>
+                    @foreach ($channels ?? [] as $channel)
+                        <option value="{{ $channel }}">{{ $channel }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-sm-6 col-md-3">
+                <label for="activity-funnel-filter" class="form-label mb-1">{{ __('Embudo') }}</label>
+                <select id="activity-funnel-filter" class="form-select">
+                    <option value="all">{{ __('Todos') }}</option>
+                    @foreach ($funnels ?? [] as $funnel)
+                        <option value="{{ $funnel }}">{{ $funnel }}</option>
+                    @endforeach
+                </select>
+            </div>
+        </div>
         {!! $dataTable->table(['class' => 'table table-hover']) !!}
     </div>
 </div>
+
+<style>
+    #activity-table td.activity-detail {
+        max-width: 28rem;
+    }
+
+    #activity-table .activity-detail-text {
+        display: inline-block;
+        max-width: 22rem;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        vertical-align: bottom;
+    }
+</style>
 @endsection
 
 @push('scripts')
     {!! $dataTable->scripts() !!}
+    <script>
+        document.querySelectorAll('#activity-channel-filter, #activity-funnel-filter').forEach(function (select) {
+            select.addEventListener('change', function () {
+                if (window.LaravelDataTables && window.LaravelDataTables['activity-table']) {
+                    window.LaravelDataTables['activity-table'].ajax.reload();
+                }
+            });
+        });
+    </script>
 @endpush
