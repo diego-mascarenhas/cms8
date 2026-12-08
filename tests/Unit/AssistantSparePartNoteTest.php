@@ -58,6 +58,20 @@ class AssistantSparePartNoteTest extends TestCase
         );
     }
 
+    public function test_unidentified_inbox_body_translates_ocr_refusal_to_spanish(): void
+    {
+        $refusal = "I'm unable to extract text from the image provided. If you have any other tasks or documents, feel free to ask!";
+
+        $this->assertTrue(AssistantSparePartNote::looksLikeOcrRefusal($refusal));
+        $this->assertSame(
+            'Foto de pieza recibida. El OCR no pudo leer marca ni referencia.',
+            AssistantSparePartNote::unidentifiedInboxBody($refusal),
+        );
+        $this->assertNull(AssistantSparePartNote::ocrTextFromIngestions([
+            (object) ['ocr_text' => $refusal],
+        ]));
+    }
+
     public function test_unclassified_images_are_treated_as_spare_part_photos(): void
     {
         $this->assertTrue(AssistantSparePartNote::ingestionsAreUnclassifiedImages([]));

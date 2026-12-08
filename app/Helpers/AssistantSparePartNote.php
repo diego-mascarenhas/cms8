@@ -42,7 +42,7 @@ class AssistantSparePartNote
     public static function unidentifiedInboxBody(?string $ocrText = null): string
     {
         $snippet = trim((string) preg_replace('/\s+/u', ' ', (string) $ocrText));
-        if ($snippet === '')
+        if ($snippet === '' || self::looksLikeOcrRefusal($snippet))
         {
             return 'Foto de pieza recibida. El OCR no pudo leer marca ni referencia.';
         }
@@ -53,6 +53,25 @@ class AssistantSparePartNote
         }
 
         return "Foto de pieza recibida.\nOCR: ".$snippet;
+    }
+
+    /**
+     * Vision models sometimes answer with a chat refusal instead of empty OCR text.
+     */
+    public static function looksLikeOcrRefusal(string $text): bool
+    {
+        $text = trim($text);
+        if ($text === '')
+        {
+            return false;
+        }
+
+        $lower = mb_strtolower($text);
+
+        return (bool) preg_match(
+            '/\b(i(\'| a)?m unable to|i cannot|i can\'t|unable to extract|cannot extract|can\'t extract|no (readable |visible )?text|feel free to ask|no puedo (extraer|leer|obtener)|no se (pudo|puede) (extraer|leer))\b/u',
+            $lower,
+        );
     }
 
     /**
@@ -70,7 +89,7 @@ class AssistantSparePartNote
             {
                 $text = trim((string) ($ingestion['ocr_text'] ?? ''));
             }
-            if ($text !== '')
+            if ($text !== '' && ! self::looksLikeOcrRefusal($text))
             {
                 return $text;
             }
