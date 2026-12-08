@@ -173,6 +173,7 @@ class UserController extends Controller
 
         $request->validate([
             'frontend_url' => ['nullable', 'string', 'max:255'],
+            'brand' => ['nullable', 'string', 'max:64', 'in:'.implode(',', \App\Support\FrontendAppBrand::allowedKeys())],
         ]);
 
         Password::sendResetLink(['email' => $user->email]);

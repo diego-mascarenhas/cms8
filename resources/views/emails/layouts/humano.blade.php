@@ -23,7 +23,11 @@
 <body>
     <div class="wrap">
         <div class="pad">
-            @include('emails.partials.header', ['logoUrl' => $logoUrl, 'appName' => $appName ?? config('app.name')])
+            @include('emails.partials.header', [
+                'logoUrl' => $logoUrl,
+                'appName' => $appName ?? config('app.name'),
+                'homeUrl' => $homeUrl ?? config('app.url'),
+            ])
 
             @yield('content')
         </div>
