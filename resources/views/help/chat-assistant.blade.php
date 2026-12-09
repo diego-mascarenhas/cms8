@@ -55,6 +55,12 @@
                     </ul>
                     <p class="mb-0">{{ __('Keep the API channel enabled on that automation. Regenerating the public token in the automation form invalidates the old snippet.') }}</p>
 
+                    <h6 class="mt-4" id="customer-channel-flow">{{ __('Same customer flow on every channel') }}</h6>
+                    <p>{{ __('The public website chat and WhatsApp run one assistant turn. A later channel, such as Telegram or the mobile app, only needs to deliver the message and show the reply.') }}</p>
+                    <p>{{ __('Until the visitor identifies themselves, the cart belongs to that conversation. After the magic link, the visitor is a contact and the cart follows that contact. If the contact has a WhatsApp number, it is the same cart used on WhatsApp. Items added as a guest move into that cart.') }}</p>
+                    <p>{{ __('The customer can see the published catalog, add products, review the cart, confirm an order, and ask for a quote. A quote is an order saved as a presupuesto through') }} <code>create_shop_order</code>. {{ __('Staff CRM tools stay on the team assistant, not on this public chat.') }}</p>
+                    <p>{{ __('The Estimator keeps its own screen and project prompts. It can call the same quote tool. It is not this chat.') }}</p>
+
                     <h6 class="mt-4" id="assistant-flow-routing">{{ __('Team flow prompts and routing') }}</h6>
                     <p>{{ __('The cms8 Assistant can merge extra instructions from per-team prompts (module prompts). Each prompt has a module (optional), a stable section key, a section label, and the instruction text for the model.') }}</p>
                     <ul>

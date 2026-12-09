@@ -8,10 +8,10 @@ use App\Models\Automation;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\AssistantAutomationRunner;
-use App\Services\AssistantChatService;
 use App\Services\AutomationFlowEngine;
 use App\Services\AutomationFlowGraphSyncer;
 use App\Services\AutomationFunnelCompletionNotifier;
+use App\Services\ChatAssistantReplyService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
@@ -53,9 +53,9 @@ class AutomationFunnelCompletionNotifierTest extends TestCase
             'edges' => [],
         ]);
 
-        $this->mock(AssistantChatService::class, function ($mock): void
+        $this->mock(ChatAssistantReplyService::class, function ($mock): void
         {
-            $mock->shouldReceive('run')
+            $mock->shouldReceive('getReply')
                 ->once()
                 ->andReturn([
                     'response' => 'Resumen: valor, mercado, posicionamiento.',
@@ -142,9 +142,9 @@ class AutomationFunnelCompletionNotifierTest extends TestCase
             ],
         ]);
 
-        $this->mock(AssistantChatService::class, function ($mock): void
+        $this->mock(ChatAssistantReplyService::class, function ($mock): void
         {
-            $mock->shouldReceive('run')
+            $mock->shouldReceive('getReply')
                 ->once()
                 ->andReturn([
                     'response' => 'Arrancamos',

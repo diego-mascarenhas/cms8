@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\ShoppingCartChannel;
 use App\Helpers\WhatsAppCartSessionKey;
+use App\Models\Contact;
 use App\Models\ShoppingCart;
 use Illuminate\Support\Collection as SupportCollection;
 
@@ -99,12 +100,10 @@ class OpenCartListingService
         $channel = $cart->channel instanceof ShoppingCartChannel
             ? $cart->channel
             : ShoppingCartChannel::WhatsApp;
-        $phone = $channel === ShoppingCartChannel::PublicShop
-            ? ''
-            : WhatsAppCartSessionKey::fromPhone((string) $cart->session_key);
-        $contact = $phone !== ''
-            ? $this->userResolver->findContactInTeamByPhone((int) $cart->team_id, $phone)
-            : null;
+        $phone = $channel === ShoppingCartChannel::WhatsApp
+            ? WhatsAppCartSessionKey::fromPhone((string) $cart->session_key)
+            : '';
+        $contact = $this->contactForCart($cart, $phone);
         $items = $cart->relationLoaded('items')
             ? $cart->items
             : $cart->items()->withoutGlobalScope('team')->get();
@@ -163,10 +162,10 @@ class OpenCartListingService
     private function mapCart(ShoppingCart $cart): array
     {
         $isPublicShop = $cart->channel === ShoppingCartChannel::PublicShop;
-        $phone = $isPublicShop ? '' : WhatsAppCartSessionKey::fromPhone((string) $cart->session_key);
-        $contact = $phone !== ''
-            ? $this->userResolver->findContactInTeamByPhone((int) $cart->team_id, $phone)
-            : null;
+        $phone = $cart->channel === ShoppingCartChannel::WhatsApp
+            ? WhatsAppCartSessionKey::fromPhone((string) $cart->session_key)
+            : '';
+        $contact = $this->contactForCart($cart, $phone);
         $items = $cart->items;
 
         return [
@@ -183,5 +182,23 @@ class OpenCartListingService
                 ? route('chat.index', ['phone' => $phone])
                 : null,
         ];
+    }
+
+    private function contactForCart(ShoppingCart $cart, string $phone): ?Contact
+    {
+        if ($cart->channel === ShoppingCartChannel::Customer
+            && preg_match('/^contact:(\d+)$/', (string) $cart->session_key, $matches) === 1)
+        {
+            return Contact::withoutGlobalScopes()
+                ->where('team_id', $cart->team_id)
+                ->find((int) $matches[1]);
+        }
+
+        if ($phone === '')
+        {
+            return null;
+        }
+
+        return $this->userResolver->findContactInTeamByPhone((int) $cart->team_id, $phone);
     }
 }

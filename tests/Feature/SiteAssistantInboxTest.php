@@ -9,7 +9,7 @@ use App\Models\Conversation;
 use App\Models\SiteAssistantMessage;
 use App\Models\Team;
 use App\Models\User;
-use App\Services\AssistantChatService;
+use App\Services\ChatAssistantReplyService;
 use App\Services\TeamSiteAssistantPromptService;
 use Database\Seeders\ContactStatusSeeder;
 use Database\Seeders\CountrySeeder;
@@ -500,9 +500,9 @@ class SiteAssistantInboxTest extends TestCase
         [$owner, $team, $automation] = $this->teamWithWebAssistant();
         $team->setSetting(TeamSiteAssistantPromptService::SETTING_KEY, TeamSiteAssistantPromptService::OFF_KEY);
 
-        $this->mock(AssistantChatService::class, function ($mock): void
+        $this->mock(ChatAssistantReplyService::class, function ($mock): void
         {
-            $mock->shouldReceive('run')
+            $mock->shouldReceive('getReply')
                 ->once()
                 ->andReturn([
                     'response' => 'Hola',
@@ -530,11 +530,11 @@ class SiteAssistantInboxTest extends TestCase
             ->assertJsonPath('thread_assistant.prompt_key', 'invoices:collections')
             ->assertJsonPath('thread_assistant.assistant_contact_enabled', true);
 
-        $this->mock(AssistantChatService::class, function ($mock): void
+        $this->mock(ChatAssistantReplyService::class, function ($mock): void
         {
-            $mock->shouldReceive('run')
+            $mock->shouldReceive('getReply')
                 ->once()
-                ->withArgs(fn ($message, $teamId, $image, $audio, $voice, $promptKey) => $promptKey === 'invoices:collections')
+                ->withArgs(fn ($message, $history, $teamId, $withTools, $userId, $phone, $promptKey) => $promptKey === 'invoices:collections')
                 ->andReturn([
                     'response' => 'Te ayudo con eso',
                     'routed_to' => 'invoices:collections',
@@ -839,9 +839,9 @@ class SiteAssistantInboxTest extends TestCase
 
     private function fakeAssistantReply(string $reply): void
     {
-        $this->mock(AssistantChatService::class, function ($mock) use ($reply): void
+        $this->mock(ChatAssistantReplyService::class, function ($mock) use ($reply): void
         {
-            $mock->shouldReceive('run')->andReturn([
+            $mock->shouldReceive('getReply')->andReturn([
                 'response' => $reply,
                 'routed_to' => null,
             ]);

@@ -5,7 +5,7 @@ namespace Tests\Feature;
 use App\Models\Automation;
 use App\Models\SiteAssistantMessage;
 use App\Models\Team;
-use App\Services\AssistantChatService;
+use App\Services\ChatAssistantReplyService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -43,11 +43,17 @@ class PublicAutomationEmbedTest extends TestCase
             'channels' => Automation::normalizeChannels(['api' => true]),
         ]);
 
-        $this->mock(AssistantChatService::class, function ($mock) use ($team): void
+        $this->mock(ChatAssistantReplyService::class, function ($mock) use ($team): void
         {
-            $mock->shouldReceive('run')
+            $mock->shouldReceive('getReply')
                 ->once()
-                ->with('Need help', $team->id, null, null, false, 'contacts:landing')
+                ->withArgs(function (string $message, array $history, int $teamId, bool $withTools, $userId, $phone, ?string $promptKey) use ($team): bool
+                {
+                    return $message === 'Need help'
+                        && $teamId === $team->id
+                        && $withTools === true
+                        && $promptKey === 'contacts:landing';
+                })
                 ->andReturn([
                     'response' => 'Sure',
                     'routed_to' => 'contacts:landing',
@@ -75,9 +81,9 @@ class PublicAutomationEmbedTest extends TestCase
             'channels' => Automation::normalizeChannels(['api' => true]),
         ]);
 
-        $this->mock(AssistantChatService::class, function ($mock): void
+        $this->mock(ChatAssistantReplyService::class, function ($mock): void
         {
-            $mock->shouldReceive('run')
+            $mock->shouldReceive('getReply')
                 ->once()
                 ->andReturn([
                     'response' => 'Sure',
@@ -182,17 +188,15 @@ class PublicAutomationEmbedTest extends TestCase
             'body' => '¿Me decís tu nombre?',
         ]);
 
-        $this->mock(AssistantChatService::class, function ($mock) use ($team): void
+        $this->mock(ChatAssistantReplyService::class, function ($mock) use ($team): void
         {
-            $mock->shouldReceive('run')
+            $mock->shouldReceive('getReply')
                 ->once()
-                ->withArgs(function (string $message, int $teamId, $image, $audio, bool $voice, ?string $promptKey, ?array $history) use ($team): bool
+                ->withArgs(function (string $message, array $history, int $teamId, bool $withTools, $userId, $phone, ?string $promptKey) use ($team): bool
                 {
                     return $message === 'Diego'
                         && $teamId === $team->id
-                        && $image === null
-                        && $audio === null
-                        && $voice === false
+                        && $withTools === true
                         && $promptKey === 'contacts:landing'
                         && $history === [
                             ['direction' => 'outbound', 'body' => 'Hola. ¿En qué te puedo ayudar?'],

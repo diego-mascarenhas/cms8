@@ -51,6 +51,30 @@ class ShoppingCartServiceTest extends TestCase
         $this->assertSame(ShoppingCartChannel::WhatsApp, $carts->findWhatsApp((int) $teamA->id, $phone)?->channel);
     }
 
+    public function test_guest_lines_move_into_the_phone_cart_and_a_contact_without_phone_keeps_its_own(): void
+    {
+        $team = Team::factory()->create();
+        $product = $this->createPricedProduct($team, 10);
+        $carts = app(ShoppingCartService::class);
+
+        $guest = $carts->forGuest((int) $team->id, 'visitor-session');
+        $carts->addProduct($guest, $product, 2);
+
+        $resolved = $carts->resolveCustomerCart((int) $team->id, null, '5491199900299', 'visitor-session');
+
+        $this->assertSame(ShoppingCartChannel::WhatsApp, $resolved?->channel);
+        $this->assertSame(2, (int) $carts->lines($resolved)->first()->quantity);
+        $this->assertSame(0, $carts->lines($carts->findGuest((int) $team->id, 'visitor-session') ?? $guest)->count());
+
+        $contactCart = $carts->forContact((int) $team->id, 44);
+        $carts->addProduct($contactCart, $product, 1);
+        $kept = $carts->resolveCustomerCart((int) $team->id, 44, null, null);
+
+        $this->assertSame(ShoppingCartChannel::Customer, $kept?->channel);
+        $this->assertSame('contact:44', $kept?->session_key);
+        $this->assertSame(1, (int) $carts->lines($kept)->first()->quantity);
+    }
+
     public function test_spanish_nine_and_eleven_digit_phones_share_the_same_whatsapp_cart(): void
     {
         $team = Team::factory()->create();

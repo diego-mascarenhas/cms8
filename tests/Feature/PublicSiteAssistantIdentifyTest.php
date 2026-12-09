@@ -10,7 +10,7 @@ use App\Models\Module;
 use App\Models\Prompt;
 use App\Models\SiteAssistantMessage;
 use App\Models\Team;
-use App\Services\AssistantChatService;
+use App\Services\ChatAssistantReplyService;
 use App\Services\SiteAssistantInboxIdentityService;
 use App\Services\TeamSiteAssistantPromptService;
 use Database\Seeders\ContactStatusSeeder;
@@ -103,9 +103,9 @@ class PublicSiteAssistantIdentifyTest extends TestCase
     {
         [, $automation] = $this->webAssistant();
 
-        $this->mock(AssistantChatService::class, function ($mock): void
+        $this->mock(ChatAssistantReplyService::class, function ($mock): void
         {
-            $mock->shouldReceive('run')
+            $mock->shouldReceive('getReply')
                 ->once()
                 ->andReturn([
                     'response' => 'Hola Diego',
@@ -132,9 +132,9 @@ class PublicSiteAssistantIdentifyTest extends TestCase
     {
         [, $automation] = $this->webAssistant();
 
-        $this->mock(AssistantChatService::class, function ($mock): void
+        $this->mock(ChatAssistantReplyService::class, function ($mock): void
         {
-            $mock->shouldReceive('run')
+            $mock->shouldReceive('getReply')
                 ->once()
                 ->andReturn([
                     'response' => 'Contame',
@@ -156,9 +156,9 @@ class PublicSiteAssistantIdentifyTest extends TestCase
         [$team, $automation] = $this->webAssistant();
         $team->setSetting(TeamSiteAssistantPromptService::SETTING_KEY, TeamSiteAssistantPromptService::FORCE_OFF_KEY);
 
-        $this->mock(AssistantChatService::class, function ($mock): void
+        $this->mock(ChatAssistantReplyService::class, function ($mock): void
         {
-            $mock->shouldReceive('run')
+            $mock->shouldReceive('getReply')
                 ->once()
                 ->andReturn([
                     'response' => 'Te armo el sitio',
@@ -188,9 +188,9 @@ class PublicSiteAssistantIdentifyTest extends TestCase
         [$team, $automation] = $this->webAssistant();
         $team->setSetting(TeamSiteAssistantPromptService::SETTING_KEY, TeamSiteAssistantPromptService::OFF_KEY);
 
-        $this->mock(AssistantChatService::class, function ($mock): void
+        $this->mock(ChatAssistantReplyService::class, function ($mock): void
         {
-            $mock->shouldReceive('run')
+            $mock->shouldReceive('getReply')
                 ->once()
                 ->andReturn([
                     'response' => 'Hola',
@@ -233,9 +233,9 @@ class PublicSiteAssistantIdentifyTest extends TestCase
     {
         [, $automation] = $this->webAssistant();
 
-        $this->mock(AssistantChatService::class, function ($mock): void
+        $this->mock(ChatAssistantReplyService::class, function ($mock): void
         {
-            $mock->shouldReceive('run')->never();
+            $mock->shouldReceive('getReply')->never();
         });
 
         $this->postJson(route('api.embed.automation.assistant', $automation->public_token), [
@@ -260,9 +260,9 @@ class PublicSiteAssistantIdentifyTest extends TestCase
         [$team, $automation] = $this->webAssistant();
         $identity = app(SiteAssistantInboxIdentityService::class);
 
-        $this->mock(AssistantChatService::class, function ($mock): void
+        $this->mock(ChatAssistantReplyService::class, function ($mock): void
         {
-            $mock->shouldReceive('run')->never();
+            $mock->shouldReceive('getReply')->never();
         });
 
         $this->postJson(route('api.embed.automation.assistant', $automation->public_token), [
@@ -296,9 +296,9 @@ class PublicSiteAssistantIdentifyTest extends TestCase
     {
         [, $automation] = $this->webAssistant();
 
-        $this->mock(AssistantChatService::class, function ($mock): void
+        $this->mock(ChatAssistantReplyService::class, function ($mock): void
         {
-            $mock->shouldReceive('run')
+            $mock->shouldReceive('getReply')
                 ->twice()
                 ->andReturn([
                     'response' => 'Hola',
@@ -362,13 +362,13 @@ class PublicSiteAssistantIdentifyTest extends TestCase
             'order' => 0,
         ]);
 
-        $this->mock(AssistantChatService::class, function ($mock): void
+        $this->mock(ChatAssistantReplyService::class, function ($mock): void
         {
-            $mock->shouldReceive('run')
+            $mock->shouldReceive('getReply')
                 ->once()
                 ->withArgs(function (...$args): bool
                 {
-                    return ($args[5] ?? null) === 'web_revision';
+                    return ($args[6] ?? null) === 'web_revision';
                 })
                 ->andReturn([
                     'response' => 'Desde web_revision',

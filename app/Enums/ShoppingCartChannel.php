@@ -6,6 +6,7 @@ enum ShoppingCartChannel: string
 {
     case WhatsApp = 'whatsapp';
     case PublicShop = 'public_shop';
+    case Customer = 'customer';
 
     public function label(): string
     {
@@ -13,6 +14,7 @@ enum ShoppingCartChannel: string
         {
             self::WhatsApp => 'WhatsApp',
             self::PublicShop => __('Tienda web'),
+            self::Customer => __('Customer'),
         };
     }
 }

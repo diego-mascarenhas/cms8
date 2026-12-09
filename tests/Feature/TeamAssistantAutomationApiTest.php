@@ -5,7 +5,7 @@ namespace Tests\Feature;
 use App\Models\Automation;
 use App\Models\Team;
 use App\Models\User;
-use App\Services\AssistantChatService;
+use App\Services\ChatAssistantReplyService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -30,11 +30,17 @@ class TeamAssistantAutomationApiTest extends TestCase
             'channels' => Automation::normalizeChannels(['api' => true]),
         ]);
 
-        $this->mock(AssistantChatService::class, function ($mock) use ($team): void
+        $this->mock(ChatAssistantReplyService::class, function ($mock) use ($team): void
         {
-            $mock->shouldReceive('run')
+            $mock->shouldReceive('getReply')
                 ->once()
-                ->with('Hello', $team->id, null, null, false, 'contacts:landing')
+                ->withArgs(function (string $message, array $history, int $teamId, bool $withTools, $userId, $phone, ?string $promptKey) use ($team): bool
+                {
+                    return $message === 'Hello'
+                        && $teamId === $team->id
+                        && $withTools === true
+                        && $promptKey === 'contacts:landing';
+                })
                 ->andReturn([
                     'response' => 'From automation',
                     'routed_to' => 'contacts:landing',
