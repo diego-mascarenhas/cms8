@@ -3,6 +3,7 @@
 namespace App\DataTables;
 
 use App\Models\Payment;
+use App\Services\Billing\MercadoPagoPaymentSyncSearch;
 use App\Services\Finance\PaymentSummaryService;
 use App\Support\DataTableFormatter;
 use App\Support\PaymentTableAmountFormatter;
@@ -31,10 +32,10 @@ class PaymentDataTable extends DataTable
      */
     public function dataTable(QueryBuilder $query): EloquentDataTable
     {
-        return (new EloquentDataTable($query))
+        $table = (new EloquentDataTable($query))
             ->addColumn('action', 'payments.action')
             ->setRowId('id')
-            ->rawColumns(['action', 'status', 'invoice_id', 'enterprise_id', 'account_id', 'type_id', 'transaction_indicator', 'amount'])
+            ->rawColumns(['action', 'status', 'invoice_id', 'enterprise_id', 'account_id', 'type_id', 'transaction_indicator', 'amount', 'source_reference_id'])
             ->addColumn('transaction_indicator', function ($data)
             {
                 return $data->transaction_type?->badge() ?? '';
@@ -120,7 +121,31 @@ class PaymentDataTable extends DataTable
             ->editColumn('status', function ($data)
             {
                 return $data->status_label;
+            })
+            ->editColumn('source_reference_id', function ($data): string
+            {
+                $reference = trim((string) $data->source_reference_id);
+
+                return $reference !== '' ? e($reference) : '<span class="text-muted">—</span>';
+            })
+            ->filterColumn('source_reference_id', function ($query, $keyword): void
+            {
+                $like = '%'.addcslashes(trim((string) $keyword), '%_\\').'%';
+                $operator = $query->getConnection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+
+                $query->where(function ($inner) use ($like, $operator): void
+                {
+                    $inner->where('payments.source_reference_id', $operator, $like)
+                        ->orWhere('payments.remarks', $operator, $like);
+                });
             });
+
+        if ($this->accountId === null)
+        {
+            $table->with('mercadopago_matches', $this->unassignedMercadoPagoMatches());
+        }
+
+        return $table;
     }
 
     public function query(Payment $model): QueryBuilder
@@ -222,6 +247,10 @@ class PaymentDataTable extends DataTable
         $columns[] = Column::make('type_id')
             ->title(__('Type'))
             ->addClass('min-desktop');
+        $columns[] = Column::make('source_reference_id')
+            ->title(__('payment_sync.mercadopago.columns.reference'))
+            ->addClass('min-desktop')
+            ->orderable(false);
         $columns[] = Column::make('amount')
             ->title(__('Amount'))
             ->addClass('min-tablet')
@@ -237,5 +266,24 @@ class PaymentDataTable extends DataTable
     protected function filename(): string
     {
         return 'Payment_'.date('YmdHis');
+    }
+
+    /**
+     * @return list<array{id: int, text: string, assign_url: string}>
+     */
+    private function unassignedMercadoPagoMatches(): array
+    {
+        $keyword = trim((string) data_get(request()->input('search'), 'value', ''));
+        $teamId = (int) (auth()->user()->currentTeam->id ?? 0);
+        if ($keyword === '' || $teamId <= 0)
+        {
+            return [];
+        }
+
+        return app(MercadoPagoPaymentSyncSearch::class)
+            ->search($teamId, $keyword, pendingOnly: true)
+            ->map(fn ($sync): array => app(MercadoPagoPaymentSyncSearch::class)->option($sync))
+            ->values()
+            ->all();
     }
 }

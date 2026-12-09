@@ -43,6 +43,7 @@ return [
             'payer' => 'MP payer',
             'description' => 'Description',
             'external_id' => 'MP ID',
+            'reference' => 'Reference',
             'actions' => 'Actions',
         ],
         'filters' => [
@@ -52,6 +53,8 @@ return [
             'all' => 'All',
         ],
         'assign_action' => 'Assign',
+        'search_matches_title' => 'Unassigned Mercado Pago',
+        'search_matches_hint' => 'Matches the search (operation, code, or note) and is not imported yet.',
         'dismiss_action' => 'Already registered',
         'dismiss_confirm' => 'Hide this Mercado Pago payment from the pending list and invoice selector? Use this when the payment was already added manually.',
         'success_dismissed' => 'Mercado Pago payment hidden (already registered manually).',

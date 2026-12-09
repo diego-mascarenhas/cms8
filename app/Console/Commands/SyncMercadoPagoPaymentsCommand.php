@@ -15,6 +15,7 @@ class SyncMercadoPagoPaymentsCommand extends Command
                             {--team_id= : Sync only one team}
                             {--limit=100 : Maximum payments to upsert into payment_syncs per team}
                             {--recent-days=90 : When --from/--to are not set, only payments on or after this many days ago}
+                            {--status= : Only sync this Mercado Pago status (approved skips rejected attempts)}
                             {--from= : Payment created from (Y-m-d)}
                             {--to= : Payment created to (Y-m-d)}
                             {--dry-run : Preview without writing}';
@@ -93,6 +94,12 @@ class SyncMercadoPagoPaymentsCommand extends Command
                     'limit' => $pageSize,
                     'offset' => $offset,
                 ];
+
+                $status = strtolower(trim((string) $this->option('status')));
+                if ($status !== '')
+                {
+                    $query['status'] = $status;
+                }
 
                 $response = Http::withToken($token)
                     ->acceptJson()

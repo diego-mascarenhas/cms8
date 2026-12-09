@@ -1053,6 +1053,7 @@ Route::middleware(['auth'])->group(function ()
     Route::post('/payments/reconcile/undo', [PaymentReconcileController::class, 'undo'])->name('payments.reconcile.undo');
     Route::post('/payments/reconcile/dismiss', [PaymentReconcileController::class, 'dismiss'])->name('payments.reconcile.dismiss');
     Route::get('/payments/syncs/mercadopago', [MercadoPagoPaymentSyncController::class, 'index'])->name('payments.syncs.mercadopago.index');
+    Route::get('/payments/syncs/mercadopago/search', [MercadoPagoPaymentSyncController::class, 'search'])->name('payments.syncs.mercadopago.search');
     Route::get('/payments/syncs/mercadopago/auto-assign', [MercadoPagoPaymentSyncController::class, 'autoAssign'])->name('payments.syncs.mercadopago.auto-assign');
     Route::post('/payments/syncs/mercadopago/auto-assign/accept', [MercadoPagoPaymentSyncController::class, 'autoAssignAccept'])->name('payments.syncs.mercadopago.auto-assign.accept');
     Route::post('/payments/syncs/mercadopago/auto-assign/skip', [MercadoPagoPaymentSyncController::class, 'autoAssignSkip'])->name('payments.syncs.mercadopago.auto-assign.skip');

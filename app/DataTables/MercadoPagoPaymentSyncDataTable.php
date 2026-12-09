@@ -3,6 +3,7 @@
 namespace App\DataTables;
 
 use App\Models\PaymentSync;
+use App\Services\Billing\MercadoPagoPaymentSyncSearch;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder as QueryBuilder;
 use Yajra\DataTables\EloquentDataTable;
@@ -90,6 +91,10 @@ class MercadoPagoPaymentSyncDataTable extends DataTable
             ->editColumn('external_id', function (PaymentSync $sync): string
             {
                 return '<code>'.e((string) $sync->external_id).'</code>';
+            })
+            ->filterColumn('external_id', function ($query, $keyword): void
+            {
+                app(MercadoPagoPaymentSyncSearch::class)->applyTextMatch($query, (string) $keyword);
             })
             ->filterColumn('payer', function ($query, $keyword): void
             {
