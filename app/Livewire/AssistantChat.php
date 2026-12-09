@@ -224,7 +224,9 @@ class AssistantChat extends Component
         {
             $this->messages[] = [
                 'role' => 'assistant',
-                'content' => __('No se pudo iniciar ese embudo en el asistente. Revisá que esté activo y con el canal Humano habilitado.'),
+                'content' => __('No se pudo iniciar ese embudo en el asistente. Revisá que esté activo y con el canal :channel habilitado.', [
+                    'channel' => Automation::channelLabel(Automation::CHANNEL_HUMANO),
+                ]),
                 'routed_to' => null,
             ];
 

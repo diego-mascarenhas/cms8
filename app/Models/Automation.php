@@ -171,6 +171,18 @@ class Automation extends Model
         return (bool) ($channels[$channel] ?? false);
     }
 
+    public static function channelLabel(string $channel): string
+    {
+        if ($channel === self::CHANNEL_HUMANO)
+        {
+            $name = trim((string) config('variables.templateName'));
+
+            return $name !== '' ? $name : __('Asistente');
+        }
+
+        return ucfirst($channel);
+    }
+
     public function resolvedEntryPromptKey(): ?string
     {
         $key = is_string($this->entry_prompt_key) ? trim($this->entry_prompt_key) : '';

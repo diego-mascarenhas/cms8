@@ -118,11 +118,14 @@ $(function () {
                 @enderror
             </div>
 
-            <div class="col-md-4 d-flex align-items-end">
-                <div class="form-check form-switch mb-2">
-                    <input class="form-check-input" type="checkbox" id="is_active" name="is_active" value="1"
-                        @checked(old('is_active', $automation->is_active ?? true))>
-                    <label class="form-check-label" for="is_active">{{ __('Activa') }}</label>
+            <div class="col-md-4">
+                <label class="form-label invisible user-select-none" aria-hidden="true">{{ __('Activa') }}</label>
+                <div class="d-flex align-items-center" style="min-height: calc(1.5em + 0.844rem + 2px);">
+                    <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" id="is_active" name="is_active" value="1"
+                            @checked(old('is_active', $automation->is_active ?? true))>
+                        <label class="form-check-label" for="is_active">{{ __('Activa') }}</label>
+                    </div>
                 </div>
             </div>
 
@@ -137,7 +140,7 @@ $(function () {
                             <div class="form-check form-switch">
                                 <input class="form-check-input" type="checkbox" id="channel_{{ $channel }}"
                                     name="channels[{{ $channel }}]" value="1" @checked($checked)>
-                                <label class="form-check-label" for="channel_{{ $channel }}">{{ ucfirst($channel) }}</label>
+                                <label class="form-check-label" for="channel_{{ $channel }}">{{ \App\Models\Automation::channelLabel($channel) }}</label>
                             </div>
                         </div>
                     @endforeach

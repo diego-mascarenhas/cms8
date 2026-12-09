@@ -32,7 +32,17 @@ class AutomationCrudTest extends TestCase
             ->assertOk()
             ->assertSee('id="entry_prompt_key"', false)
             ->assertSee('select2 form-select', false)
-            ->assertSee('assets/vendor/libs/select2/select2.css', false);
+            ->assertSee('assets/vendor/libs/select2/select2.css', false)
+            ->assertSee('id="is_active"', false)
+            ->assertDontSee('align-items-end', false);
+
+        config(['variables.templateName' => 'Idoneo']);
+
+        $this->actingAs($user)
+            ->get(route('automation.create'))
+            ->assertOk()
+            ->assertSee('for="channel_humano">Idoneo</label>', false)
+            ->assertDontSee('for="channel_humano">Humano</label>', false);
     }
 
     public function test_admin_can_create_automation(): void
