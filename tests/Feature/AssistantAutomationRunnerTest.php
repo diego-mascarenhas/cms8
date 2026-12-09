@@ -8,7 +8,7 @@ use App\Models\Module;
 use App\Models\Prompt;
 use App\Models\Team;
 use App\Services\AssistantAutomationRunner;
-use App\Services\AssistantChatService;
+use App\Services\ChatAssistantReplyService;
 use App\Services\TeamSiteAssistantPromptService;
 use Database\Seeders\ModuleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -32,11 +32,17 @@ class AssistantAutomationRunnerTest extends TestCase
             ]),
         ]);
 
-        $this->mock(AssistantChatService::class, function ($mock) use ($team): void
+        $this->mock(ChatAssistantReplyService::class, function ($mock) use ($team): void
         {
-            $mock->shouldReceive('run')
+            $mock->shouldReceive('getReply')
                 ->once()
-                ->with('Hello', $team->id, null, null, false, 'contacts:landing')
+                ->withArgs(function (string $message, array $history, int $teamId, bool $withTools, $userId, $phone, ?string $promptKey) use ($team): bool
+                {
+                    return $message === 'Hello'
+                        && $teamId === $team->id
+                        && $withTools === true
+                        && $promptKey === 'contacts:landing';
+                })
                 ->andReturn([
                     'response' => 'Landing reply',
                     'routed_to' => 'contacts:landing',

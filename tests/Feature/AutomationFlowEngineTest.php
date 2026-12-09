@@ -6,9 +6,9 @@ use App\Enums\AutomationReplyType;
 use App\Models\Automation;
 use App\Models\Team;
 use App\Services\AssistantAutomationRunner;
-use App\Services\AssistantChatService;
 use App\Services\AutomationFlowEngine;
 use App\Services\AutomationFlowGraphSyncer;
+use App\Services\ChatAssistantReplyService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -124,11 +124,11 @@ class AutomationFlowEngineTest extends TestCase
         $engine->resolveStepForMessage($session2, 'hola');
         $engine->markAwaitingReply($session2->fresh());
 
-        $this->mock(AssistantChatService::class, function ($mock) use ($team): void
+        $this->mock(ChatAssistantReplyService::class, function ($mock) use ($team): void
         {
-            $mock->shouldReceive('run')
+            $mock->shouldReceive('getReply')
                 ->once()
-                ->withArgs(function (string $message, $teamId, $image, $audio, $voice, $promptKey) use ($team)
+                ->withArgs(function (string $message, array $history, $teamId, $withTools, $userId, $phone, $promptKey) use ($team)
                 {
                     return $teamId === $team->id && $promptKey === 'calendar:assistant_citas';
                 })
@@ -214,15 +214,16 @@ class AutomationFlowEngineTest extends TestCase
             'edges' => [],
         ]);
 
-        $this->mock(AssistantChatService::class, function ($mock) use ($team): void
+        $this->mock(ChatAssistantReplyService::class, function ($mock) use ($team): void
         {
-            $mock->shouldReceive('run')
+            $mock->shouldReceive('getReply')
                 ->once()
-                ->withArgs(function (string $message, $teamId, $image, $audio, $voice, $promptKey) use ($team)
+                ->withArgs(function (string $message, array $history, $teamId, $withTools, $userId, $phone, $promptKey, $contactId, $preview, $channel, $single, $guide) use ($team)
                 {
                     return $teamId === $team->id
                         && $promptKey === 'contacts:assistant_contactos'
-                        && str_contains($message, 'Paso del embudo');
+                        && is_string($guide)
+                        && str_contains($guide, 'Paso del embudo');
                 })
                 ->andReturn([
                     'response' => 'Ok',

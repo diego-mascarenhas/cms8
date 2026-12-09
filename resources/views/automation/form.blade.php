@@ -10,11 +10,27 @@
 @section('title', isset($automation) ? __('Editar') : ($isFunnel ? __('Crear embudo') : __('Crear automatización')))
 
 @section('vendor-style')
+    <link rel="stylesheet" href="{{ asset('assets/vendor/libs/select2/select2.css') }}" />
     <link rel="stylesheet" href="{{ asset('assets/vendor/libs/sweetalert2/sweetalert2.css') }}" />
 @endsection
 
 @section('vendor-script')
+    <script src="{{ asset('assets/vendor/libs/select2/select2.js') }}"></script>
     <script src="{{ asset('assets/vendor/libs/sweetalert2/sweetalert2.js') }}"></script>
+@endsection
+
+@section('page-script')
+<script>
+$(function () {
+    var $prompt = $('#entry_prompt_key');
+    if ($prompt.length && $.fn.select2) {
+        $prompt.select2({
+            width: '100%',
+            dropdownParent: $(document.body)
+        });
+    }
+});
+</script>
 @endsection
 
 @section('content')
@@ -88,7 +104,7 @@
 
             <div class="col-md-8">
                 <label class="form-label" for="entry_prompt_key">{{ __('Prompt de entrada') }}</label>
-                <select name="entry_prompt_key" id="entry_prompt_key" class="form-select @error('entry_prompt_key') is-invalid @enderror">
+                <select name="entry_prompt_key" id="entry_prompt_key" class="select2 form-select @error('entry_prompt_key') is-invalid @enderror">
                     <option value="">{{ __('Router automático (general)') }}</option>
                     @foreach($promptOptions as $option)
                         <option value="{{ $option['key'] }}" @selected(old('entry_prompt_key', $automation->entry_prompt_key ?? '') === $option['key'])>
@@ -102,11 +118,14 @@
                 @enderror
             </div>
 
-            <div class="col-md-4 d-flex align-items-end">
-                <div class="form-check form-switch mb-2">
-                    <input class="form-check-input" type="checkbox" id="is_active" name="is_active" value="1"
-                        @checked(old('is_active', $automation->is_active ?? true))>
-                    <label class="form-check-label" for="is_active">{{ __('Activa') }}</label>
+            <div class="col-md-4">
+                <label class="form-label invisible user-select-none" aria-hidden="true">{{ __('Activa') }}</label>
+                <div class="d-flex align-items-center" style="min-height: calc(1.5em + 0.844rem + 2px);">
+                    <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" id="is_active" name="is_active" value="1"
+                            @checked(old('is_active', $automation->is_active ?? true))>
+                        <label class="form-check-label" for="is_active">{{ __('Activa') }}</label>
+                    </div>
                 </div>
             </div>
 
@@ -121,7 +140,7 @@
                             <div class="form-check form-switch">
                                 <input class="form-check-input" type="checkbox" id="channel_{{ $channel }}"
                                     name="channels[{{ $channel }}]" value="1" @checked($checked)>
-                                <label class="form-check-label" for="channel_{{ $channel }}">{{ ucfirst($channel) }}</label>
+                                <label class="form-check-label" for="channel_{{ $channel }}">{{ \App\Models\Automation::channelLabel($channel) }}</label>
                             </div>
                         </div>
                     @endforeach

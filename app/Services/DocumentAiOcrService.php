@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Helpers\AssistantSparePartNote;
 use App\Models\Module;
 use App\Models\TokenUsageLog;
 use App\Services\Billing\BilledUsage;
@@ -34,13 +35,13 @@ class DocumentAiOcrService
         }
 
         $prepared = $this->prepareImageForVision($absolutePath, $originalName);
-        $ocrPrompt = 'Extract all visible text from this document or spare-part photo. Return only plain text, preserving line breaks. Include brand names, part numbers, OEM codes, prices, and references exactly as printed.';
+        $ocrPrompt = 'Extract all visible text from this document or spare-part photo. Return only plain text, preserving line breaks. Include brand names, part numbers, OEM codes, prices, and references exactly as printed. If no readable text is visible, return an empty response with no explanation.';
 
         try
         {
             return $this->promptFile(
                 $prepared['path'],
-                'You are an OCR engine. Return only extracted text.',
+                'You are an OCR engine. Return only extracted text. Never apologize or chat. If there is no text, return nothing.',
                 $ocrPrompt,
                 $teamId,
                 $prepared['name'],
@@ -240,7 +241,7 @@ class DocumentAiOcrService
                 );
                 $text = trim((string) ($response->text ?? ''));
                 $this->logTokenUsage($response, $teamId, $prompt, $text, $attempt['provider'].'/'.$attempt['model']);
-                if ($text === '')
+                if ($text === '' || AssistantSparePartNote::looksLikeOcrRefusal($text))
                 {
                     continue;
                 }

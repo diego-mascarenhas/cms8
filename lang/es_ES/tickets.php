@@ -25,6 +25,7 @@ return [
     'Details' => 'Detalles',
     'Created' => 'Creado',
     'Created by' => 'Creado por',
+    'Belongs to' => 'Pertenece a',
     'Assigned to' => 'Asignado a',
     'Conversation' => 'Conversación',
     'Internal note' => 'Nota interna',

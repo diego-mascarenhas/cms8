@@ -8,6 +8,7 @@ use App\Enums\AdPlatform;
 use App\Enums\ContactInteractionType;
 use App\Enums\PaidAdObjective;
 use App\Enums\ProductCatalogStatus;
+use App\Enums\ShoppingCartChannel;
 use App\Helpers\Helpers;
 use App\Helpers\ShopCustomerPrices;
 use App\Helpers\TokenHelper;
@@ -40,6 +41,7 @@ use App\Models\Project;
 use App\Models\ProjectStatus;
 use App\Models\Prompt;
 use App\Models\Service;
+use App\Models\ShoppingCart;
 use App\Models\Store;
 use App\Models\Task;
 use App\Models\TaskStatus;
@@ -88,6 +90,9 @@ class AssistantToolsService
 
     /** CRM contact of the current WhatsApp/web thread, when already resolved. */
     protected ?int $contextContactId = null;
+
+    /** Public conversation key used as the cart until the visitor is a contact. */
+    protected ?string $contextGuestCartKey = null;
 
     /** Hosting rehearsal: mutating tools preview instead of changing Stripe or the server. */
     protected bool $rehearsalDryRun = false;
@@ -181,6 +186,7 @@ class AssistantToolsService
         $this->contextTeamId = null;
         $this->contextCustomerPhone = null;
         $this->contextContactId = null;
+        $this->contextGuestCartKey = null;
         $this->whatsappToolSingleCustomerSendPerTurn = false;
         $this->whatsappToolSendCount = 0;
         $this->whatsAppGatewayOverride = null;
@@ -262,8 +268,9 @@ class AssistantToolsService
      * Set user and team context for tool execution when not in an HTTP auth context (e.g. WhatsApp webhook).
      * Optional customer phone (digits) links add_to_whatsapp_cart to the correct Cart session.
      * Optional contact id is the person in this thread (used when the model omits contact_id).
+     * Optional guest key is the public conversation cart, absorbed once a contact or phone is known.
      */
-    public function setRequestContext(?int $userId, ?int $teamId, ?string $customerPhoneDigits = null, ?int $contactId = null): void
+    public function setRequestContext(?int $userId, ?int $teamId, ?string $customerPhoneDigits = null, ?int $contactId = null, ?string $guestCartKey = null): void
     {
         $this->contextUserId = $userId;
         $this->contextTeamId = $teamId;
@@ -271,6 +278,18 @@ class AssistantToolsService
             ? WhatsAppCartSessionKey::fromPhone($customerPhoneDigits)
             : null;
         $this->contextContactId = $contactId !== null && $contactId > 0 ? $contactId : null;
+        $guest = trim((string) $guestCartKey);
+        $this->contextGuestCartKey = $guest !== '' ? $guest : null;
+
+        if ($this->contextTeamId && $this->contextGuestCartKey && ($this->contextCustomerPhone || $this->contextContactId))
+        {
+            app(ShoppingCartService::class)->resolveCustomerCart(
+                (int) $this->contextTeamId,
+                $this->contextContactId,
+                $this->contextCustomerPhone,
+                $this->contextGuestCartKey,
+            );
+        }
     }
 
     public function setRehearsalDryRun(bool $dryRun): void
@@ -7045,13 +7064,14 @@ class AssistantToolsService
      */
     private function rememberLastOfferedProducts(int $teamId, $products): void
     {
-        if ($this->contextCustomerPhone === null || $this->contextCustomerPhone === '' || $teamId < 1)
+        $subject = $this->offeredProductSubject();
+        if ($subject === null || $teamId < 1)
         {
             return;
         }
 
-        WhatsAppLastOfferedProduct::rememberIfSingle(
-            $this->contextCustomerPhone,
+        WhatsAppLastOfferedProduct::rememberIfSingleSubject(
+            $subject,
             $teamId,
             $products,
         );
@@ -7059,12 +7079,13 @@ class AssistantToolsService
 
     private function lastOfferedWhatsAppProduct(int $teamId): ?Product
     {
-        if ($this->contextCustomerPhone === null || $this->contextCustomerPhone === '')
+        $subject = $this->offeredProductSubject();
+        if ($subject === null)
         {
             return null;
         }
 
-        $id = WhatsAppLastOfferedProduct::id($this->contextCustomerPhone, $teamId);
+        $id = WhatsAppLastOfferedProduct::idSubject($subject, $teamId);
         if ($id === null)
         {
             return null;
@@ -7898,13 +7919,14 @@ class AssistantToolsService
             return 'The products module is not enabled for this team.';
         }
 
-        if ($this->contextCustomerPhone === null || $this->contextCustomerPhone === '')
+        $carts = app(ShoppingCartService::class);
+        $cart = $this->customerCart($teamId);
+        if ($cart === null)
         {
             return 'Cannot read a WhatsApp cart: no customer phone in this session. If this is the team/admin assistant, ask which client owns the cart — never invent the operator\'s cart. If this is inbound WhatsApp the phone should already be set — retry view_whatsapp_cart.';
         }
 
-        $carts = app(ShoppingCartService::class);
-        $cartItems = $carts->whatsAppLines($teamId, $this->contextCustomerPhone);
+        $cartItems = $carts->lines($cart);
 
         if ($cartItems->isEmpty())
         {
@@ -8006,7 +8028,9 @@ class AssistantToolsService
             return 'The products module is not enabled for this team.';
         }
 
-        if ($this->contextCustomerPhone === null || $this->contextCustomerPhone === '')
+        $carts = app(ShoppingCartService::class);
+        $cart = $this->customerCart($teamId);
+        if ($cart === null)
         {
             return 'Cannot attach to a WhatsApp cart: no customer phone in this session. If this is the team/admin assistant, ask which client (contact or WhatsApp) owns the cart — never say you added items to the operator\'s cart. If this is inbound WhatsApp the phone should already be set — retry add_to_whatsapp_cart. Do not invent another phone number.';
         }
@@ -8028,8 +8052,6 @@ class AssistantToolsService
                 : 1;
         }
 
-        $carts = app(ShoppingCartService::class);
-        $cart = $carts->forWhatsApp($teamId, $this->contextCustomerPhone);
         $line = $carts->addProduct($cart, $product, $quantity);
         $newQty = (int) $line->quantity;
 
@@ -8037,7 +8059,11 @@ class AssistantToolsService
         $total = $carts->total($cart);
 
         $this->queueProductDisplayImage($product);
-        WhatsAppLastOfferedProduct::remember($this->contextCustomerPhone, $teamId, (int) $product->id);
+        $subject = $this->offeredProductSubject();
+        if ($subject !== null)
+        {
+            WhatsAppLastOfferedProduct::rememberSubject($subject, $teamId, (int) $product->id);
+        }
 
         $msg = "Added to WhatsApp cart for this customer: {$product->name} (id {$product->id}) x{$newQty}";
         if ($product->catalogShowsPrice())
@@ -8061,16 +8087,17 @@ class AssistantToolsService
             return 'The products module is not enabled for this team.';
         }
 
-        if ($this->contextCustomerPhone === null || $this->contextCustomerPhone === '')
+        $cart = $this->customerCart($teamId);
+        if ($cart === null)
         {
             return 'Cannot confirm an order: no customer phone in this session. If this is the team/admin assistant, ask which client owns the order — never say the operator\'s order was confirmed. If this is the web assistant with a recipient picker, select the WhatsApp customer first.';
         }
 
         try
         {
-            $order = app(WhatsAppCheckoutOrderService::class)->confirmAndClearCart(
+            $order = $this->confirmResolvedCart(
                 $teamId,
-                $this->contextCustomerPhone,
+                $cart,
                 isset($input['fulfillment_type']) ? (string) $input['fulfillment_type'] : null,
                 isset($input['payment_method']) ? (string) $input['payment_method'] : null,
             );
@@ -8122,6 +8149,75 @@ class AssistantToolsService
         }
 
         return $this->truncate(implode("\n", $lines));
+    }
+
+    private function customerCart(int $teamId): ?ShoppingCart
+    {
+        return app(ShoppingCartService::class)->resolveCustomerCart(
+            $teamId,
+            $this->contextContactId,
+            $this->contextCustomerPhone,
+            $this->contextGuestCartKey,
+        );
+    }
+
+    private function offeredProductSubject(): ?string
+    {
+        if ($this->contextCustomerPhone !== null && $this->contextCustomerPhone !== '')
+        {
+            return $this->contextCustomerPhone;
+        }
+
+        if ($this->contextContactId !== null && $this->contextContactId > 0)
+        {
+            return 'contact:'.$this->contextContactId;
+        }
+
+        if ($this->contextGuestCartKey !== null && $this->contextGuestCartKey !== '')
+        {
+            return 'guest:'.$this->contextGuestCartKey;
+        }
+
+        return null;
+    }
+
+    private function confirmResolvedCart(int $teamId, ShoppingCart $cart, ?string $fulfillmentType, ?string $paymentMethod): Order
+    {
+        $checkout = app(WhatsAppCheckoutOrderService::class);
+        if ($cart->channel === ShoppingCartChannel::WhatsApp && $this->contextCustomerPhone)
+        {
+            return $checkout->confirmAndClearCart(
+                $teamId,
+                $this->contextCustomerPhone,
+                $fulfillmentType,
+                $paymentMethod,
+            );
+        }
+
+        $carts = app(ShoppingCartService::class);
+        $items = $carts->lines($cart);
+        if ($items->isEmpty())
+        {
+            throw new InvalidArgumentException('The cart is empty.');
+        }
+
+        $order = $checkout->createFromCartLines(
+            teamId: $teamId,
+            cartItems: $items,
+            cartTotal: $carts->total($cart),
+            source: 'customer',
+            phoneDigits: $this->contextCustomerPhone,
+            notes: 'Pedido realizado desde el chat',
+            orderNumberPrefix: 'WEB-',
+        );
+        if ($order->contact_id === null && $this->contextContactId)
+        {
+            $order->contact_id = $this->contextContactId;
+            $order->save();
+        }
+        $carts->clear($cart);
+
+        return $order;
     }
 
     private function getStoreInfo(int $teamId): string

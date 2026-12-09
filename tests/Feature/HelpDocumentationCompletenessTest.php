@@ -61,7 +61,8 @@ class HelpDocumentationCompletenessTest extends TestCase
             ->assertSee(route('help.paid-ads-setup', [], false), false)
             ->assertSee(route('help.team-billing', [], false), false)
             ->assertSee(route('manual.index', [], false), false)
-            ->assertSee(route('help.chat-assistant').'#assistant-embed', false);
+            ->assertSee(route('help.chat-assistant').'#assistant-embed', false)
+            ->assertSee(route('help.chat-assistant').'#customer-channel-flow', false);
     }
 
     public function test_paid_ads_uses_help_layout_sidebar(): void

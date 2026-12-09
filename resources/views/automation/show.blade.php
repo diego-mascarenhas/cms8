@@ -65,7 +65,7 @@
                     <dd class="col-sm-8">
                         @foreach(\App\Models\Automation::CHANNELS as $channel)
                             @if($automation->allowsChannel($channel))
-                                <span class="badge bg-label-info me-1">{{ $channel }}</span>
+                                <span class="badge bg-label-info me-1">{{ \App\Models\Automation::channelLabel($channel) }}</span>
                             @endif
                         @endforeach
                     </dd>

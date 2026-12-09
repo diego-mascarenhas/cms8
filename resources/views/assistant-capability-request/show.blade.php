@@ -2,6 +2,26 @@
 
 @section('title', __('Pedido de capacidad'))
 
+@section('vendor-style')
+<link rel="stylesheet" href="{{ asset('assets/vendor/libs/select2/select2.css') }}" />
+@endsection
+
+@section('vendor-script')
+<script src="{{ asset('assets/vendor/libs/select2/select2.js') }}"></script>
+@endsection
+
+@section('page-script')
+<script>
+$(function () {
+    $('#status, #category').select2({
+        width: '100%',
+        minimumResultsForSearch: Infinity,
+        dropdownParent: $(document.body)
+    });
+});
+</script>
+@endsection
+
 @section('content')
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center mb-3">
     <div class="d-flex flex-column justify-content-center">
@@ -48,7 +68,7 @@
                 @method('PUT')
                 <div class="mb-3">
                     <label class="form-label" for="status">{{ __('Estado') }}</label>
-                    <select id="status" name="status" class="form-select" required>
+                    <select id="status" name="status" class="select2 form-select" required>
                         @foreach ($statuses as $status)
                             <option value="{{ $status->value }}" @selected(old('status', $row->status?->value) === $status->value)>{{ $status->label() }}</option>
                         @endforeach
@@ -56,7 +76,7 @@
                 </div>
                 <div class="mb-3">
                     <label class="form-label" for="category">{{ __('Categoría') }}</label>
-                    <select id="category" name="category" class="form-select">
+                    <select id="category" name="category" class="select2 form-select">
                         <option value="">—</option>
                         @foreach ($categories as $category)
                             <option value="{{ $category->value }}" @selected(old('category', $row->category?->value) === $category->value)>{{ $category->label() }}</option>

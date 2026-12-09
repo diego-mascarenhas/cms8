@@ -18,6 +18,8 @@ class HelpChatAssistantDocumentationTest extends TestCase
         $response->assertSee('id="assistant-help-hints"', false);
         $response->assertSee('id="site-assistant-prompt"', false);
         $response->assertSee('id="assistant-embed"', false);
+        $response->assertSee('id="customer-channel-flow"', false);
+        $response->assertSee('create_shop_order', false);
         $response->assertSee('data-cms8-widget="assistant"', false);
         $response->assertSee('CMS8_WIDGETS_API_BASE', false);
         $response->assertSee('/js/cms8-widgets.js', false);

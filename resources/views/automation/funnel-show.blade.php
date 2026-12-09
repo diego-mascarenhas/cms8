@@ -58,7 +58,7 @@
                     <span class="badge bg-label-info"><code>{{ $automation->slug }}</code></span>
                     @foreach(\App\Models\Automation::CHANNELS as $channel)
                         @if($automation->allowsChannel($channel))
-                            <span class="badge bg-label-primary">{{ $channel }}</span>
+                            <span class="badge bg-label-primary">{{ \App\Models\Automation::channelLabel($channel) }}</span>
                         @endif
                     @endforeach
                 </div>

@@ -357,6 +357,45 @@ class DashboardWidgetsApiTest extends TestCase
             ->assertJsonPath('widgets.intents.0.count', 1)
             ->assertJsonPath('widgets.intents.5.key', 'unclear')
             ->assertJsonPath('widgets.intents.5.count', 2);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/dashboard?scope=mobile')
+            ->assertOk()
+            ->assertJsonPath('scope', 'mobile')
+            ->assertJsonPath('follow_up.counts.overdue', 1)
+            ->assertJsonPath('follow_up.counts.today', 1)
+            ->assertJsonPath('follow_up.counts.upcoming', 1)
+            ->assertJsonPath('follow_up.due.0.contact.name', 'Ana García')
+            ->assertJsonPath('follow_up.weeks.0.count', 1)
+            ->assertJsonMissingPath('widgets.income')
+            ->assertJsonMissingPath('widgets.mailer');
+    }
+
+    public function test_mobile_dashboard_returns_only_the_home_widgets(): void
+    {
+        Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'web']);
+
+        $user = User::factory()->create();
+        $team = Team::factory()->create(['user_id' => $user->id]);
+        $user->teams()->attach($team->id, ['role' => 'admin']);
+        $user->forceFill(['current_team_id' => $team->id])->save();
+        $user->assignRole('admin');
+
+        $this->withHeader('Authorization', 'Bearer '.$user->createToken('mobile-dashboard')->plainTextToken)
+            ->getJson('/api/dashboard?scope=mobile')
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('scope', 'mobile')
+            ->assertJsonPath('follow_up.enabled', false)
+            ->assertJsonPath('widgets.projects', [])
+            ->assertJsonPath('widgets.drafts', null)
+            ->assertJsonMissingPath('widgets.income')
+            ->assertJsonMissingPath('widgets.mailer')
+            ->assertJsonMissingPath('widgets.ads')
+            ->assertJsonMissingPath('widgets.payments')
+            ->assertJsonMissingPath('widgets.analytics')
+            ->assertJsonMissingPath('contact_stats')
+            ->assertJsonMissingPath('mail');
     }
 
     public function test_draft_widget_links_the_billed_team_to_its_enterprise(): void

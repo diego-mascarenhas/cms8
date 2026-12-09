@@ -54,8 +54,18 @@
                         {{ $ticket->created_at->format('d/m/Y H:i') }}
                     </div>
                     <div class="col-sm-6 col-md-4">
-                        <small class="text-muted d-block">{{ __('tickets.Created by') }}</small>
-                        {{ $ticket->user?->name ?? '—' }}
+                        <small class="text-muted d-block">{{ __('tickets.Belongs to') }}</small>
+                        <span class="fw-medium">{{ $ticket->user?->name ?? '—' }}</span>
+                        @if ($ownerContact || $ownerEnterprise)
+                        <div class="d-flex flex-wrap gap-2 mt-1">
+                            @if ($ownerContact)
+                            <a href="{{ route('contact.show', $ownerContact->id) }}">{{ trim($ownerContact->name.' '.($ownerContact->surname ?? '')) }}</a>
+                            @endif
+                            @if ($ownerEnterprise)
+                            <a href="{{ route('client.show', $ownerEnterprise->id) }}">{{ $ownerEnterprise->name }}</a>
+                            @endif
+                        </div>
+                        @endif
                     </div>
                     @if ($ticket->assignedTo)
                     <div class="col-sm-6 col-md-4">

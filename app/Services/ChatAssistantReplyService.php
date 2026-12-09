@@ -56,7 +56,7 @@ class ChatAssistantReplyService
      *     assistant_flow_routing_key: ?string,
      * }
      */
-    public function getReply(string $message, array $history = [], ?int $teamId = null, bool $withTools = false, ?int $contextUserId = null, ?string $contextCustomerPhone = null, ?string $forcedFlowRoutingKey = null, ?int $contactId = null, bool $previewOnly = false, ?string $channel = null, bool $singleCustomerWhatsAppSendPerTurn = false, ?string $humanoGuideAppendix = null): array
+    public function getReply(string $message, array $history = [], ?int $teamId = null, bool $withTools = false, ?int $contextUserId = null, ?string $contextCustomerPhone = null, ?string $forcedFlowRoutingKey = null, ?int $contactId = null, bool $previewOnly = false, ?string $channel = null, bool $singleCustomerWhatsAppSendPerTurn = false, ?string $humanoGuideAppendix = null, ?string $guestCartKey = null): array
     {
         if ($this->useStub($teamId))
         {
@@ -66,7 +66,7 @@ class ChatAssistantReplyService
         $this->assistantTools->clearRequestContext();
         if ($withTools && $teamId !== null)
         {
-            $this->assistantTools->setRequestContext($contextUserId, $teamId, $contextCustomerPhone, $contactId);
+            $this->assistantTools->setRequestContext($contextUserId, $teamId, $contextCustomerPhone, $contactId, $guestCartKey);
             if ($singleCustomerWhatsAppSendPerTurn)
             {
                 $this->assistantTools->setWhatsAppToolSingleCustomerSendPerTurn(true);
@@ -87,6 +87,11 @@ class ChatAssistantReplyService
         $whatsappCustomerThread = $channel === AssistantActorContextService::CHANNEL_WHATSAPP
             && $contextCustomerPhone !== null
             && trim($contextCustomerPhone) !== '';
+        $customerToolThread = $whatsappCustomerThread || (
+            $channel === AssistantActorContextService::CHANNEL_WEB
+            && $contextUserId === null
+            && $withTools
+        );
         $instructions = $withTools
             ? $this->getAssistantToolsSystemPrompt($contextUserId)
             : AssistantSystemPrompt::get();
@@ -225,6 +230,11 @@ class ChatAssistantReplyService
             $instructions .= $this->previewModeInstructionsAppendix($flowRoutingKey, $collectionsTotalLabel);
         }
 
+        if ($customerToolThread && ! $whatsappCustomerThread && ! $previewOnly)
+        {
+            $instructions .= "\n\n---\n\n".$this->publicCustomerChannelAppendix();
+        }
+
         if ($actorContext !== null && $actorContext->whatsappInboundCustomerPrompts && ! $previewOnly)
         {
             $instructions .= $this->inboundWhatsappCustomerIntentAppendix();
@@ -269,7 +279,7 @@ class ChatAssistantReplyService
                 $previewOnly,
                 $actorContext?->user,
                 $teamId,
-                $whatsappCustomerThread,
+                $customerToolThread,
                 $flowRoutingKey,
             )
             : [];
@@ -721,6 +731,11 @@ EOT;
         }
 
         return $tools;
+    }
+
+    private function publicCustomerChannelAppendix(): string
+    {
+        return 'This is the public customer chat. It uses the same shop tools as WhatsApp: catalog, cart, order, and quote. The cart already belongs to this visitor. Show the published catalog and take the order here. Do not say you cannot show the catalog, and do not send the customer to another website or to WhatsApp to buy. Staff CRM tools are not available in this chat.';
     }
 
     private function shouldCompactWhatsAppCatalogContext(bool $whatsappCustomerThread, ?string $flowRoutingKey): bool

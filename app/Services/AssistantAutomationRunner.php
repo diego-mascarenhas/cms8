@@ -5,7 +5,9 @@ namespace App\Services;
 use App\Models\Automation;
 use App\Models\AutomationFlowSession;
 use App\Models\AutomationStep;
+use App\Models\Contact;
 use App\Models\Team;
+use App\Services\Assistant\AssistantActorContextService;
 use Illuminate\Http\UploadedFile;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -399,6 +401,7 @@ class AssistantAutomationRunner
         }
 
         $promptKey = $automation->resolvedEntryPromptKey();
+        $guideParts = [];
         if ($channel === Automation::CHANNEL_API && $sessionKey)
         {
             $pinned = app(SiteAssistantConversationService::class)->inboundPromptKeyFor($automation, $sessionKey);
@@ -507,6 +510,7 @@ class AssistantAutomationRunner
                 $appendix = $this->flowEngine->stepSystemAppendix($step);
                 if ($appendix !== '')
                 {
+                    $guideParts[] = $appendix;
                     $runMessage = $appendix."\n\n---\n".__('Mensaje del usuario').":\n".$message;
                 }
             }
@@ -515,6 +519,7 @@ class AssistantAutomationRunner
         $identityAppendix = $this->visitorIdentity->messageAppendix($automation, $sessionKey);
         if ($identityAppendix !== '')
         {
+            $guideParts[] = $identityAppendix;
             $runMessage = $identityAppendix."\n\n---\n".$runMessage;
         }
 
@@ -528,20 +533,27 @@ class AssistantAutomationRunner
             }
         }
 
-        $runArgs = [
-            $runMessage,
-            (int) $automation->team_id,
-            $image,
-            $audio,
-            $respondWithVoice,
-            $promptKey,
-        ];
-        if ($history !== null)
+        $textTurn = $image === null && $audio === null && ! $respondWithVoice;
+        if ($channel === Automation::CHANNEL_API && $textTurn)
         {
-            $runArgs[] = $history;
-        }
+            $result = $this->customerChannelReply($automation, $message, $promptKey, $sessionKey, $history ?? [], $guideParts);
+        } else
+        {
+            $runArgs = [
+                $runMessage,
+                (int) $automation->team_id,
+                $image,
+                $audio,
+                $respondWithVoice,
+                $promptKey,
+            ];
+            if ($history !== null)
+            {
+                $runArgs[] = $history;
+            }
 
-        $result = $this->assistantChat->run(...$runArgs);
+            $result = $this->assistantChat->run(...$runArgs);
+        }
 
         if ($session !== null)
         {
@@ -561,6 +573,64 @@ class AssistantAutomationRunner
             'step_key' => $stepKey,
             'flow_completed' => false,
         ]);
+    }
+
+    /**
+     * Public embed and any later text channel share the customer assistant turn.
+     *
+     * @param  list<string>  $guideParts
+     * @param  list<array{direction: string, body: string}>  $history
+     * @return array{response: string, routed_to: string|null}
+     */
+    private function customerChannelReply(Automation $automation, string $message, ?string $promptKey, ?string $sessionKey, array $history, array $guideParts): array
+    {
+        $contactId = null;
+        $phone = null;
+        $guestKey = is_string($sessionKey) && trim($sessionKey) !== '' ? trim($sessionKey) : null;
+        if ($guestKey !== null)
+        {
+            $visitor = $this->visitorIdentity->visitorFor($automation, $guestKey);
+            $resolvedContactId = (int) ($visitor['contact_id'] ?? 0);
+            if ($resolvedContactId > 0)
+            {
+                $contactId = $resolvedContactId;
+                $contact = Contact::withoutGlobalScopes()->find($contactId);
+                $digits = preg_replace('/\D/', '', (string) ($contact?->phone ?? ''));
+                $phone = is_string($digits) && $digits !== '' ? $digits : null;
+            }
+        }
+
+        $guide = trim(implode("\n\n", array_filter($guideParts, fn (string $part): bool => trim($part) !== '')));
+        $reply = app(ChatAssistantReplyService::class)->getReply(
+            $message,
+            $history,
+            (int) $automation->team_id,
+            true,
+            null,
+            $phone,
+            $promptKey,
+            $contactId,
+            false,
+            AssistantActorContextService::CHANNEL_WEB,
+            false,
+            $guide !== '' ? $guide : null,
+            $guestKey,
+        );
+
+        $text = trim((string) ($reply['text'] ?? ''));
+        if ($text === '')
+        {
+            $text = trim((string) ($reply['response'] ?? ''));
+        }
+        if ($text === '')
+        {
+            $text = trim((string) ($reply['message'] ?? ''));
+        }
+
+        return [
+            'response' => $text,
+            'routed_to' => $reply['routed_to'] ?? null,
+        ];
     }
 
     /**

@@ -68,7 +68,7 @@ class PromptDataTable extends DataTable
             Column::make('id')->hidden(),
             Column::make('section_label')->title(__('Sección'))->searchable(true)->orderable(true),
             Column::make('section_key')->title(__('Clave'))->searchable(true)->orderable(true),
-            Column::computed('module_name')->title(__('Módulo'))->searchable(false)->orderable(false),
+            Column::computed('module_name')->title(__('Módulo'))->searchable(false)->orderable(false)->addClass('text-center'),
             Column::make('order')->title(__('Orden'))->orderable(true)->className('text-center'),
             Column::make('is_active')->title(__('Activo'))->orderable(true)->className('text-center'),
             Column::computed('action')

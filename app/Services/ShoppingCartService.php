@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\ShoppingCartChannel;
 use App\Helpers\WhatsAppCartSessionKey;
+use App\Models\Contact;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\ShoppingCart;
@@ -49,6 +50,107 @@ class ShoppingCartService
         }
 
         return $this->find($teamId, $this->publicShopSessionKey($teamId, $laravelSessionId), ShoppingCartChannel::PublicShop);
+    }
+
+    public function forContact(int $teamId, int $contactId): ShoppingCart
+    {
+        return $this->firstOrCreate($teamId, $this->contactSessionKey($contactId), ShoppingCartChannel::Customer);
+    }
+
+    public function findContact(int $teamId, int $contactId): ?ShoppingCart
+    {
+        if ($teamId < 1 || $contactId < 1)
+        {
+            return null;
+        }
+
+        return $this->find($teamId, $this->contactSessionKey($contactId), ShoppingCartChannel::Customer);
+    }
+
+    public function forGuest(int $teamId, string $conversationKey): ShoppingCart
+    {
+        return $this->firstOrCreate($teamId, $this->guestSessionKey($conversationKey), ShoppingCartChannel::PublicShop);
+    }
+
+    public function findGuest(int $teamId, string $conversationKey): ?ShoppingCart
+    {
+        if ($teamId < 1 || trim($conversationKey) === '')
+        {
+            return null;
+        }
+
+        return $this->find($teamId, $this->guestSessionKey($conversationKey), ShoppingCartChannel::PublicShop);
+    }
+
+    /**
+     * One cart for this person. A phone keeps the WhatsApp session key so existing WhatsApp reads stay valid.
+     * A contact without a phone uses contact:{id}. A guest conversation stays on its own cart until identify.
+     */
+    public function resolveCustomerCart(int $teamId, ?int $contactId, ?string $phoneDigits, ?string $guestConversationKey): ?ShoppingCart
+    {
+        $phone = $phoneDigits !== null ? WhatsAppCartSessionKey::fromPhone($phoneDigits) : '';
+        if ($phone === '' && $contactId)
+        {
+            $contact = Contact::withoutGlobalScopes()->find($contactId);
+            $phone = WhatsAppCartSessionKey::fromPhone((string) ($contact?->phone ?? ''));
+        }
+
+        $guestKey = $guestConversationKey !== null ? trim($guestConversationKey) : '';
+        $guest = $guestKey !== '' ? $this->findGuest($teamId, $guestKey) : null;
+
+        if ($phone !== '')
+        {
+            $cart = $this->forWhatsApp($teamId, $phone);
+            $this->absorbInto($cart, $guest);
+            if ($contactId)
+            {
+                $this->absorbInto($cart, $this->findContact($teamId, $contactId));
+            }
+
+            return $cart;
+        }
+
+        if ($contactId)
+        {
+            $cart = $this->forContact($teamId, $contactId);
+            $this->absorbInto($cart, $guest);
+
+            return $cart;
+        }
+
+        if ($guestKey !== '')
+        {
+            return $this->forGuest($teamId, $guestKey);
+        }
+
+        return null;
+    }
+
+    public function absorbInto(ShoppingCart $target, ?ShoppingCart $source): void
+    {
+        if ($source === null || (int) $source->id === (int) $target->id)
+        {
+            return;
+        }
+
+        $lines = $this->lines($source);
+        if ($lines->isEmpty())
+        {
+            return;
+        }
+
+        foreach ($lines as $line)
+        {
+            $product = Product::withoutGlobalScope('team')
+                ->where('team_id', $target->team_id)
+                ->find((int) $line->id);
+            if ($product)
+            {
+                $this->addProduct($target, $product, (int) $line->quantity);
+            }
+        }
+
+        $this->clear($source);
     }
 
     public function find(int $teamId, string $sessionKey, ShoppingCartChannel $channel): ?ShoppingCart
@@ -274,6 +376,16 @@ class ShoppingCartService
     private function publicShopSessionKey(int $teamId, string $laravelSessionId): string
     {
         return 'pubshop_'.$teamId.'_'.$laravelSessionId;
+    }
+
+    private function contactSessionKey(int $contactId): string
+    {
+        return 'contact:'.$contactId;
+    }
+
+    private function guestSessionKey(string $conversationKey): string
+    {
+        return 'guest_'.substr(sha1(trim($conversationKey)), 0, 40);
     }
 
     private function touch(ShoppingCart $cart): void
