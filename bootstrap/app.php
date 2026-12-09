@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\Authenticate;
+use App\Http\Middleware\AuthenticateMediaFetch;
 use App\Http\Middleware\AuthenticateSanctumOrTeamToken;
 use App\Http\Middleware\EnsurePasswordsUnlocked;
 use App\Http\Middleware\EnsureRegistrationBillingComplete;
@@ -87,6 +88,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'permission' => \Spatie\Permission\Middleware\PermissionMiddleware::class,
             'team.token' => TeamTokenAuth::class,
             'auth.api' => AuthenticateSanctumOrTeamToken::class,
+            'auth.media' => AuthenticateMediaFetch::class,
             'passwords.unlocked' => EnsurePasswordsUnlocked::class,
         ]);
 

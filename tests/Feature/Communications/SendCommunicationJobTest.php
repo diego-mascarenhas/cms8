@@ -3,6 +3,7 @@
 namespace Tests\Feature\Communications;
 
 use App\Enums\CommunicationStatus;
+use App\Exceptions\MissingCommunicationAttachmentException;
 use App\Jobs\SendCommunicationJob;
 use App\Mail\CommunicationMail;
 use App\Models\Communication;
@@ -235,6 +236,116 @@ class SendCommunicationJobTest extends TestCase
             'https://go.idoneo.dev/communications/track/'.$communication->trackingToken(),
             $communication->trackingUrl(),
         );
+    }
+
+    public function test_email_job_fetches_a_missing_attachment_from_the_media_origin(): void
+    {
+        if (! Features::hasTeamFeatures())
+        {
+            $this->markTestSkipped('Jetstream team features disabled.');
+        }
+
+        Mail::fake();
+        Storage::fake('public');
+        $pdf = '%PDF-1.4 remote-invoice';
+        Http::fake([
+            'https://media.test/*' => Http::response($pdf, 200, ['Content-Type' => 'application/pdf']),
+            'https://api.mailbaby.net/mail/advsend' => Http::response([
+                'status' => 'ok',
+                'text' => '1a0b9f105f6000dfc3',
+            ], 200),
+        ]);
+        config([
+            'services.mailbaby.enabled' => true,
+            'services.mailbaby.api_key' => 'test-key',
+            'services.mailbaby.api_url' => 'https://api.mailbaby.net',
+            'services.mailbaby.order_id' => 80474,
+            'services.media.origin' => 'https://media.test',
+        ]);
+
+        $user = User::factory()->withPersonalTeam()->create();
+        $team = $user->ownedTeams()->first();
+        $team->setSetting('mail_from_address', 'billing@example.test');
+        $team->setSetting('mail_from_name', 'Billing');
+        $communication = Communication::factory()->forTeamAndUser($team, $user)->email()->create([
+            'recipient_email' => 'ada@example.test',
+            'subject' => 'Invoice',
+            'message' => 'Your invoice is ready.',
+        ]);
+        $media = $communication->addMedia(UploadedFile::fake()->create('BFactura.pdf', 80, 'application/pdf'))
+            ->toMediaCollection('attachments');
+        $path = $media->getPath();
+        $this->assertFileExists($path);
+        unlink($path);
+
+        (new SendCommunicationJob($communication->id))->handle(app(CommunicationSender::class));
+
+        Http::assertSent(function ($request) use ($pdf)
+        {
+            if (! str_contains($request->url(), 'https://api.mailbaby.net/mail/advsend'))
+            {
+                return false;
+            }
+
+            $attachments = $request['attachments'] ?? [];
+
+            return ($attachments[0]['filename'] ?? null) === 'BFactura.pdf'
+                && ($attachments[0]['data'] ?? null) === base64_encode($pdf);
+        });
+
+        $communication->refresh();
+        $this->assertSame(CommunicationStatus::Sent, $communication->status);
+        Mail::assertNothingSent();
+    }
+
+    public function test_email_job_is_not_marked_sent_when_the_attachment_cannot_be_read(): void
+    {
+        if (! Features::hasTeamFeatures())
+        {
+            $this->markTestSkipped('Jetstream team features disabled.');
+        }
+
+        Mail::fake();
+        Storage::fake('public');
+        Http::fake([
+            'https://media.test/*' => Http::response(['success' => false, 'message' => 'File not found'], 404),
+            'https://api.mailbaby.net/*' => Http::response(['status' => 'ok'], 200),
+        ]);
+        config([
+            'services.mailbaby.enabled' => true,
+            'services.mailbaby.api_key' => 'test-key',
+            'services.mailbaby.api_url' => 'https://api.mailbaby.net',
+            'services.mailbaby.order_id' => 80474,
+            'services.media.origin' => 'https://media.test',
+        ]);
+
+        $user = User::factory()->withPersonalTeam()->create();
+        $team = $user->ownedTeams()->first();
+        $team->setSetting('mail_from_address', 'billing@example.test');
+        $team->setSetting('mail_from_name', 'Billing');
+        $communication = Communication::factory()->forTeamAndUser($team, $user)->email()->create([
+            'recipient_email' => 'ada@example.test',
+            'subject' => 'Invoice',
+            'message' => 'Your invoice is ready.',
+        ]);
+        $media = $communication->addMedia(UploadedFile::fake()->create('BFactura.pdf', 80, 'application/pdf'))
+            ->toMediaCollection('attachments');
+        unlink($media->getPath());
+
+        try
+        {
+            (new SendCommunicationJob($communication->id))->handle(app(CommunicationSender::class));
+            $this->fail('Expected a missing attachment to stop the send.');
+        } catch (MissingCommunicationAttachmentException $exception)
+        {
+            $this->assertStringContainsString('BFactura.pdf', $exception->getMessage());
+        }
+
+        $communication->refresh();
+        $this->assertSame(CommunicationStatus::Pending, $communication->status);
+        $this->assertNull($communication->sent_at);
+        Mail::assertNothingSent();
+        Http::assertNotSent(fn ($request) => str_contains($request->url(), 'api.mailbaby.net'));
     }
 
     public function test_whatsapp_job_sends_media_like_assistant(): void

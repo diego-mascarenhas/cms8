@@ -56,6 +56,10 @@ return [
         'secret' => env('PORKBUN_SECRET_API_KEY'),
     ],
 
+    'media' => [
+        'origin' => env('MEDIA_ORIGIN'),
+    ],
+
     'mailbaby' => [
         'api_key' => env('MAILBABY_API_KEY'),
         'api_url' => env('MAILBABY_API_URL', 'https://api.mailbaby.net'),

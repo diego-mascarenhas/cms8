@@ -10,11 +10,13 @@ use App\Models\Contact;
 use App\Models\ContactStatus;
 use App\Models\User;
 use App\Services\MailBabyService;
+use App\Support\MediaFetchSignature;
 use Database\Seeders\ContactStatusSeeder;
 use Database\Seeders\CountrySeeder;
 use Database\Seeders\LanguageSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Jetstream\Features;
@@ -462,6 +464,54 @@ class CommunicationApiTest extends TestCase
         $this->withHeader('Authorization', 'Bearer '.$token)
             ->getJson('/api/communications/'.$communication->id.'/attachments/999999')
             ->assertNotFound();
+    }
+
+    public function test_attachment_downloads_with_a_worker_signature(): void
+    {
+        Queue::fake();
+        Storage::fake('public');
+        [, , $token] = $this->adminWithToken();
+
+        $file = UploadedFile::fake()->create('invoice.pdf', 120, 'application/pdf');
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->post('/api/communications', [
+                'channel' => CommunicationChannel::Email->value,
+                'recipient_email' => 'ada@example.test',
+                'subject' => 'With file',
+                'message' => 'See attachment',
+                'attachments' => [$file],
+            ], [
+                'Authorization' => 'Bearer '.$token,
+                'Accept' => 'application/json',
+            ])
+            ->assertCreated();
+
+        $communication = Communication::query()->first();
+        $media = $communication?->getMedia('attachments')->first();
+        $this->assertNotNull($communication);
+        $this->assertNotNull($media);
+
+        $path = '/api/communications/'.$communication->id.'/attachments/'.$media->id;
+        $this->flushHeaders();
+        Auth::logout();
+        Auth::forgetGuards();
+
+        $this->getJson($path)->assertUnauthorized();
+
+        $this->get($path.'?expires='.now()->addMinute()->getTimestamp().'&signature=not-valid')
+            ->assertUnauthorized();
+
+        $expired = now()->subMinute()->getTimestamp();
+        $this->get($path.'?expires='.$expired.'&signature='.MediaFetchSignature::sign($communication->id, $media->id, $expired))
+            ->assertUnauthorized();
+
+        $signed = MediaFetchSignature::url('https://media.test', $communication->id, $media->id);
+        $query = parse_url($signed, PHP_URL_QUERY);
+
+        $this->get($path.'?'.$query)
+            ->assertOk()
+            ->assertDownload('invoice.pdf');
     }
 
     public function test_whatsapp_attachments_are_stored(): void

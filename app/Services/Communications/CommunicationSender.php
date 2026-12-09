@@ -4,14 +4,17 @@ namespace App\Services\Communications;
 
 use App\Contracts\WhatsAppGateway;
 use App\Enums\CommunicationChannel;
+use App\Exceptions\MissingCommunicationAttachmentException;
 use App\Mail\CommunicationMail;
 use App\Models\Communication;
 use App\Models\Team;
 use App\Services\MailBabyService;
 use App\Services\WhatsApp\LocalWhatsAppGateway;
 use App\Services\WhatsApp\WhatsAppMessageService;
+use App\Support\MediaFetchSignature;
 use App\Traits\ConfiguresTeamMail;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use RuntimeException;
@@ -46,12 +49,13 @@ class CommunicationSender
 
         $this->rememberStoredSender($communication, $team);
         $sender = $this->resolveEmailSender($communication);
+        $attachments = $this->mailBabyAttachments($communication);
 
         if (config('services.mailbaby.enabled') && config('services.mailbaby.api_key'))
         {
             try
             {
-                $this->sendEmailViaMailBaby($communication, $sender);
+                $this->sendEmailViaMailBaby($communication, $sender, $attachments);
 
                 return;
             } catch (\Throwable $exception)
@@ -68,6 +72,7 @@ class CommunicationSender
             }
         }
 
+        $this->assertAttachmentsAreLocal($communication);
         $this->configureMailForTeam($team, false);
         Config::set('mail.from.address', $sender['from_address']);
         Config::set('mail.from.name', $sender['from_name']);
@@ -121,8 +126,9 @@ class CommunicationSender
 
     /**
      * @param  array{from_name: string, from_address: string}  $sender
+     * @param  list<array{filename: string, data: string}>  $attachments
      */
-    private function sendEmailViaMailBaby(Communication $communication, array $sender): void
+    private function sendEmailViaMailBaby(Communication $communication, array $sender, array $attachments): void
     {
         $from = $sender['from_name'] !== ''
             ? $sender['from_name'].' <'.$sender['from_address'].'>'
@@ -134,7 +140,7 @@ class CommunicationSender
             'subject' => $communication->subject ?: __('Communications'),
             'body' => view('emails.communication', ['communication' => $communication])->render(),
             'message_id' => 'communication-'.$communication->id,
-            'attachments' => $this->mailBabyAttachments($communication),
+            'attachments' => $attachments,
         ];
 
         $result = app(MailBabyService::class)->sendEmail($emailData);
@@ -158,19 +164,88 @@ class CommunicationSender
 
         foreach ($communication->getMedia('attachments') as $media)
         {
-            $path = $media->getPath();
-            if (! is_string($path) || $path === '' || ! file_exists($path))
+            $bytes = $this->attachmentBytes($communication, $media);
+            if ($bytes === null)
             {
-                continue;
+                throw new MissingCommunicationAttachmentException(
+                    'No se pudo leer el adjunto '.$media->file_name.'.',
+                );
             }
 
             $attachments[] = [
                 'filename' => $media->file_name,
-                'data' => base64_encode((string) file_get_contents($path)),
+                'data' => base64_encode($bytes),
             ];
         }
 
         return $attachments;
+    }
+
+    private function assertAttachmentsAreLocal(Communication $communication): void
+    {
+        foreach ($communication->getMedia('attachments') as $media)
+        {
+            $path = $media->getPath();
+            if (! is_string($path) || $path === '' || ! is_file($path))
+            {
+                throw new MissingCommunicationAttachmentException(
+                    'No se pudo leer el adjunto '.$media->file_name.'.',
+                );
+            }
+        }
+    }
+
+    private function attachmentBytes(Communication $communication, Media $media): ?string
+    {
+        $path = $media->getPath();
+        if (is_string($path) && $path !== '' && is_file($path))
+        {
+            $bytes = file_get_contents($path);
+
+            return is_string($bytes) ? $bytes : null;
+        }
+
+        $origin = trim((string) config('services.media.origin'));
+        if ($origin === '')
+        {
+            return null;
+        }
+
+        $url = MediaFetchSignature::url($origin, $communication->id, $media->id);
+        try
+        {
+            $response = Http::timeout(20)
+                ->withHeaders(['Accept' => 'application/octet-stream'])
+                ->get($url);
+        } catch (\Throwable $exception)
+        {
+            Log::warning('Communications attachment fetch failed', [
+                'communication_id' => $communication->id,
+                'media_id' => $media->id,
+                'error' => $exception->getMessage(),
+            ]);
+
+            return null;
+        }
+
+        if (! $response->successful() || str_contains((string) $response->header('Content-Type'), 'application/json'))
+        {
+            Log::warning('Communications attachment fetch failed', [
+                'communication_id' => $communication->id,
+                'media_id' => $media->id,
+                'status' => $response->status(),
+            ]);
+
+            return null;
+        }
+
+        $body = $response->body();
+        if ($body === '' || strlen($body) > 10 * 1024 * 1024)
+        {
+            return null;
+        }
+
+        return $body;
     }
 
     public function sendWhatsApp(Communication $communication, Team $team): void
