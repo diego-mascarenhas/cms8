@@ -89,6 +89,13 @@ class AssistantCapabilityRequestTest extends TestCase
         ]);
 
         $this->actingAs($admin)
+            ->get(route('assistant-capability-request.show', $row))
+            ->assertOk()
+            ->assertSee('assets/vendor/libs/select2/select2.css', false)
+            ->assertSee('id="status"', false)
+            ->assertSee('select2 form-select', false);
+
+        $this->actingAs($admin)
             ->put(route('assistant-capability-request.update', $row), [
                 'status' => AssistantCapabilityRequestStatus::Planned->value,
                 'category' => 'billing',
