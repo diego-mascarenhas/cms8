@@ -11,6 +11,7 @@ use App\Models\ContactSentimentHistory;
 use App\Models\ContactStatus;
 use App\Models\Enterprise;
 use App\Models\List60;
+use App\Models\List60Status;
 use App\Models\Notification;
 use App\Models\PaidAdMetricSnapshot;
 use App\Models\PaymentSync;
@@ -35,6 +36,7 @@ use App\Services\WhatsApp\WhatsAppInboundUnreadCount;
 use App\Support\ApplicationDateTime;
 use App\Support\DemoTeam;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -72,6 +74,17 @@ class DashboardController extends Controller
                 $cacheKey,
                 now()->addSeconds(90),
                 fn (): array => $this->crmDashboardPayload($user, $team, $today),
+            ));
+        }
+
+        if ($scope === 'mobile')
+        {
+            $cacheKey = sprintf('api.dashboard.mobile.%d.%d.%s', $team->id, $user->id, $today->toDateString());
+
+            return response()->json(Cache::remember(
+                $cacheKey,
+                now()->addSeconds(30),
+                fn (): array => $this->mobileDashboardPayload($user, $team, $today),
             ));
         }
 
@@ -348,6 +361,34 @@ class DashboardController extends Controller
     }
 
     /**
+     * Growhit home screen: follow-up, projects, expiring cards, drafts, and sentiment.
+     *
+     * @return array<string, mixed>
+     */
+    private function mobileDashboardPayload(User $user, Team $team, Carbon $today): array
+    {
+        return [
+            'success' => true,
+            'scope' => 'mobile',
+            'widgets' => $this->mobileWidgets($user, $team),
+            'follow_up' => $this->followUpPayload($user, $team, $today),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function mobileWidgets(User $user, Team $team): array
+    {
+        return [
+            'projects' => $this->projectWidgets($team),
+            'expiring' => $this->expiringWidgets($team),
+            'drafts' => $this->draftWidgets($user),
+            'sentiment' => $this->sentimentWidget($team),
+        ];
+    }
+
+    /**
      * @return list<array<string, mixed>>
      */
     private function projectWidgets(Team $team): array
@@ -430,43 +471,45 @@ class DashboardController extends Controller
         if ($boardIds->isNotEmpty())
         {
             $doneStatusId = TaskStatus::query()->where('name', 'DONE')->value('id');
-            $taskRows = Task::query()
+            $taskStats = Task::query()
                 ->where('team_id', $teamId)
                 ->whereIn('board_id', $boardIds)
-                ->get(['id', 'board_id', 'status_id', 'estimated_hours']);
+                ->select('board_id')
+                ->selectRaw('COUNT(*) as total_tasks')
+                ->selectRaw('COALESCE(SUM(estimated_hours), 0) as estimated_hours');
 
-            $taskIdsByBoard = [];
-            foreach ($taskRows as $task)
+            if ($doneStatusId === null)
             {
-                $boardId = (int) $task->board_id;
-                $statsByBoard[$boardId]['total_tasks']++;
-                $statsByBoard[$boardId]['estimated_hours'] += (float) ($task->estimated_hours ?? 0);
-                if ($doneStatusId === null || (int) $task->status_id !== (int) $doneStatusId)
-                {
-                    $statsByBoard[$boardId]['open_tasks']++;
-                }
-                $taskIdsByBoard[$boardId][] = (int) $task->id;
+                $taskStats->selectRaw('COUNT(*) as open_tasks');
+            } else
+            {
+                $taskStats->selectRaw(
+                    'SUM(CASE WHEN status_id = ? THEN 0 ELSE 1 END) as open_tasks',
+                    [(int) $doneStatusId],
+                );
             }
 
-            $allTaskIds = $taskRows->pluck('id')->all();
-            if ($allTaskIds !== [])
+            foreach ($taskStats->groupBy('board_id')->get() as $row)
             {
-                $secondsByTask = Time::query()
-                    ->where('team_id', $teamId)
-                    ->whereIn('task_id', $allTaskIds)
-                    ->selectRaw('task_id, SUM(duration_seconds) as total_seconds')
-                    ->groupBy('task_id')
-                    ->pluck('total_seconds', 'task_id');
+                $boardId = (int) $row->board_id;
+                $statsByBoard[$boardId]['total_tasks'] = (int) $row->total_tasks;
+                $statsByBoard[$boardId]['open_tasks'] = (int) $row->open_tasks;
+                $statsByBoard[$boardId]['estimated_hours'] = (float) $row->estimated_hours;
+            }
 
-                foreach ($taskIdsByBoard as $boardId => $taskIds)
-                {
-                    $seconds = 0;
-                    foreach ($taskIds as $taskId)
-                    {
-                        $seconds += (int) ($secondsByTask[$taskId] ?? 0);
-                    }
-                    $statsByBoard[$boardId]['worked_hours'] = round($seconds / 3600, 1);
-                }
+            $secondsByBoard = Time::withoutGlobalScope('team')
+                ->join('tasks', 'tasks.id', '=', 'times.task_id')
+                ->where('times.team_id', $teamId)
+                ->where('tasks.team_id', $teamId)
+                ->whereNull('tasks.deleted_at')
+                ->whereIn('tasks.board_id', $boardIds)
+                ->selectRaw('tasks.board_id as board_id, SUM(times.duration_seconds) as total_seconds')
+                ->groupBy('tasks.board_id')
+                ->pluck('total_seconds', 'board_id');
+
+            foreach ($secondsByBoard as $boardId => $seconds)
+            {
+                $statsByBoard[(int) $boardId]['worked_hours'] = round(((int) $seconds) / 3600, 1);
             }
         }
 
@@ -930,6 +973,7 @@ class DashboardController extends Controller
 
         $latest = ContactSentimentHistory::query()
             ->selectRaw('contact_id, MAX(id) as id')
+            ->whereIn('contact_id', Contact::query()->where('team_id', $team->id)->select('contacts.id'))
             ->groupBy('contact_id');
 
         $counts = ContactSentimentHistory::query()
@@ -977,7 +1021,7 @@ class DashboardController extends Controller
         $latestByCustomer = [];
         $seenCustomers = [];
 
-        foreach ($this->latestCardCharges($team) as $charge)
+        foreach ($this->latestCardPerCustomer($team) as $charge)
         {
             $customerId = trim((string) $charge->customer_id);
             $key = $customerId !== '' ? $customerId : 'charge-'.$charge->id;
@@ -1057,14 +1101,7 @@ class DashboardController extends Controller
             return [];
         }
 
-        $charges = $this->latestCardCharges($team)
-            ->filter(function ($charge): bool
-            {
-                return strtolower(trim((string) $charge->status)) === 'succeeded'
-                    && trim((string) $charge->card_last4) !== '';
-            })
-            ->take(6)
-            ->values();
+        $charges = $this->recentSucceededCardCharges($team);
 
         $customerIds = $charges
             ->map(fn ($charge): string => trim((string) $charge->customer_id))
@@ -1098,9 +1135,11 @@ class DashboardController extends Controller
     }
 
     /**
-     * @return Collection<int, PaymentSync>
+     * Card fields extracted from the provider payload, limited to this team's Stripe charges.
+     *
+     * @return Builder<PaymentSync>
      */
-    private function latestCardCharges(Team $team): Collection
+    private function cardChargeQuery(Team $team): Builder
     {
         $query = PaymentSync::query()
             ->where('team_id', $team->id)
@@ -1141,7 +1180,44 @@ class DashboardController extends Controller
             ");
         }
 
-        return $query->orderByDesc('charge_created_at')->orderByDesc('id')->get();
+        return $query;
+    }
+
+    /**
+     * Newest card charge for each Stripe customer.
+     *
+     * @return Collection<int, PaymentSync>
+     */
+    private function latestCardPerCustomer(Team $team): Collection
+    {
+        $partition = "CASE WHEN customer_id IS NULL OR TRIM(customer_id) = '' THEN 'charge-' || id ELSE customer_id END";
+        $ranked = $this->cardChargeQuery($team)
+            ->selectRaw("ROW_NUMBER() OVER (PARTITION BY {$partition} ORDER BY charge_created_at DESC, id DESC) as card_rank");
+
+        return PaymentSync::query()
+            ->fromSub($ranked, 'card_charges')
+            ->where('card_rank', 1)
+            ->orderByDesc('charge_created_at')
+            ->orderByDesc('id')
+            ->get();
+    }
+
+    /**
+     * Newest successful card charges. A short window avoids reading the full charge history.
+     *
+     * @return Collection<int, PaymentSync>
+     */
+    private function recentSucceededCardCharges(Team $team): Collection
+    {
+        return $this->cardChargeQuery($team)
+            ->whereRaw('LOWER(status) = ?', ['succeeded'])
+            ->orderByDesc('charge_created_at')
+            ->orderByDesc('id')
+            ->limit(30)
+            ->get()
+            ->filter(fn (PaymentSync $charge): bool => trim((string) $charge->card_last4) !== '')
+            ->take(6)
+            ->values();
     }
 
     /**
@@ -1397,7 +1473,6 @@ class DashboardController extends Controller
         }
 
         $query = List60::query()
-            ->with(['contact.enterprises', 'contact.currentEnterprise', 'status', 'responsible'])
             ->whereHas('contact', function ($query) use ($team)
             {
                 $query->where('team_id', $team->id);
@@ -1408,8 +1483,12 @@ class DashboardController extends Controller
             $query->where('responsible_id', $user->id);
         }
 
-        $due = [];
-        $upcoming = [];
+        $statusNames = List60Status::query()->pluck('name', 'id');
+        $dueMeta = [];
+        $upcomingIds = [];
+        $overdueCount = 0;
+        $todayCount = 0;
+        $upcomingCount = 0;
         $statusCounts = [];
         $weekStart = $today->copy()->startOfWeek(Carbon::MONDAY);
         $weeks = [];
@@ -1423,15 +1502,15 @@ class DashboardController extends Controller
             ];
         }
 
-        foreach ($query->orderBy('date_next')->orderBy('id')->get() as $entry)
-        {
-            if ($entry->contact === null)
-            {
-                continue;
-            }
+        $entries = $query
+            ->orderBy('date_next')
+            ->orderBy('id')
+            ->get(['id', 'date_next', 'status_id']);
 
-            $item = $this->formatFollowUp($entry, $today);
-            $statusName = $item['status'] ?: 'Sin estado';
+        foreach ($entries as $entry)
+        {
+            $statusName = $statusNames[$entry->status_id] ?? null;
+            $statusName = $statusName !== null && $statusName !== '' ? $statusName : 'Sin estado';
             $statusCounts[$statusName] = ($statusCounts[$statusName] ?? 0) + 1;
             $bucketDate = $entry->date_next?->copy()->startOfDay() ?? $today;
             $dayOffset = (int) $weekStart->diffInDays($bucketDate, false);
@@ -1446,17 +1525,42 @@ class DashboardController extends Controller
                 }
             }
 
-            if ($item['when'] === 'upcoming')
+            $dueDate = $entry->date_next?->copy()->startOfDay();
+            if ($dueDate === null || $dueDate->equalTo($today))
             {
-                $upcoming[] = $item;
+                $when = 'today';
+            } elseif ($dueDate->lt($today))
+            {
+                $when = 'overdue';
+            } else
+            {
+                $when = 'upcoming';
+            }
+
+            if ($when === 'upcoming')
+            {
+                $upcomingCount++;
+                $upcomingIds[] = (int) $entry->id;
 
                 continue;
             }
 
-            $due[] = $item;
+            if ($when === 'overdue')
+            {
+                $overdueCount++;
+            } else
+            {
+                $todayCount++;
+            }
+
+            $dueMeta[] = [
+                'id' => (int) $entry->id,
+                'when' => $when,
+                'date_next' => $entry->date_next?->toDateString() ?? '',
+            ];
         }
 
-        usort($due, function (array $left, array $right): int
+        usort($dueMeta, function (array $left, array $right): int
         {
             $rank = ['overdue' => 0, 'today' => 1];
             $byWhen = ($rank[$left['when']] ?? 2) <=> ($rank[$right['when']] ?? 2);
@@ -1466,8 +1570,46 @@ class DashboardController extends Controller
                 return $byWhen;
             }
 
-            return strcmp((string) $left['date_next'], (string) $right['date_next']);
+            return strcmp($left['date_next'], $right['date_next']);
         });
+
+        $dueSlice = array_slice($dueMeta, 0, 12);
+        $upcomingSlice = array_slice($upcomingIds, 0, 8);
+        $rowIds = array_merge(array_column($dueSlice, 'id'), $upcomingSlice);
+        $loaded = collect();
+
+        if ($rowIds !== [])
+        {
+            $loaded = List60::query()
+                ->with(['contact.enterprises', 'contact.currentEnterprise', 'status', 'responsible'])
+                ->whereIn('id', $rowIds)
+                ->get()
+                ->keyBy('id');
+        }
+
+        $due = [];
+        foreach ($dueSlice as $meta)
+        {
+            $entry = $loaded->get($meta['id']);
+            if (! $entry instanceof List60 || $entry->contact === null)
+            {
+                continue;
+            }
+
+            $due[] = $this->formatFollowUp($entry, $today);
+        }
+
+        $upcoming = [];
+        foreach ($upcomingSlice as $id)
+        {
+            $entry = $loaded->get($id);
+            if (! $entry instanceof List60 || $entry->contact === null)
+            {
+                continue;
+            }
+
+            $upcoming[] = $this->formatFollowUp($entry, $today);
+        }
 
         $order = array_flip(['Sin contactar', '1 Contacto', '2 Contactos', '3 Contactos', 'Sin respuesta', 'Parado']);
         uksort($statusCounts, function (string $left, string $right) use ($order): int
@@ -1487,15 +1629,15 @@ class DashboardController extends Controller
         return [
             'enabled' => true,
             'counts' => [
-                'overdue' => count(array_filter($due, fn (array $item): bool => $item['when'] === 'overdue')),
-                'today' => count(array_filter($due, fn (array $item): bool => $item['when'] === 'today')),
-                'upcoming' => count($upcoming),
-                'total' => count($due) + count($upcoming),
+                'overdue' => $overdueCount,
+                'today' => $todayCount,
+                'upcoming' => $upcomingCount,
+                'total' => $overdueCount + $todayCount + $upcomingCount,
             ],
             'statuses' => $statuses,
             'weeks' => $weeks,
-            'due' => array_slice($due, 0, 12),
-            'upcoming' => array_slice($upcoming, 0, 8),
+            'due' => $due,
+            'upcoming' => $upcoming,
         ];
     }
 
