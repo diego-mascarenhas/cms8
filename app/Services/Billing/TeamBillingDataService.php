@@ -7,6 +7,7 @@ use App\Models\Team;
 use App\Services\StripeAccountResolver;
 use App\Services\TaxIdentifierService;
 use App\Services\TeamStripeCustomerService;
+use App\Support\BillingUpdateError;
 use App\Support\StripeErrorMessage;
 use Illuminate\Support\Facades\Log;
 
@@ -66,50 +67,53 @@ class TeamBillingDataService
 
     /**
      * @param  array<string, mixed>  $input
-     * @return array{success: bool, message: string, warning?: string}
+     * @return array{success: bool, message: string, warning?: string, errors?: array<string, list<string>>, customer_updated?: bool}
      */
     public function updateBilling(Team $team, array $input): array
     {
-        $taxIdNormalized = $this->taxIdentifierService->normalize((string) $input['tax_id']);
-
         try
         {
+            $taxIdNormalized = $this->taxIdentifierService->normalize((string) $input['tax_id']);
             $customerName = ! empty($input['business_name'])
                 ? (string) $input['business_name']
                 : (string) $input['individual_name'];
             $phone = $this->normalizePhoneNumber((string) $input['phone'], (string) $input['country']);
 
-            $taxIdError = $this->pushBillingToStripe($team, $input, $taxIdNormalized, $customerName, $phone);
+            $taxFailure = $this->pushBillingToStripe($team, $input, $taxIdNormalized, $customerName, $phone);
 
-            $message = __('Datos de facturación actualizados correctamente.');
-            if ($taxIdError)
+            if ($taxFailure !== null)
             {
                 return [
-                    'success' => true,
-                    'message' => $message,
-                    'warning' => __('Hubo un problema al actualizar el ID Fiscal: :error', ['error' => $taxIdError]),
+                    'success' => false,
+                    'message' => $taxFailure['message'],
+                    'errors' => $taxFailure['errors'],
+                    'customer_updated' => true,
                 ];
             }
 
             return [
                 'success' => true,
-                'message' => $message,
+                'message' => __('Datos de facturación actualizados correctamente.'),
+                'customer_updated' => true,
             ];
-        } catch (\Exception $e)
+        } catch (\Throwable $e)
         {
             Log::error('Error updating billing data', StripeErrorMessage::logContext($e));
 
+            $failure = BillingUpdateError::fromThrowable($e);
+
             return [
                 'success' => false,
-                'message' => __('Error al actualizar los datos de facturación: :error', [
-                    'error' => StripeErrorMessage::display($e),
-                ]),
+                'message' => $failure['message'],
+                'errors' => $failure['errors'],
+                'customer_updated' => false,
             ];
         }
     }
 
     /**
      * @param  array<string, mixed>  $input
+     * @return array{message: string, errors: array<string, list<string>>}|null
      */
     private function pushBillingToStripe(
         Team $team,
@@ -118,7 +122,7 @@ class TeamBillingDataService
         string $customerName,
         string $phone,
         bool $retried = false,
-    ): ?string {
+    ): ?array {
         $customerId = $this->customerService->getOrCreateStripeCustomerIdForCategory($team, '');
         if (! $customerId)
         {
@@ -174,7 +178,7 @@ class TeamBillingDataService
                     'value' => $taxIdNormalized,
                 ]);
             }
-        } catch (\Exception $e)
+        } catch (\Throwable $e)
         {
             Log::error('Could not update tax ID', array_merge([
                 'customer' => $customerId,
@@ -182,7 +186,7 @@ class TeamBillingDataService
                 'tax_id' => $taxIdNormalized,
             ], StripeErrorMessage::logContext($e)));
 
-            return StripeErrorMessage::display($e);
+            return BillingUpdateError::fromThrowable($e, 'tax_id');
         }
 
         return null;

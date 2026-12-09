@@ -14,6 +14,7 @@ use App\Services\TaxIdentifierService;
 use App\Services\TeamApiUsageStatsService;
 use App\Services\TeamStripeCustomerService;
 use App\Support\AffiliateCommission;
+use App\Support\BillingUpdateError;
 use App\Support\StripeErrorMessage;
 use App\Traits\ConfiguresTeamMail;
 use Illuminate\Http\RedirectResponse;
@@ -335,7 +336,19 @@ class BillingController extends Controller
             'individual_name' => 'required|string|max:255',
             'business_name' => 'nullable|string|max:255',
             'country' => 'required|string|max:2',
-            'phone' => 'required|string|max:50',
+            'phone' => [
+                'required',
+                'string',
+                'max:50',
+                function ($attribute, $value, $fail) use ($request)
+                {
+                    $normalized = $this->normalizePhoneNumber((string) $value, (string) $request->country);
+                    if (! BillingUpdateError::isDialable($normalized))
+                    {
+                        $fail(BillingUpdateError::invalidPhone());
+                    }
+                },
+            ],
             'tax_id' => [
                 'required',
                 'string',
@@ -346,7 +359,7 @@ class BillingController extends Controller
                     $taxId = $taxIdentifierService->normalize($value);
                     if ($taxId === '' || ! $taxIdentifierService->isValidForCountry($request->country, $taxId))
                     {
-                        $fail('El formato de la Identificación Fiscal no es válido para el país seleccionado.');
+                        $fail(BillingUpdateError::taxIdForCountry((string) $request->country));
                     }
                 },
             ],
@@ -402,14 +415,14 @@ class BillingController extends Controller
                     ]);
                     \Log::info('Tax ID created successfully for customer: '.$billingCustomerId);
                 }
-            } catch (\Exception $e)
+            } catch (\Throwable $e)
             {
                 \Log::error('Could not update tax ID', array_merge([
                     'customer' => $billingCustomerId,
                     'country' => $request->country,
                     'tax_id' => $taxIdNormalized,
                 ], StripeErrorMessage::logContext($e)));
-                $taxIdError = StripeErrorMessage::display($e);
+                $taxIdError = BillingUpdateError::fromThrowable($e, 'tax_id')['message'];
             }
 
             \Stripe\Customer::update($billingCustomerId, [
@@ -430,11 +443,11 @@ class BillingController extends Controller
             }
 
             return redirect()->route('billing.index')->with('success', $successMessage);
-        } catch (\Exception $e)
+        } catch (\Throwable $e)
         {
             \Log::error('Error updating billing data', StripeErrorMessage::logContext($e));
 
-            return redirect()->back()->withInput()->with('error', 'Error al actualizar los datos de facturación: '.StripeErrorMessage::display($e));
+            return redirect()->back()->withInput()->with('error', BillingUpdateError::fromThrowable($e)['message']);
         }
     }
 
