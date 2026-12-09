@@ -84,7 +84,10 @@ class TicketController extends Controller
             ? \App\Support\AssignableTeamUsers::forTeam($team)
             : collect();
 
-        return view('ticket.show', compact('ticket', 'teamUsers'));
+        $ownerContact = $ticket->ownerContact();
+        $ownerEnterprise = $ticket->ownerEnterprise($ownerContact);
+
+        return view('ticket.show', compact('ticket', 'teamUsers', 'ownerContact', 'ownerEnterprise'));
     }
 
     public function addResponse(AddTicketResponseRequest $request, int $id)

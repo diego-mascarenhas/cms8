@@ -2,8 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Models\Contact;
+use App\Models\ContactStatus;
+use App\Models\Enterprise;
 use App\Models\Ticket;
 use App\Models\User;
+use Database\Seeders\ContactStatusSeeder;
+use Database\Seeders\EnterpriseStatusSeeder;
+use Database\Seeders\EnterpriseTypeSeeder;
+use Database\Seeders\LanguageSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -156,6 +163,60 @@ class TicketTest extends TestCase
         $response->assertStatus(200);
         $response->assertSee('Show test', false);
         $response->assertSee('Desc', false);
+        $response->assertSee(__('tickets.Belongs to'), false);
+        $response->assertSee($user->name, false);
+    }
+
+    public function test_ticket_show_links_the_owner_contact_and_company(): void
+    {
+        $this->seed([
+            EnterpriseTypeSeeder::class,
+            EnterpriseStatusSeeder::class,
+            ContactStatusSeeder::class,
+            LanguageSeeder::class,
+        ]);
+        $user = $this->createUserWithTeam('admin');
+        $team = $user->currentTeam;
+        $enterprise = Enterprise::withoutEvents(fn () => Enterprise::factory()->create([
+            'team_id' => $team->id,
+            'name' => 'Acme Estudios',
+            'type_id' => 1,
+            'status_id' => 1,
+            'payment_type_id' => null,
+            'invoice_type_id' => null,
+            'creator_id' => $user->id,
+            'responsible_id' => $user->id,
+        ]));
+        $contact = Contact::withoutEvents(fn () => Contact::query()->create([
+            'team_id' => $team->id,
+            'user_id' => $user->id,
+            'name' => 'Diego',
+            'surname' => 'Mascarenhas',
+            'email' => $user->email,
+            'language' => 'es',
+            'country' => null,
+            'current_enterprise_id' => $enterprise->id,
+            'creator_id' => $user->id,
+            'responsible_id' => $user->id,
+            'status_id' => ContactStatus::query()->where('name', 'Cliente')->value('id'),
+        ]));
+        $contact->enterprises()->attach($enterprise->id);
+        $ticket = Ticket::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'user_id' => $user->id,
+            'subject' => 'Owner links',
+            'description' => 'Desc',
+            'status' => 'open',
+            'priority' => 'medium',
+        ]);
+        $this->actingAs($user);
+
+        $this->get(route('ticket.show', $ticket->id))
+            ->assertOk()
+            ->assertSee(route('contact.show', $contact->id), false)
+            ->assertSee('Diego Mascarenhas', false)
+            ->assertSee(route('client.show', $enterprise->id), false)
+            ->assertSee('Acme Estudios', false);
     }
 
     public function test_ticket_show_uses_avatar_initial_markup(): void

@@ -23,6 +23,18 @@ class AutomationCrudTest extends TestCase
             ->assertOk();
     }
 
+    public function test_entry_prompt_select_uses_select2(): void
+    {
+        $user = $this->createAdminWithAutomationsModule();
+
+        $this->actingAs($user)
+            ->get(route('automation.create'))
+            ->assertOk()
+            ->assertSee('id="entry_prompt_key"', false)
+            ->assertSee('select2 form-select', false)
+            ->assertSee('assets/vendor/libs/select2/select2.css', false);
+    }
+
     public function test_admin_can_create_automation(): void
     {
         $user = $this->createAdminWithAutomationsModule();

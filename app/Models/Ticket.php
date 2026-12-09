@@ -55,6 +55,56 @@ class Ticket extends Model implements HasMedia
         return $this->belongsTo(User::class);
     }
 
+    public function ownerContact(): ?Contact
+    {
+        $user = $this->user;
+        if ($user === null || $this->team_id === null)
+        {
+            return null;
+        }
+
+        $email = strtolower(trim((string) $user->email));
+
+        return Contact::withoutGlobalScope('ownership')
+            ->where('team_id', $this->team_id)
+            ->where(function (Builder $query) use ($user, $email): void
+            {
+                $query->where('user_id', $user->id);
+                if ($email !== '')
+                {
+                    $query->orWhereRaw('LOWER(email) = ?', [$email]);
+                }
+            })
+            ->orderByRaw('CASE WHEN user_id = ? THEN 0 ELSE 1 END', [$user->id])
+            ->first();
+    }
+
+    public function ownerEnterprise(?Contact $contact = null): ?Enterprise
+    {
+        $contact ??= $this->ownerContact();
+        if ($contact === null)
+        {
+            return null;
+        }
+
+        if ($contact->current_enterprise_id)
+        {
+            $current = Enterprise::withoutGlobalScopes()
+                ->where('team_id', $this->team_id)
+                ->whereKey($contact->current_enterprise_id)
+                ->first();
+            if ($current instanceof Enterprise)
+            {
+                return $current;
+            }
+        }
+
+        return $contact->enterprises()
+            ->withoutGlobalScopes()
+            ->where('enterprises.team_id', $this->team_id)
+            ->first();
+    }
+
     public function assignedTo()
     {
         return $this->belongsTo(User::class, 'assigned_to');
