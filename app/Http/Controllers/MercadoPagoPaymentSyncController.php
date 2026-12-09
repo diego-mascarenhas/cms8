@@ -11,10 +11,12 @@ use App\Models\Payment;
 use App\Models\PaymentSync;
 use App\Services\Billing\MercadoPagoInvoiceSuggestionService;
 use App\Services\Billing\MercadoPagoPaymentImportService;
+use App\Services\Billing\MercadoPagoPaymentSyncSearch;
 use App\Services\Billing\StripeInvoiceCoreImportService;
 use App\Services\Billing\StripeInvoiceSyncRefresher;
 use App\Support\MercadoPagoPaidInvoiceLinker;
 use App\Support\PaymentInvoiceLinkOptionFormatter;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -26,6 +28,7 @@ class MercadoPagoPaymentSyncController extends Controller
         private readonly MercadoPagoInvoiceSuggestionService $suggestionService,
         private readonly StripeInvoiceCoreImportService $stripeInvoiceImportService,
         private readonly StripeInvoiceSyncRefresher $stripeInvoiceSyncRefresher,
+        private readonly MercadoPagoPaymentSyncSearch $paymentSyncSearch,
     ) {}
 
     public function index(MercadoPagoPaymentSyncDataTable $dataTable)
@@ -56,6 +59,23 @@ class MercadoPagoPaymentSyncController extends Controller
         $this->authorize('create', Payment::class);
 
         return redirect()->route('payments.reconcile', ['rebuild' => 1]);
+    }
+
+    public function search(Request $request): JsonResponse
+    {
+        $this->authorize('create', Payment::class);
+
+        $term = trim((string) $request->query('q', ''));
+        $teamId = (int) auth()->user()->currentTeam->id;
+
+        $results = $this->paymentSyncSearch
+            ->search($teamId, $term, pendingOnly: true)
+            ->map(fn (PaymentSync $sync): array => $this->paymentSyncSearch->option($sync))
+            ->values();
+
+        return response()->json([
+            'results' => $results,
+        ]);
     }
 
     public function assign(Request $request, PaymentSync $sync): View|RedirectResponse

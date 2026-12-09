@@ -98,7 +98,7 @@ Schedule::command('payment-syncs:import-stripe --limit=120 --fallback-email --li
     ->withoutOverlapping()
     ->runInBackground();
 
-Schedule::command('mercadopago:sync-payments --limit=40 --recent-days=90')
+Schedule::command('mercadopago:sync-payments --limit=500 --recent-days=90 --status=approved')
     ->cron('10,25,40,55 * * * *')
     ->name('mercadopago-payments-sync')
     ->description('Sync Mercado Pago payments into payment_syncs (staging)')

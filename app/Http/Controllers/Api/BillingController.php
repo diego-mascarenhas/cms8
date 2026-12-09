@@ -9,9 +9,12 @@ use App\Models\Team;
 use App\Services\Billing\TeamBillingDataService;
 use App\Services\StripeAccountResolver;
 use App\Services\TaxIdentifierService;
+use App\Support\BillingUpdateError;
+use App\Support\StripeErrorMessage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class BillingController extends Controller
 {
@@ -134,7 +137,19 @@ class BillingController extends Controller
             'individual_name' => ['required', 'string', 'max:255'],
             'business_name' => ['nullable', 'string', 'max:255'],
             'country' => ['required', 'string', 'max:2'],
-            'phone' => ['required', 'string', 'max:50'],
+            'phone' => [
+                'required',
+                'string',
+                'max:50',
+                function ($attribute, $value, $fail) use ($request)
+                {
+                    $normalized = $this->billingData->normalizePhoneNumber((string) $value, (string) $request->country);
+                    if (! BillingUpdateError::isDialable($normalized))
+                    {
+                        $fail(BillingUpdateError::invalidPhone());
+                    }
+                },
+            ],
             'tax_id' => [
                 'required',
                 'string',
@@ -144,38 +159,87 @@ class BillingController extends Controller
                     $taxId = $this->taxIdentifierService->normalize($value);
                     if ($taxId === '' || ! $this->taxIdentifierService->isValidForCountry($request->country, $taxId))
                     {
-                        $fail(__('El formato de la Identificación Fiscal no es válido para el país seleccionado.'));
+                        $fail(BillingUpdateError::taxIdForCountry((string) $request->country));
                     }
                 },
             ],
         ]);
 
-        $result = $this->billingData->updateBilling($team, $validated);
+        try
+        {
+            $result = $this->billingData->updateBilling($team, $validated);
+        } catch (Throwable $e)
+        {
+            Log::error('Error updating billing data', StripeErrorMessage::logContext($e));
+
+            return $this->billingFailureResponse(BillingUpdateError::fromThrowable($e));
+        }
+
+        if ($result['customer_updated'] ?? $result['success'])
+        {
+            try
+            {
+                $user->forceFill([
+                    'phone' => preg_replace('/\D+/', '', $validated['phone']) ?: null,
+                ])->save();
+            } catch (Throwable $e)
+            {
+                Log::error('Error saving billing phone on user', StripeErrorMessage::logContext($e));
+                $errors = $result['errors'] ?? [];
+                $errors['phone'] = [BillingUpdateError::invalidPhone()];
+
+                return $this->billingFailureResponse([
+                    'message' => BillingUpdateError::invalidPhone(),
+                    'errors' => $errors,
+                ]);
+            }
+        }
 
         if (! $result['success'])
         {
-            return response()->json([
-                'success' => false,
+            return $this->billingFailureResponse([
                 'message' => $result['message'],
-            ], 422);
+                'errors' => $result['errors'] ?? [],
+            ]);
         }
 
         $response = [
             'success' => true,
             'message' => $result['message'],
-            'data' => $this->billingData->buildPayload($team->fresh()),
         ];
+
+        try
+        {
+            $response['data'] = $this->billingData->buildPayload($team->fresh() ?? $team);
+        } catch (Throwable $e)
+        {
+            Log::error('Billing payload failed after update', StripeErrorMessage::logContext($e));
+        }
 
         if (! empty($result['warning']))
         {
             $response['warning'] = $result['warning'];
         }
 
-        $user->forceFill([
-            'phone' => preg_replace('/\D+/', '', $validated['phone']) ?: null,
-        ])->save();
-
         return response()->json($response);
+    }
+
+    /**
+     * @param  array{message: string, errors?: array<string, list<string>>}  $failure
+     */
+    private function billingFailureResponse(array $failure): JsonResponse
+    {
+        $payload = [
+            'success' => false,
+            'message' => $failure['message'],
+        ];
+
+        if (! empty($failure['errors']))
+        {
+            $payload['errors'] = $failure['errors'];
+        }
+
+        return response()->json($payload, 422);
     }
 
     /**

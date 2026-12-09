@@ -204,13 +204,20 @@ class CommunicationController extends Controller
 
     public function downloadAttachment(Request $request, int $id, int $media): BinaryFileResponse|JsonResponse
     {
-        $team = $this->resolveTeam($request);
-        if ($team instanceof JsonResponse)
+        if ($request->attributes->get('media_fetch') === true)
         {
-            return $team;
+            $communication = Communication::withoutGlobalScopes()->whereKey($id)->first();
+        } else
+        {
+            $team = $this->resolveTeam($request);
+            if ($team instanceof JsonResponse)
+            {
+                return $team;
+            }
+
+            $communication = $this->findForTeam($team, $id);
         }
 
-        $communication = $this->findForTeam($team, $id);
         if (! $communication)
         {
             return response()->json([

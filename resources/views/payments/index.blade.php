@@ -95,6 +95,14 @@
     </div>
 </div>
 
+<div id="payment-mp-matches" class="card mb-4" hidden>
+    <div class="card-body">
+        <h6 class="mb-1">{{ __('payment_sync.mercadopago.search_matches_title') }}</h6>
+        <p class="text-muted small mb-3">{{ __('payment_sync.mercadopago.search_matches_hint') }}</p>
+        <div id="payment-mp-matches-list" class="d-flex flex-column gap-2"></div>
+    </div>
+</div>
+
 <div class="card">
     <div class="card-body">
         {!! $dataTable->table(['class' => 'table table-hover']) !!}
@@ -153,6 +161,44 @@
         $('.payment-summary-filter').on('click', function (e) {
             e.preventDefault();
             applyPaymentSummaryFilter($(this).data('status-filter'), $(this));
+        });
+
+        $('#payment-table').on('xhr.dt', function (event, settings, json) {
+            var box = document.getElementById('payment-mp-matches');
+            var list = document.getElementById('payment-mp-matches-list');
+            var matches = (json && json.mercadopago_matches) || [];
+
+            if (! box || ! list) {
+                return;
+            }
+
+            list.replaceChildren();
+
+            if (! matches.length) {
+                box.hidden = true;
+                return;
+            }
+
+            matches.forEach(function (match) {
+                var row = document.createElement('div');
+                row.className = 'd-flex flex-wrap align-items-center justify-content-between gap-2';
+
+                var label = document.createElement('span');
+                label.textContent = match.text || '';
+                row.appendChild(label);
+
+                if (match.assign_url) {
+                    var link = document.createElement('a');
+                    link.className = 'btn btn-sm btn-primary';
+                    link.href = match.assign_url;
+                    link.textContent = @json(__('payment_sync.mercadopago.assign_action'));
+                    row.appendChild(link);
+                }
+
+                list.appendChild(row);
+            });
+
+            box.hidden = false;
         });
     });
 </script>

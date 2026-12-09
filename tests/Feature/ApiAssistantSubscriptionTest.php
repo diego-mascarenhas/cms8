@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Services\Billing\AssistantSubscriptionService;
 use App\Services\Billing\McpClientDiscount;
 use App\Services\Billing\TeamBillingDataService;
+use App\Support\BillingUpdateError;
 use App\Support\TeamUsageInvoiceFrequency;
 use Carbon\Carbon;
 use Database\Seeders\CountrySeeder;
@@ -824,11 +825,13 @@ class ApiAssistantSubscriptionTest extends TestCase
 
         $this->mock(TeamBillingDataService::class, function ($mock) use ($team)
         {
+            $mock->shouldReceive('normalizePhoneNumber')->andReturn('+5434722372858');
             $mock->shouldReceive('updateBilling')
                 ->once()
                 ->andReturn([
                     'success' => true,
                     'message' => 'Datos de facturación actualizados correctamente.',
+                    'customer_updated' => true,
                 ]);
             $mock->shouldReceive('buildPayload')
                 ->once()
@@ -858,6 +861,94 @@ class ApiAssistantSubscriptionTest extends TestCase
 
         $response->assertOk();
         $this->assertSame('5434722372858', (string) $user->fresh()->phone);
+    }
+
+    public function test_billing_update_rejects_an_invalid_cuit_with_a_specific_message(): void
+    {
+        [, , $token] = $this->assistantUserWithToken();
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->putJson('/api/billing', [
+                'individual_name' => 'Ana',
+                'country' => 'AR',
+                'phone' => '+54 9 11 6677-7147',
+                'tax_id' => '20-00000000-2',
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.tax_id.0', BillingUpdateError::taxIdForCountry('AR'));
+    }
+
+    public function test_billing_update_rejects_a_short_whatsapp(): void
+    {
+        [, , $token] = $this->assistantUserWithToken();
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->putJson('/api/billing', [
+                'individual_name' => 'Ana',
+                'country' => 'AR',
+                'phone' => '123',
+                'tax_id' => '20-00000000-1',
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.phone.0', BillingUpdateError::invalidPhone());
+    }
+
+    public function test_billing_update_hides_a_generic_server_error(): void
+    {
+        [, , $token] = $this->assistantUserWithToken();
+
+        $this->mock(TeamBillingDataService::class, function ($mock)
+        {
+            $mock->shouldReceive('normalizePhoneNumber')->andReturn('+5491166777147');
+            $mock->shouldReceive('updateBilling')
+                ->once()
+                ->andThrow(new \RuntimeException('Server Error'));
+        });
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->putJson('/api/billing', [
+                'individual_name' => 'Ana',
+                'business_name' => 'Tangosupplier S.R.L.',
+                'country' => 'AR',
+                'phone' => '+54 9 11 6677-7147',
+                'tax_id' => '20-00000000-1',
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('message', BillingUpdateError::opaqueMessage())
+            ->assertJsonMissingPath('exception');
+    }
+
+    public function test_billing_update_returns_the_tax_id_error_on_the_field(): void
+    {
+        [$user, , $token] = $this->assistantUserWithToken();
+
+        $message = 'Stripe no aceptó el CUIT. Revisá que tenga 11 dígitos y que el verificador sea correcto.';
+
+        $this->mock(TeamBillingDataService::class, function ($mock) use ($message)
+        {
+            $mock->shouldReceive('normalizePhoneNumber')->andReturn('+5491166777147');
+            $mock->shouldReceive('updateBilling')
+                ->once()
+                ->andReturn([
+                    'success' => false,
+                    'message' => $message,
+                    'errors' => ['tax_id' => [$message]],
+                    'customer_updated' => true,
+                ]);
+        });
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->putJson('/api/billing', [
+                'individual_name' => 'Ana',
+                'country' => 'AR',
+                'phone' => '+54 9 11 6677-7147',
+                'tax_id' => '20-00000000-1',
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.tax_id.0', $message);
+
+        $this->assertSame('5491166777147', (string) $user->fresh()->phone);
     }
 
     /**

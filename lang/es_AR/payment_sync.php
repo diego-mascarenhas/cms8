@@ -43,6 +43,7 @@ return [
             'payer' => 'Pagador MP',
             'description' => 'Descripción',
             'external_id' => 'ID MP',
+            'reference' => 'Referencia',
             'actions' => 'Acciones',
         ],
         'filters' => [
@@ -52,6 +53,8 @@ return [
             'all' => 'Todos',
         ],
         'assign_action' => 'Asignar',
+        'search_matches_title' => 'Mercado Pago sin asignar',
+        'search_matches_hint' => 'Coincide con la búsqueda (operación, código o nota) y todavía no está importado.',
         'dismiss_action' => 'Ya registrado',
         'dismiss_confirm' => '¿Ocultar este pago de Mercado Pago de la lista pendiente y del selector de facturas? Úsalo cuando el cobro ya se cargó a mano.',
         'success_dismissed' => 'Pago de Mercado Pago oculto (ya registrado a mano).',

@@ -509,7 +509,7 @@
     @php
         $manualPaymentUrl = route('invoice.payments.store', $invoice);
         $electronicPaymentUrl = route('invoice.electronic-payments.store', $invoice);
-        $showElectronicFields = $canLinkElectronicPayment && ! empty($electronicPaymentSyncOptions);
+        $showElectronicFields = $canLinkElectronicPayment;
         $mpAccountIds = $paymentFormDefaults['mercadopago_account_ids'] ?? [];
         $selectedAccountId = old('account_id', $paymentFormDefaults['account_id']);
         $startInMercadoPagoMode = $showElectronicFields
@@ -597,15 +597,20 @@
           </div>
           @if ($showElectronicFields)
           <div class="col-12" id="invoicePaymentSyncField" @unless ($startInMercadoPagoMode) style="display:none" @endunless>
-            <x-input-select
+            <label for="payment_sync_id" class="form-label">{{ __('invoice_payment.electronic_sync') }}</label>
+            <select
               id="payment_sync_id"
-              label="{{ __('invoice_payment.electronic_sync') }}"
-              :options="$electronicPaymentSyncOptions"
-              value="{{ old('payment_sync_id') }}"
-              placeholder="{{ __('invoice_payment.electronic_sync_placeholder') }}"
-              :required="false"
-              help-text="{{ __('invoice_payment.electronic_hint') }}"
-            />
+              name="payment_sync_id"
+              class="form-control"
+              data-placeholder="{{ __('invoice_payment.electronic_sync_placeholder') }}"
+              data-search-url="{{ route('payments.syncs.mercadopago.search') }}"
+            >
+              <option value="">{{ __('invoice_payment.electronic_sync_placeholder') }}</option>
+              @if (! empty($selectedElectronicPaymentSync))
+                <option value="{{ $selectedElectronicPaymentSync['id'] }}" selected>{{ $selectedElectronicPaymentSync['text'] }}</option>
+              @endif
+            </select>
+            <div class="form-text">{{ __('invoice_payment.electronic_hint') }}</div>
           </div>
           @endif
           <div class="col-12 js-manual-payment-field">
@@ -624,7 +629,7 @@
         </form>
       </div>
     </div>
-    @elseif ($canLinkElectronicPayment && empty($electronicPaymentSyncOptions))
+    @elseif ($canLinkElectronicPayment)
     <div class="card mt-3">
       <div class="card-body">
         <h6 class="mb-3">{{ __('invoice_payment.electronic_title') }}</h6>
@@ -868,6 +873,26 @@ document.addEventListener('DOMContentLoaded', function () {
         if (submitIcon) {
             submitIcon.className = syncChosen ? 'ti ti-link me-1' : 'ti ti-cash me-1';
         }
+    }
+
+    if (syncSelect && window.jQuery && jQuery.fn.select2 && ! jQuery(syncSelect).hasClass('select2-hidden-accessible')) {
+        jQuery(syncSelect).select2({
+            placeholder: syncSelect.getAttribute('data-placeholder') || '',
+            allowClear: true,
+            width: '100%',
+            minimumInputLength: 3,
+            ajax: {
+                url: syncSelect.getAttribute('data-search-url'),
+                dataType: 'json',
+                delay: 250,
+                data: function (params) {
+                    return { q: params.term || '' };
+                },
+                processResults: function (data) {
+                    return { results: (data && data.results) || [] };
+                },
+            },
+        });
     }
 
     if (window.jQuery && jQuery.fn.select2 && accountSelect && ! jQuery(accountSelect).hasClass('select2-hidden-accessible')) {

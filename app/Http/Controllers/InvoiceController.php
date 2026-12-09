@@ -20,9 +20,11 @@ use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\Payment;
 use App\Models\PaymentAccount;
+use App\Models\PaymentSync;
 use App\Models\PaymentType;
 use App\Services\Billing\InvoiceInboundSyncService;
 use App\Services\Billing\MercadoPagoPaymentImportService;
+use App\Services\Billing\MercadoPagoPaymentSyncSearch;
 use App\Services\Billing\StripeInvoiceCreditNoteService;
 use App\Services\Billing\StripeInvoiceDraftDiscardService;
 use App\Services\ExpenseDuplicateDocumentService;
@@ -545,22 +547,18 @@ class InvoiceController extends Controller
         $paymentDetails = app(InvoicePaymentDetailService::class)->forInvoice($invoice);
         $displayLineItems = app(InvoiceDisplayLineItemService::class)->forInvoice($invoice);
         $canLinkElectronicPayment = $this->invoiceElectronicPaymentLinkService->canLink(auth()->user(), $invoice);
-        $electronicPaymentSyncOptions = $canLinkElectronicPayment
-            ? $this->invoiceElectronicPaymentLinkService->syncOptions($invoice)
-            : [];
-        $hasElectronicSyncOptions = $electronicPaymentSyncOptions !== [];
         if ($canLinkElectronicPayment)
         {
             $this->mercadoPagoPaymentImportService->ensureMercadoPagoPaymentAccount((int) $invoice->team_id);
         }
         $canRegisterPayment = $this->invoicePaymentRegistrationService->canRegisterPayment(auth()->user(), $invoice);
-        $paymentFormDefaults = ($canRegisterPayment || ($canLinkElectronicPayment && $hasElectronicSyncOptions))
+        $paymentFormDefaults = ($canRegisterPayment || $canLinkElectronicPayment)
             ? $this->invoicePaymentRegistrationService->formDefaults(
                 $invoice,
-                includeMercadoPago: $canLinkElectronicPayment && $hasElectronicSyncOptions,
+                includeMercadoPago: $canLinkElectronicPayment,
             )
             : null;
-        if ($paymentFormDefaults !== null && ! $canRegisterPayment && $canLinkElectronicPayment && $hasElectronicSyncOptions)
+        if ($paymentFormDefaults !== null && ! $canRegisterPayment && $canLinkElectronicPayment)
         {
             // Electronic-only: keep Mercado Pago accounts so the sync selector can appear.
             $paymentFormDefaults['accounts'] = array_values(array_filter(
@@ -573,6 +571,7 @@ class InvoiceController extends Controller
                 $paymentFormDefaults = null;
             }
         }
+        $selectedElectronicPaymentSync = $this->selectedElectronicPaymentSync($invoice, $canLinkElectronicPayment);
         $canShowCreditNoteForm = $this->invoiceCreditNoteService->canShowCreditNoteForm(auth()->user(), $invoice);
         $canIssueCreditNote = $this->invoiceCreditNoteService->canIssueCreditNote(auth()->user(), $invoice);
         $creditNoteReasons = InvoiceCreditNoteService::STRIPE_REASONS;
@@ -599,7 +598,7 @@ class InvoiceController extends Controller
             'paymentDetails',
             'displayLineItems',
             'canLinkElectronicPayment',
-            'electronicPaymentSyncOptions',
+            'selectedElectronicPaymentSync',
             'canRegisterPayment',
             'paymentFormDefaults',
             'canShowCreditNoteForm',
@@ -618,6 +617,36 @@ class InvoiceController extends Controller
             'invoiceListState',
             'supplierDocumentName',
         ));
+    }
+
+    /**
+     * @return array{id: int, text: string, assign_url: string}|null
+     */
+    private function selectedElectronicPaymentSync(Invoice $invoice, bool $canLink): ?array
+    {
+        if (! $canLink)
+        {
+            return null;
+        }
+
+        $syncId = (int) old('payment_sync_id');
+        if ($syncId <= 0)
+        {
+            return null;
+        }
+
+        $sync = PaymentSync::query()
+            ->where('team_id', $invoice->team_id)
+            ->where('provider', 'mercadopago')
+            ->whereKey($syncId)
+            ->first();
+
+        if (! $sync instanceof PaymentSync)
+        {
+            return null;
+        }
+
+        return app(MercadoPagoPaymentSyncSearch::class)->option($sync);
     }
 
     public function storeDocument(
