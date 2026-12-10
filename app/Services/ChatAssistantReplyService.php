@@ -119,12 +119,26 @@ class ChatAssistantReplyService
 
         $hasGuideAppendix = $humanoGuideAppendix !== null && trim($humanoGuideAppendix) !== '';
 
+        $staffPanel = $actorContext !== null
+            && ! $actorContext->limitedToolset
+            && ! $whatsappCustomerThread;
+        $releaseCatalogFlow = false;
+
         if ($withTools && $teamId !== null)
         {
             $forced = $forcedFlowRoutingKey !== null ? trim($forcedFlowRoutingKey) : '';
             $stickyKey = ($contextUserId !== null && $channel !== AssistantActorContextService::CHANNEL_WHATSAPP)
                 ? $this->agentConversationContext->getAssistantToolFlowRoutingKey($contextUserId, $teamId)
                 : null;
+            $lockedKey = $forced !== '' ? $forced : $stickyKey;
+            if ($staffPanel
+                && $this->assistantToolAuthorization->isCatalogSalesRoutingKey($lockedKey)
+                && $this->assistantToolAuthorization->messageAsksForTeamOperations($message))
+            {
+                $forced = '';
+                $stickyKey = null;
+                $releaseCatalogFlow = true;
+            }
             if ($forced !== '')
             {
                 $forcedPrompt = Prompt::findByRoutingKey($forced, $teamId);
@@ -202,6 +216,12 @@ class ChatAssistantReplyService
                 $flowPersistSpecified = true;
                 $flowPersistKey = $resolution['routing_key'];
             } elseif ($resolution['persist_assistant_flow_key'] === 'clear')
+            {
+                $flowPersistSpecified = true;
+                $flowPersistKey = null;
+            }
+
+            if ($releaseCatalogFlow && ! $flowPersistSpecified)
             {
                 $flowPersistSpecified = true;
                 $flowPersistKey = null;
@@ -1007,7 +1027,7 @@ Quien escribe es del **equipo** (admin o colaborador), **no** el comprador.
 - `add_to_whatsapp_cart`, `view_whatsapp_cart`, `confirm_whatsapp_order` y `send_product_image` requieren el **teléfono del cliente** en un hilo de WhatsApp con ese destinatario. Sin destinatario: **no inventes** que se agregó o confirmó nada; pedí qué cliente (nombre o WhatsApp) o que abran el chat de ese cliente.
 - Si piden «agregá X al carrito», preguntá **de qué cliente** es el carrito. El carrito vive en el WhatsApp de esa persona, no en el del admin.
 - Si piden ayuda con un **cliente/empresa** (p. ej. «Necesito ayuda con el cliente Toro Logística»), llamá **search_clients** con ese nombre o con el `cus_` si lo dan.
-- Si piden **facturas / saldo / impagas / vencidas** del equipo o de un cliente, usá **get_invoice_summary** o **list_invoices** (no hosting_unpaid_invoices: eso es solo para el contacto de un hilo WhatsApp).
+- Si piden **facturas / saldo / impagas / vencidas** del equipo o de un cliente, usá **get_invoice_summary** o **list_invoices** en este turno (no hosting_unpaid_invoices: eso es solo para el contacto de un hilo WhatsApp). Los datos son del equipo en el que está posicionado el usuario. Nunca digas que el módulo de facturas no está activo: si no hay filas, decí que no hay facturas en ese período.
 EOT;
     }
 
@@ -1031,6 +1051,7 @@ No team flow is locked to this thread yet (or the thread was reset).
 
 - Ask **one** short question in Spanish to confirm what the user needs, with options grounded in the list below (adapt labels to sound natural).
 - If they already stated intent clearly (e.g. pagar facturas, catálogo, agendar), **skip** the question: call **commit_assistant_flow** with the matching routing_key, then answer in that lane.
+- A team admin asking for records of the current team (unpaid invoices, tasks, contacts, calendar) is answered in this turn with the matching tool. Do not say the module is inactive, and do not wait for a flow commit before listing those records.
 - After you commit, keep helping in that same topic until they finish or explicitly want to change topic (use commit again or team reset phrases).
 - Never write FLOW_COMMITTED, JSON, or routing_keys in the user-visible message. Call the tool, then speak naturally.
 - Never invent routing_keys — only use keys from this list:

@@ -11,6 +11,10 @@ class AssistantConversationGuideServiceTest extends TestCase
     {
         $guide = app(AssistantConversationGuideService::class)->forTeam(null, null, 'Acme');
 
+        $this->assertSame(
+            'Hola. Soy el asistente del equipo. Pedime lo que necesitás con tus palabras: leads, finanzas, un mensaje, una factura, un pedido, publicidad…',
+            app(AssistantConversationGuideService::class)->welcomeMessage(),
+        );
         $this->assertSame('Acme', $guide['title']);
         $this->assertSame('La operativa del día, en una frase.', $guide['copy']);
         $this->assertNull($guide['flow_routing_key']);

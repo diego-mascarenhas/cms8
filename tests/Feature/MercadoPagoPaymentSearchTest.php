@@ -9,11 +9,13 @@ use App\Models\PaymentAccount;
 use App\Models\PaymentSync;
 use App\Models\PaymentType;
 use App\Models\User;
+use App\Services\Billing\MercadoPagoPaymentSyncUpserter;
 use Database\Seeders\CurrencySeeder;
 use Database\Seeders\EnterpriseStatusSeeder;
 use Database\Seeders\EnterpriseTypeSeeder;
 use Database\Seeders\PaymentTypeSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -164,6 +166,42 @@ class MercadoPagoPaymentSearchTest extends TestCase
         $imported->assertOk();
         $this->assertSame(1, (int) $imported->json('recordsFiltered'));
         $this->assertStringContainsString('111222333444', (string) data_get($imported->json('data.0'), 'source_reference_id'));
+    }
+
+    public function test_upsert_realigns_the_id_sequence_when_it_is_behind_max_id(): void
+    {
+        [$user, $team] = $this->makeAdminWithTeam();
+        unset($user);
+
+        $this->makeSync($team->id, 'existing-1', '2026-01-01 10:00:00', 'Bank Transfer');
+
+        if (DB::getDriverName() === 'sqlite')
+        {
+            DB::table('sqlite_sequence')->where('name', 'payment_syncs')->update(['seq' => 0]);
+        }
+
+        $sync = app(MercadoPagoPaymentSyncUpserter::class)->upsertFromPayload($team->id, [
+            'id' => 193270188066,
+            'status' => 'approved',
+            'currency_id' => 'ARS',
+            'transaction_amount' => 14326.99,
+            'transaction_amount_refunded' => 0,
+            'description' => 'Bank Transfer',
+            'date_created' => '2026-12-04T08:46:59.000-04:00',
+            'point_of_interaction' => [
+                'transaction_data' => [
+                    'e2e_id' => 'LMORZP90G6K5ELJRNEGJ46',
+                    'transaction_id' => 'LMORZP90G6K5ELJRNEGJ46',
+                ],
+            ],
+        ]);
+
+        $this->assertInstanceOf(PaymentSync::class, $sync);
+        $this->assertSame('193270188066', (string) $sync->external_id);
+        $this->assertSame('LMORZP90G6K5ELJRNEGJ46', $sync->identificationCode());
+        $this->assertTrue(
+            PaymentSync::query()->where('external_id', '193270188066')->where('team_id', $team->id)->exists(),
+        );
     }
 
     public function test_sync_command_can_limit_the_api_query_to_approved_payments(): void

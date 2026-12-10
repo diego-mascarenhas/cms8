@@ -15,6 +15,14 @@ class AssistantConversationGuideService
     ) {}
 
     /**
+     * Opening line of the team assistant. Same sentence as the Axis agent chat.
+     */
+    public function welcomeMessage(): string
+    {
+        return 'Hola. Soy el asistente del equipo. Pedime lo que necesitás con tus palabras: leads, finanzas, un mensaje, una factura, un pedido, publicidad…';
+    }
+
+    /**
      * @return array{title: string, copy: string, flow_routing_key: string|null, items: list<array{label: string, message: string}>, placeholders: list<string>}
      */
     public function forTeam(?int $teamId, ?string $flowRoutingKey = null, ?string $teamName = null, ?string $nextExample = null): array
