@@ -6,7 +6,9 @@ use App\Models\Team;
 use App\Services\Billing\MercadoPagoPaymentSyncUpserter;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 
 class SyncMercadoPagoPaymentsCommand extends Command
@@ -20,7 +22,7 @@ class SyncMercadoPagoPaymentsCommand extends Command
                             {--to= : Payment created to (Y-m-d)}
                             {--dry-run : Preview without writing}';
 
-    protected $description = 'Sync Mercado Pago payments into payment_syncs (staging; run payment-syncs:import-mercadopago next)';
+    protected $description = 'Sync Mercado Pago payments into payment_syncs. Each run continues through the date window so older payments are not skipped.';
 
     public function __construct(
         private readonly MercadoPagoPaymentSyncUpserter $upserter,
@@ -77,100 +79,54 @@ class SyncMercadoPagoPaymentsCommand extends Command
                 continue;
             }
 
-            $offset = 0;
+            $statusFilter = strtolower(trim((string) $this->option('status')));
+            $cursorKey = $this->cursorKey((int) $team->id, $beginDate, $endDate, $statusFilter);
+            $cursor = $dryRun ? 0 : max(0, (int) Cache::get($cursorKey, 0));
             $pageSize = min(50, $maxPerTeam);
             $upserted = 0;
             $skipped = 0;
             $scanned = 0;
 
-            while ($upserted < $maxPerTeam)
+            if ($cursor > 0)
             {
-                $query = [
-                    'sort' => 'date_created',
-                    'criteria' => 'desc',
-                    'range' => 'date_created',
-                    'begin_date' => $beginDate,
-                    'end_date' => $endDate,
-                    'limit' => $pageSize,
-                    'offset' => $offset,
-                ];
+                $this->syncPages(
+                    $team,
+                    $token,
+                    $beginDate,
+                    $endDate,
+                    $statusFilter,
+                    0,
+                    50,
+                    50,
+                    $dryRun,
+                    $upserted,
+                    $skipped,
+                    $scanned,
+                    $cursor,
+                    false,
+                );
+            }
 
-                $status = strtolower(trim((string) $this->option('status')));
-                if ($status !== '')
-                {
-                    $query['status'] = $status;
-                }
+            $finishedWindow = $this->syncPages(
+                $team,
+                $token,
+                $beginDate,
+                $endDate,
+                $statusFilter,
+                $cursor,
+                $pageSize,
+                $maxPerTeam,
+                $dryRun,
+                $upserted,
+                $skipped,
+                $scanned,
+                $cursor,
+                true,
+            );
 
-                $response = Http::withToken($token)
-                    ->acceptJson()
-                    ->timeout(30)
-                    ->get('https://api.mercadopago.com/v1/payments/search', $query);
-
-                if (! $response->successful())
-                {
-                    $this->error("Team {$team->id}: Mercado Pago API error HTTP {$response->status()} — {$response->body()}");
-
-                    break;
-                }
-
-                $payload = $response->json();
-                $results = is_array($payload) ? ($payload['results'] ?? []) : [];
-                if (! is_array($results) || $results === [])
-                {
-                    break;
-                }
-
-                foreach ($results as $row)
-                {
-                    if ($upserted >= $maxPerTeam)
-                    {
-                        break 2;
-                    }
-
-                    if (! is_array($row))
-                    {
-                        $skipped++;
-
-                        continue;
-                    }
-
-                    $scanned++;
-                    $paymentId = trim((string) ($row['id'] ?? ''));
-                    if ($paymentId === '')
-                    {
-                        $skipped++;
-
-                        continue;
-                    }
-
-                    if ($dryRun)
-                    {
-                        $status = (string) ($row['status'] ?? '');
-                        $this->line("[dry-run] team={$team->id} payment={$paymentId} status={$status}");
-                        $upserted++;
-
-                        continue;
-                    }
-
-                    $sync = $this->upserter->upsertFromPayload((int) $team->id, $row);
-                    if ($sync === null)
-                    {
-                        $skipped++;
-
-                        continue;
-                    }
-
-                    $upserted++;
-                }
-
-                $paging = is_array($payload) ? ($payload['paging'] ?? []) : [];
-                $total = (int) ($paging['total'] ?? 0);
-                $offset += count($results);
-
-                if ($offset >= $total || count($results) < $pageSize)
-                {
-                    break;
-                }
+            if (! $dryRun)
+            {
+                Cache::put($cursorKey, $finishedWindow ? 0 : $cursor, now()->addDays(7));
             }
 
             $globalUpserted += $upserted;
@@ -185,6 +141,194 @@ class SyncMercadoPagoPaymentsCommand extends Command
         $this->line('Run payment-syncs:import-mercadopago to create payments for the finance dashboard.');
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Walk Mercado Pago search pages. When $advanceCursor is true, $cursor moves
+     * to the next unprocessed offset and the method returns true once the window is done.
+     */
+    private function syncPages(
+        Team $team,
+        string $token,
+        string $beginDate,
+        string $endDate,
+        string $statusFilter,
+        int $offset,
+        int $pageSize,
+        int $maxRows,
+        bool $dryRun,
+        int &$upserted,
+        int &$skipped,
+        int &$scanned,
+        int &$cursor,
+        bool $advanceCursor,
+    ): bool {
+        $processed = 0;
+
+        while ($processed < $maxRows)
+        {
+            $page = $this->fetchPage($team, $token, $beginDate, $endDate, $statusFilter, $offset, $pageSize);
+            if ($page === null)
+            {
+                return false;
+            }
+
+            $results = $page['results'];
+            if ($results === [])
+            {
+                return true;
+            }
+
+            foreach ($results as $index => $row)
+            {
+                if ($processed >= $maxRows)
+                {
+                    if ($advanceCursor)
+                    {
+                        $cursor = $offset + $index;
+                    }
+
+                    return false;
+                }
+
+                $processed++;
+                $this->upsertRow($team, $row, $dryRun, $upserted, $skipped, $scanned);
+            }
+
+            $offset += count($results);
+            if ($advanceCursor)
+            {
+                $cursor = $offset;
+            }
+
+            $total = $page['total'];
+
+            if ($offset >= $total || count($results) < $pageSize)
+            {
+                if ($advanceCursor)
+                {
+                    $cursor = 0;
+                }
+
+                return true;
+            }
+        }
+
+        if ($advanceCursor)
+        {
+            $cursor = $offset;
+        }
+
+        return false;
+    }
+
+    /**
+     * @return array{results: list<array<string, mixed>>, total: int}|null
+     */
+    private function fetchPage(
+        Team $team,
+        string $token,
+        string $beginDate,
+        string $endDate,
+        string $statusFilter,
+        int $offset,
+        int $pageSize,
+    ): ?array {
+        $query = [
+            'sort' => 'date_created',
+            'criteria' => 'desc',
+            'range' => 'date_created',
+            'begin_date' => $beginDate,
+            'end_date' => $endDate,
+            'limit' => $pageSize,
+            'offset' => $offset,
+        ];
+
+        if ($statusFilter !== '')
+        {
+            $query['status'] = $statusFilter;
+        }
+
+        $response = Http::withToken($token)
+            ->acceptJson()
+            ->timeout(30)
+            ->get('https://api.mercadopago.com/v1/payments/search', $query);
+
+        if (! $response->successful())
+        {
+            $this->error("Team {$team->id}: Mercado Pago API error HTTP {$response->status()} — {$response->body()}");
+
+            return null;
+        }
+
+        $payload = $response->json();
+        $results = is_array($payload) ? ($payload['results'] ?? []) : [];
+        $results = is_array($results) ? array_values(array_filter($results, 'is_array')) : [];
+        $paging = is_array($payload) ? ($payload['paging'] ?? []) : [];
+
+        return [
+            'results' => $results,
+            'total' => (int) ($paging['total'] ?? count($results)),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     */
+    private function upsertRow(
+        Team $team,
+        array $row,
+        bool $dryRun,
+        int &$upserted,
+        int &$skipped,
+        int &$scanned,
+    ): void {
+        $scanned++;
+        $paymentId = trim((string) ($row['id'] ?? ''));
+        if ($paymentId === '')
+        {
+            $skipped++;
+
+            return;
+        }
+
+        if ($dryRun)
+        {
+            $status = (string) ($row['status'] ?? '');
+            $this->line("[dry-run] team={$team->id} payment={$paymentId} status={$status}");
+            $upserted++;
+
+            return;
+        }
+
+        try
+        {
+            $sync = $this->upserter->upsertFromPayload((int) $team->id, $row);
+        } catch (\Throwable $exception)
+        {
+            $skipped++;
+            Log::warning('Mercado Pago payment sync failed', [
+                'team_id' => $team->id,
+                'payment_id' => $paymentId,
+                'message' => $exception->getMessage(),
+            ]);
+
+            return;
+        }
+
+        if ($sync === null)
+        {
+            $skipped++;
+
+            return;
+        }
+
+        $upserted++;
+    }
+
+    private function cursorKey(int $teamId, string $beginDate, string $endDate, string $statusFilter): string
+    {
+        return 'mercadopago.sync.offset.'.$teamId.'.'.md5($beginDate.'|'.$endDate.'|'.$statusFilter);
     }
 
     /**

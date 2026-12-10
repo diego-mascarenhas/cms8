@@ -12,6 +12,7 @@ use Database\Seeders\EnterpriseStatusSeeder;
 use Database\Seeders\EnterpriseTypeSeeder;
 use Database\Seeders\PaymentTypeSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -116,6 +117,48 @@ class MercadoPagoPaymentSyncCommandTest extends TestCase
             return ($query['begin_date'] ?? null) === '2026-01-01T00:00:00.000Z'
                 && ($query['end_date'] ?? null) === '2026-01-31T23:59:59.000Z';
         });
+    }
+
+    public function test_sync_command_continues_through_older_payments_on_the_next_run(): void
+    {
+        Cache::flush();
+
+        $team = Team::factory()->create();
+        $team->setSetting('mercadopago_access_token', 'APP_USR-test-token', [
+            'group' => 'mercadopago',
+            'type' => 'password',
+            'is_encrypted' => true,
+        ]);
+
+        Http::fake(function ($request)
+        {
+            parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+            $offset = (int) ($query['offset'] ?? 0);
+            $rows = [
+                0 => $this->paymentRow(900001, 'Nuevo'),
+                1 => $this->paymentRow(900002, 'Anterior'),
+            ];
+
+            return Http::response([
+                'paging' => ['total' => 2, 'limit' => 1, 'offset' => $offset],
+                'results' => isset($rows[$offset]) ? [$rows[$offset]] : [],
+            ], 200);
+        });
+
+        $this->artisan('mercadopago:sync-payments', [
+            '--team_id' => $team->id,
+            '--limit' => 1,
+        ])->assertSuccessful();
+
+        $this->assertNotNull(PaymentSync::query()->where('external_id', '900001')->first());
+        $this->assertNull(PaymentSync::query()->where('external_id', '900002')->first());
+
+        $this->artisan('mercadopago:sync-payments', [
+            '--team_id' => $team->id,
+            '--limit' => 1,
+        ])->assertSuccessful();
+
+        $this->assertNotNull(PaymentSync::query()->where('external_id', '900002')->first());
     }
 
     public function test_import_command_creates_payment_from_sync(): void
@@ -235,5 +278,21 @@ class MercadoPagoPaymentSyncCommandTest extends TestCase
             ->assertJsonFragment(['message' => 'El valor guardado parece la Public Key (formato UUID), no el Access Token. En Credenciales de producción copia el Access Token (segundo campo, debajo de Public Key) y guárdalo antes de probar.']);
 
         Http::assertNothingSent();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function paymentRow(int $id, string $description): array
+    {
+        return [
+            'id' => $id,
+            'status' => 'approved',
+            'currency_id' => 'ARS',
+            'transaction_amount' => 10,
+            'transaction_amount_refunded' => 0,
+            'description' => $description,
+            'date_created' => '2026-12-01T10:00:00.000-03:00',
+        ];
     }
 }

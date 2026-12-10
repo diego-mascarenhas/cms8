@@ -4,7 +4,9 @@ namespace App\Services\Billing;
 
 use App\Models\PaymentSync;
 use Carbon\Carbon;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 
 class MercadoPagoPaymentSyncUpserter
 {
@@ -62,27 +64,91 @@ class MercadoPagoPaymentSyncUpserter
             is_array($existing?->raw_payload) ? $existing->raw_payload : [],
         );
 
-        return PaymentSync::query()->updateOrCreate(
-            [
-                'team_id' => $teamId,
-                'provider' => 'mercadopago',
-                'external_id' => $externalId,
-            ],
-            [
-                'customer_id' => $customerId,
-                'customer_email' => $customerEmail,
-                'status' => $status !== '' ? $status : null,
-                'currency' => $currency !== '' ? $currency : 'ARS',
-                'amount_cents' => $amountCents,
-                'amount_refunded_cents' => $refundedCents,
-                'amount_net_cents' => $netCents,
-                'invoice_external_id' => $invoiceExternalId,
-                'description' => $description,
-                'charge_created_at' => $createdAt,
-                'last_synced_at' => now(),
-                'raw_payload' => $rawPayload,
-            ],
-        );
+        $attributes = [
+            'customer_id' => $customerId,
+            'customer_email' => $customerEmail,
+            'status' => $status !== '' ? $status : null,
+            'currency' => $currency !== '' ? $currency : 'ARS',
+            'amount_cents' => $amountCents,
+            'amount_refunded_cents' => $refundedCents,
+            'amount_net_cents' => $netCents,
+            'invoice_external_id' => $invoiceExternalId,
+            'description' => $description,
+            'charge_created_at' => $createdAt,
+            'last_synced_at' => now(),
+            'raw_payload' => $rawPayload,
+        ];
+
+        try
+        {
+            return $this->persist($teamId, $externalId, $attributes);
+        } catch (UniqueConstraintViolationException $exception)
+        {
+            if (! $this->isPrimaryKeyConflict($exception))
+            {
+                throw $exception;
+            }
+
+            $this->realignIdSequence();
+
+            return $this->persist($teamId, $externalId, $attributes);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function persist(int $teamId, string $externalId, array $attributes): PaymentSync
+    {
+        return DB::transaction(function () use ($teamId, $externalId, $attributes): PaymentSync
+        {
+            return PaymentSync::query()->updateOrCreate(
+                [
+                    'team_id' => $teamId,
+                    'provider' => 'mercadopago',
+                    'external_id' => $externalId,
+                ],
+                $attributes,
+            );
+        });
+    }
+
+    private function isPrimaryKeyConflict(UniqueConstraintViolationException $exception): bool
+    {
+        $message = $exception->getMessage();
+
+        return str_contains($message, 'payment_syncs_pkey')
+            || str_contains($message, 'payment_syncs.id');
+    }
+
+    /**
+     * A restored database can leave the id sequence behind MAX(id), so the next insert collides.
+     */
+    private function realignIdSequence(): void
+    {
+        $driver = DB::connection()->getDriverName();
+
+        if ($driver === 'pgsql')
+        {
+            DB::statement("SELECT setval('payment_syncs_id_seq', (SELECT COALESCE(MAX(id), 1) FROM payment_syncs))");
+
+            return;
+        }
+
+        if ($driver !== 'sqlite')
+        {
+            return;
+        }
+
+        $max = (int) DB::table('payment_syncs')->max('id');
+        $updated = DB::table('sqlite_sequence')->where('name', 'payment_syncs')->update(['seq' => $max]);
+        if ($updated === 0)
+        {
+            DB::table('sqlite_sequence')->insert([
+                'name' => 'payment_syncs',
+                'seq' => $max,
+            ]);
+        }
     }
 
     /**
