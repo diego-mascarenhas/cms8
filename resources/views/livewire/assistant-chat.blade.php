@@ -70,27 +70,8 @@
                 $nextTick(() => document.getElementById('assistant-chat-input')?.focus());
             }"
         >
-            {{-- Welcome box: always visible --}}
             @if(count($messages) === 0)
-                <div class="mb-3" x-data="{ step: 'waiting' }" x-init="setTimeout(() => step = 'welcome', 2000); setTimeout(() => step = 'ready', 4500)">
-                    <div class="d-flex justify-content-start mb-3">
-                        <div class="bg-label-primary rounded p-3 shadow-sm me-md-5" style="max-width: 85%;">
-                            <p class="mb-0 small text-body" x-show="step === 'waiting'" x-transition style="display: none;">...</p>
-                            <p class="mb-1 fw-medium text-body" x-show="step === 'welcome' || step === 'ready'" x-transition style="display: none;">{{ __('¡Bienvenido!') }}</p>
-                            <p class="mb-0 small text-body" x-show="step === 'ready'" x-transition style="display: none;">{{ __('Puedes consultarme lo que necesites, que intentaré ayudarte en lo que pueda.') }}</p>
-                        </div>
-                    </div>
-                    <div x-show="step === 'welcome' || step === 'ready'" x-transition style="display: none;">
-                        @include('chat.partials.assistant-empty-suggestions-inner')
-                    </div>
-                </div>
-            @else
-                <div class="mb-3 d-flex justify-content-start">
-                    <div class="bg-label-primary rounded p-3 shadow-sm me-md-5" style="max-width: 85%;">
-                        <p class="mb-1 fw-medium text-body">{{ __('¡Bienvenido!') }}</p>
-                        <p class="mb-0 small text-body">{{ __('Puedes consultarme lo que necesites, que intentaré ayudarte en lo que pueda.') }}</p>
-                    </div>
-                </div>
+                @include('chat.partials.assistant-empty-suggestions-inner')
             @endif
 
             @if(count($messages) > 0)
@@ -140,7 +121,7 @@
                     <button type="button" class="btn btn-icon flex-shrink-0 me-2 waves-effect waves-light" onclick="document.getElementById('assistant-chat-image').click()" title="{{ __('Adjuntar archivo') }}" aria-label="{{ __('Adjuntar archivo') }}" @if($loading) disabled @endif>
                         <i class="ti ti-paperclip ti-sm"></i>
                     </button>
-                    <input type="text" id="assistant-chat-input" class="form-control flex-grow-1" wire:model="input" placeholder="{{ __('Escribe tu mensaje...') }}" @if($loading) disabled @endif>
+                    <input type="text" id="assistant-chat-input" class="form-control flex-grow-1" wire:model="input" placeholder="{{ __('Mensaje') }}" @if($loading) disabled @endif>
                     <button type="submit" class="btn btn-primary btn-icon flex-shrink-0" @if($loading) disabled @endif aria-label="{{ __('Enviar') }}">
                         <span wire:loading.remove wire:target="sendMessage"><i class="ti ti-send"></i></span>
                         <span wire:loading wire:target="sendMessage" class="spinner-border spinner-border-sm" role="status"></span>

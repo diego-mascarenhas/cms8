@@ -65,6 +65,31 @@ class AssistantToolExposureTest extends TestCase
         );
         $this->assertNotContains('get_account_report', $names);
         $this->assertNotContains('create_message', $names);
+        $this->assertNotContains('list_invoices', $names);
+    }
+
+    public function test_staff_panel_keeps_invoice_tools_inside_a_sales_flow(): void
+    {
+        $role = Role::firstOrCreate(['name' => 'admin']);
+        $user = User::factory()->create();
+        $team = Team::factory()->create(['user_id' => $user->id]);
+        $user->teams()->attach($team->id, ['role' => 'admin']);
+        $user->assignRole($role);
+
+        $authorization = app(AssistantToolAuthorizationService::class);
+        $names = $authorization->exposedToolNames(
+            $this->definedNames(),
+            $user,
+            (int) $team->id,
+            false,
+            'products:assistant_embudo',
+            false,
+        );
+
+        $this->assertContains('list_invoices', $names);
+        $this->assertContains('get_invoice_summary', $names);
+        $this->assertTrue($authorization->messageAsksForTeamOperations('Qué facturas hay impagas de la semana pasada?'));
+        $this->assertFalse($authorization->messageAsksForTeamOperations('Hola, qué venden'));
     }
 
     public function test_whatsapp_customer_thread_without_flow_omits_staff_crm(): void

@@ -14,38 +14,26 @@ class ChatAssistantEmptySuggestionsTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_assistant_view_shows_module_suggestion_buttons_when_history_empty(): void
+    public function test_assistant_view_shows_the_same_root_suggestions_as_the_agent_sidebar(): void
     {
-        [$user, $team] = $this->assistantUser();
-        $this->enableTeamModules($team, ['contacts', 'tasks']);
+        [$user] = $this->assistantUser();
 
         $response = $this->actingAs($user)->get(route('chat.index', ['view' => 'assistant']));
 
         $response->assertOk();
         $response->assertSee('id="assistant-suggestions-source"', false);
-        $response->assertSee('data-prompt=', false);
-        $response->assertSee('>Crear contacto<', false);
-        $response->assertSee('>Crear tarea<', false);
-    }
-
-    public function test_assistant_view_hides_suggestions_for_inactive_team_modules(): void
-    {
-        [$user, $team] = $this->assistantUser();
-        $this->enableTeamModules($team, ['contacts', 'tickets', 'campaigns']);
-
-        foreach (['tickets', 'campaigns'] as $moduleKey)
-        {
-            $team->disableModule($moduleKey);
-        }
-
-        $team->unsetRelation('modules');
-
-        $response = $this->actingAs($user)->get(route('chat.index', ['view' => 'assistant']));
-
-        $response->assertOk();
-        $response->assertSee('>Crear contacto<', false);
-        $response->assertDontSee('>Abrir ticket<', false);
-        $response->assertDontSee('>Listar campañas<', false);
+        $response->assertSee('Hola. Soy el asistente del equipo. Pedime lo que necesitás con tus palabras: leads, finanzas, un mensaje, una factura, un pedido, publicidad…', false);
+        $response->assertSee('La operativa del día, en una frase.', false);
+        $response->assertDontSee('¡Bienvenido!', false);
+        $response->assertSee('>Cargar una factura<', false);
+        $response->assertSee('>Mostrar productos<', false);
+        $response->assertSee('>Informe de finanzas<', false);
+        $response->assertSee('>Leads y seguimiento<', false);
+        $response->assertSee('>Escribirle a un cliente<', false);
+        $response->assertSee('>Resumir una charla<', false);
+        $response->assertSee('>Agendar cita o actividad<', false);
+        $response->assertSee('data-prompt="Quiero cargar una factura de un proveedor"', false);
+        $response->assertDontSee('>Crear contacto<', false);
     }
 
     /**

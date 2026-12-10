@@ -299,6 +299,60 @@ class AssistantToolAuthorizationService
         return $this->usesCustomerAssistantPrompts($user, $teamId);
     }
 
+    /**
+     * Panel staff keep invoice, task, and CRM tools even if a sales flow is sticky.
+     * WhatsApp customers and limited roles stay on the catalog allowlist.
+     */
+    public function staffPanelKeepsOperationalTools(bool $whatsappCustomerThread, ?User $user, int $teamId): bool
+    {
+        if ($whatsappCustomerThread || ! $user instanceof User)
+        {
+            return false;
+        }
+
+        return $this->hasFullAssistantToolAccess($user, $teamId);
+    }
+
+    /**
+     * Admin questions about the current team's records, not a shop follow-up.
+     */
+    public function messageAsksForTeamOperations(string $message): bool
+    {
+        $normalized = mb_strtolower(trim($message));
+        if ($normalized === '')
+        {
+            return false;
+        }
+
+        $needles = [
+            'factura',
+            'impaga',
+            'vencida',
+            'cobranza',
+            'nos deben',
+            'tarea',
+            'ticket',
+            'contacto',
+            'proyecto',
+            'calendario',
+            'agenda',
+            'hosting',
+            'campaña',
+            'campana',
+            'saldo',
+        ];
+
+        foreach ($needles as $needle)
+        {
+            if (str_contains($normalized, $needle))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function isCatalogSalesRoutingKey(?string $routingKey): bool
     {
         $key = strtolower(trim((string) $routingKey));
@@ -335,7 +389,7 @@ class AssistantToolAuthorizationService
             $names = array_values(array_filter($names, fn (string $name) => $name !== 'send_whatsapp_message'));
         }
 
-        if ($this->isCatalogSalesRoutingKey($flowRoutingKey))
+        if ($this->isCatalogSalesRoutingKey($flowRoutingKey) && ! $this->staffPanelKeepsOperationalTools($whatsappCustomerThread, $user, $teamId))
         {
             $allowed = self::WHATSAPP_CART_TOOLS;
             if ($whatsappCustomerThread || str_contains(strtolower((string) $flowRoutingKey), 'assistant_embudo'))
