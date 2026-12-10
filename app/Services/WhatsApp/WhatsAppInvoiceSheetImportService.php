@@ -175,26 +175,21 @@ class WhatsAppInvoiceSheetImportService
 
     private function userCanImportInvoicesForTeam(User $user, int $teamId): bool
     {
-        if ($user->can('invoice.store'))
-        {
-            return true;
-        }
-
         $team = Team::withoutGlobalScopes()->find($teamId);
-        if ($team !== null && (int) $team->user_id === (int) $user->id)
+
+        if ($team !== null && $user->actsAsClientOnTeam($team))
+        {
+            return false;
+        }
+
+        if ($user->hasRoleOnTeam($team, ['root', 'admin', 'editor']))
         {
             return true;
         }
 
-        if ($user->hasRole(['admin', 'root']))
-        {
-            return true;
-        }
-
-        $membership = $user->teams()->where('teams.id', $teamId)->first();
-        $pivotRole = strtolower((string) ($membership?->pivot?->role ?? ''));
-
-        return in_array($pivotRole, ['admin', 'editor'], true);
+        return $team !== null
+            && (int) $user->current_team_id === (int) $team->id
+            && $user->can('invoice.store');
     }
 
     private function bodyHasInvoiceStorePrefix(string $body): bool

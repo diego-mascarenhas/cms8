@@ -131,30 +131,26 @@ class WhatsAppTaskSheetImportService
     }
 
     /**
-     * Team owners, Jetstream team admins/editors, and Spatie admin/root can import even without task.store on the user.
+     * Team owners and admins/editors of this team can import even without task.store.
+     * A global Spatie admin who is only a client here cannot.
      */
     private function userCanImportTasksForTeam(User $user, int $teamId): bool
     {
-        if ($user->can('task.store'))
-        {
-            return true;
-        }
-
         $team = Team::withoutGlobalScopes()->find($teamId);
-        if ($team !== null && (int) $team->user_id === (int) $user->id)
+
+        if ($team !== null && $user->actsAsClientOnTeam($team))
+        {
+            return false;
+        }
+
+        if ($user->hasRoleOnTeam($team, ['root', 'admin', 'editor']))
         {
             return true;
         }
 
-        if ($user->hasRole(['admin', 'root']))
-        {
-            return true;
-        }
-
-        $membership = $user->teams()->where('teams.id', $teamId)->first();
-        $pivotRole = strtolower((string) ($membership?->pivot?->role ?? ''));
-
-        return in_array($pivotRole, ['admin', 'editor'], true);
+        return $team !== null
+            && (int) $user->current_team_id === (int) $team->id
+            && $user->can('task.store');
     }
 
     /**

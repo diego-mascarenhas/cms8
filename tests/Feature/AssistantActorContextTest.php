@@ -109,6 +109,16 @@ class AssistantActorContextTest extends TestCase
 
         $this->assertTrue($context->limitedToolset);
         $this->assertTrue($context->whatsappInboundCustomerPrompts);
+
+        $foreignOwner->teams()->attach($salesTeam->id, ['role' => 'client']);
+        $foreignOwner->unsetRelation('teams');
+        $this->assertTrue($foreignOwner->actsAsClientOnTeam($salesTeam));
+        $this->assertSame('admin', $foreignOwner->roleOnTeam($foreignTeam));
+        $this->assertSame('client', $foreignOwner->roleOnTeam($salesTeam));
+        $this->assertFalse($foreignOwner->isStaffOnTeam($salesTeam));
+        $this->assertTrue($foreignOwner->isStaffOnTeam($foreignTeam));
+        $this->assertFalse($auth->hasFullAssistantToolAccess($foreignOwner->fresh(), (int) $salesTeam->id));
+        $this->assertTrue($auth->hasFullAssistantToolAccess($foreignOwner->fresh(), (int) $foreignTeam->id));
     }
 
     public function test_guest_without_calendar_gets_customer_assistant_prompts(): void

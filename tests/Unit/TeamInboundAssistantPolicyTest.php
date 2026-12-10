@@ -221,6 +221,11 @@ class TeamInboundAssistantPolicyTest extends TestCase
 
         $this->assertFalse($policy->inboundSenderIsTeamAdministrator($foreignOwner, (int) $salesTeam->id));
 
+        $foreignOwner->teams()->attach($salesTeam->id, ['role' => 'client']);
+        $foreignOwner->unsetRelation('teams');
+        $this->assertFalse($policy->inboundSenderIsTeamAdministrator($foreignOwner->fresh(), (int) $salesTeam->id));
+        $this->assertTrue($policy->inboundSenderIsTeamAdministrator($foreignOwner->fresh(), (int) $foreignTeam->id));
+
         config([
             'humano_pricing.plan_access_team_ids' => [],
             'humano_pricing.require_paid_plan_for_ai' => false,
