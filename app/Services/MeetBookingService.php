@@ -110,8 +110,22 @@ class MeetBookingService
             ]);
         }
 
+        $team = Team::query()->find($teamId);
+        if (! $team instanceof Team)
+        {
+            throw ValidationException::withMessages([
+                'website' => 'Configurá la página web del negocio para abrir la sala.',
+            ]);
+        }
+
         $contact = $this->guestContact($teamId, $name, $email);
-        $url = MeetRoomLink::forNewRoom();
+        $url = MeetRoomLink::forNewRoom($team);
+        if ($url === null)
+        {
+            throw ValidationException::withMessages([
+                'website' => 'Configurá la página web del negocio para abrir la sala.',
+            ]);
+        }
         $event = CalendarEvent::withoutGlobalScopes()->create([
             'team_id' => $teamId,
             'title' => 'Videollamada '.$contact->name,

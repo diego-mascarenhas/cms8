@@ -44,7 +44,7 @@ class MeetKnockService
         $id = bin2hex(random_bytes(8));
         $token = bin2hex(random_bytes(16));
         $room = MeetRoomLink::slug();
-        $appBase = $this->appUrl($appUrl);
+        $appBase = $this->appUrl($team, $appUrl);
         $knock = [
             'id' => $id,
             'token' => $token,
@@ -196,23 +196,29 @@ class MeetKnockService
      */
     private function joinUrl(array $knock): string
     {
-        $base = rtrim((string) ($knock['app_url'] ?? config('services.revisionalpha.url')), '/');
+        $base = rtrim((string) ($knock['app_url'] ?? ''), '/');
 
         return $base.'/meet/'.$knock['room'].'?entrar='.$knock['token'];
     }
 
-    private function appUrl(?string $appUrl): string
+    private function appUrl(Team $team, ?string $appUrl): string
     {
         $appUrl = rtrim(trim((string) $appUrl), '/');
         $scheme = strtolower((string) parse_url($appUrl, PHP_URL_SCHEME));
         $host = (string) parse_url($appUrl, PHP_URL_HOST);
 
-        if (! in_array($scheme, ['http', 'https'], true) || $host === '')
+        if (in_array($scheme, ['http', 'https'], true) && $host !== '')
         {
-            return rtrim((string) config('services.revisionalpha.url'), '/');
+            return $appUrl;
         }
 
-        return $appUrl;
+        $site = $team->publicSiteUrl();
+        if ($site === null)
+        {
+            throw new RuntimeException('Configurá la página web del negocio para abrir la sala.');
+        }
+
+        return $site;
     }
 
     /**

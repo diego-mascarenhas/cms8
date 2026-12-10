@@ -13,7 +13,14 @@ class AppCalendarDatePickerUiTest extends TestCase
     public function test_calendar_event_form_renders_kanban_style_date_pickers(): void
     {
         $user = User::factory()->withPersonalTeam()->create();
-        $user->forceFill(['current_team_id' => $user->ownedTeams()->first()->id])->save();
+        $team = $user->ownedTeams()->first();
+        $user->forceFill(['current_team_id' => $team->id])->save();
+        $team->setSetting('business_config', [
+            'business_website' => 'https://cliente.test',
+        ], [
+            'type' => 'json',
+            'group' => 'business-config',
+        ]);
 
         $this->actingAs($user)
             ->get(route('app-calendar'))
@@ -23,7 +30,7 @@ class AppCalendarDatePickerUiTest extends TestCase
             ->assertSee(__('Selecciona una fecha'), false)
             ->assertSee('ti-calendar', false)
             ->assertSee('id="eventMeetRoom"', false)
-            ->assertSee('data-meet-base="'.rtrim((string) config('services.revisionalpha.meet_url'), '/').'"', false)
+            ->assertSee('data-meet-base="https://cliente.test/meet"', false)
             ->assertSee('Abrir sala', false);
     }
 }

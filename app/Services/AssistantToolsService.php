@@ -5024,9 +5024,10 @@ class AssistantToolsService
         }
 
         $allDay = (bool) ($input['all_day'] ?? false);
+        $team = Team::query()->find($teamId);
         $url = isset($input['url']) && trim((string) $input['url']) !== ''
             ? trim((string) $input['url'])
-            : ($allDay ? null : MeetRoomLink::forNewRoom());
+            : ($allDay || ! $team instanceof Team ? null : MeetRoomLink::forNewRoom($team));
 
         $event = CalendarEvent::withoutGlobalScopes()->create([
             'team_id' => $teamId,

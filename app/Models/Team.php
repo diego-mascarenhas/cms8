@@ -930,6 +930,40 @@ class Team extends JetstreamTeam
         return static::normalizePublicShopDomain($website);
     }
 
+    public function publicSiteUrl(): ?string
+    {
+        $website = trim((string) ($this->getDecodedBusinessConfig()['business_website'] ?? ''));
+        if ($website === '')
+        {
+            return null;
+        }
+
+        if (! preg_match('#^https?://#i', $website))
+        {
+            $website = 'https://'.$website;
+        }
+
+        $parts = parse_url($website);
+        if (! is_array($parts) || empty($parts['host']))
+        {
+            return null;
+        }
+
+        $scheme = strtolower((string) $parts['scheme']);
+        if (! in_array($scheme, ['http', 'https'], true))
+        {
+            return null;
+        }
+
+        $origin = $scheme.'://'.strtolower((string) $parts['host']);
+        if (! empty($parts['port']))
+        {
+            $origin .= ':'.$parts['port'];
+        }
+
+        return $origin;
+    }
+
     /**
      * URL segment from business_config.business_name (fallback: team name) for the public store path.
      * Preferred over website host when building canonical catalog URLs.
