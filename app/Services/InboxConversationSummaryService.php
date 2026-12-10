@@ -27,7 +27,7 @@ You write a CRM follow-up digest from the contact's conversations across channel
 
 The thread is a compact TOON table under messages (columns: who, at, text). Read it in chronological order.
 
-Write summary in the message language, in short lines separated by \n. Cover the whole thread: what they asked, where it stands, and what to do next. No greeting. Do not stop mid-sentence.
+Write summary in the message language as short lines separated by \n. Each line starts with a **bold label** and the fact. Cover what they asked, where it stands, and the next step. The last line is **Siguiente paso:** followed by one action. No greeting. Do not stop mid-sentence. The summary value may contain **bold** markers. The response itself stays a JSON object.
 
 Commercial intent (intent_key), exactly one:
 buy = wants to purchase a product or service
@@ -45,7 +45,7 @@ subject = a short subject in the message language, max 80 characters. Use an emp
 reply = the message or talking points to send, in the message language, max 500 characters, ready to send.
 
 Respond with ONLY a valid JSON object, no markdown. Example:
-{"summary":"Pidió precio del plan.\\nPreguntó cuántos usuarios caben.\\nResponder hoy con cifras.","intent_key":"buy","channel":"whatsapp","subject":"","reply":"El plan incluye hasta 5 usuarios. Te paso el precio hoy."}
+{"summary":"**Precio.** Pidió el precio del plan.\\n**Usuarios.** Preguntó cuántos caben.\\n**Siguiente paso:** responder hoy con las cifras.","intent_key":"buy","channel":"whatsapp","subject":"","reply":"El plan incluye hasta 5 usuarios. Te paso el precio hoy."}
 PROMPT;
 
     public function __construct(
