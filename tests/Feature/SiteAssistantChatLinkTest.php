@@ -84,8 +84,8 @@ class SiteAssistantChatLinkTest extends TestCase
 
             return $mail->hasTo('ana.nueva@example.com')
                 && str_starts_with($mail->url, 'https://revisionalpha.test/asistente/continuar/')
-                && str_contains($html, 'https://revisionalpha.com/assets/revision-alpha-new-logo-color.svg')
-                && str_contains($html, 'https://revisionalpha.com/assets/revision-alpha-new-logo-blanco-y-rojo.svg')
+                && str_contains($html, 'https://revisionalpha.com/assets/img/revision-alpha-new-logo-color.png')
+                && str_contains($html, 'https://revisionalpha.com/assets/img/logo-footer-email.png')
                 && ! str_contains($html, 'revision-alpha-email-footer.png')
                 && ! str_contains($html, 'revisionalpha.test/assets/');
         });

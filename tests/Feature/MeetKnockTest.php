@@ -112,8 +112,8 @@ class MeetKnockTest extends TestCase
             $html = $mail->render();
 
             return $mail->joinUrl === 'https://revisionalpha.com/meet/'.$created['room'].'?entrar='.$created['token']
-                && str_contains($html, 'https://revisionalpha.com/assets/revision-alpha-new-logo-color.svg')
-                && str_contains($html, 'https://revisionalpha.com/assets/revision-alpha-new-logo-blanco-y-rojo.svg')
+                && str_contains($html, 'https://revisionalpha.com/assets/img/revision-alpha-new-logo-color.png')
+                && str_contains($html, 'https://revisionalpha.com/assets/img/logo-footer-email.png')
                 && ! str_contains($html, 'revision-alpha-email-footer.png')
                 && ! str_contains($html, 'revisionalpha.test/assets/');
         });
