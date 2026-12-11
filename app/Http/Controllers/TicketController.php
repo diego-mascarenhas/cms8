@@ -49,6 +49,18 @@ class TicketController extends Controller
             return redirect()->route('error-without-team');
         }
 
+        $existing = Ticket::recentOpenMatch(
+            (int) $team->id,
+            (int) $request->user()->id,
+            (string) $request->subject,
+            (string) $request->description,
+        );
+        if ($existing instanceof Ticket)
+        {
+            return redirect()->route('ticket.show', $existing->id)
+                ->with('success', __('tickets.Ticket created successfully.'));
+        }
+
         $ticket = Ticket::create([
             'team_id' => $team->id,
             'user_id' => $request->user()->id,

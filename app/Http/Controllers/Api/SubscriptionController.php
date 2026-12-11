@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\UpdateSubscriptionClientRequest;
 use App\Http\Requests\Api\UpdateSubscriptionMetadataRequest;
 use App\Http\Requests\UpdateSubscriptionServiceCategoryRequest;
 use App\Models\Contact;
@@ -12,6 +13,7 @@ use App\Models\Service;
 use App\Models\ServiceSync;
 use App\Services\Billing\ServiceCategoryAssignmentService;
 use App\Services\Billing\ServiceSyncImporter;
+use App\Services\Billing\SubscriptionClientLinker;
 use App\Services\Finance\ServiceCategoryOptionsService;
 use App\Services\Hosting\HostingPlanCatalog;
 use App\Services\Hosting\HostingSubscriptionSync;
@@ -299,6 +301,42 @@ class SubscriptionController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'La metadata quedó actualizada.',
+            'data' => $this->present($sync, true),
+        ]);
+    }
+
+    public function updateClient(UpdateSubscriptionClientRequest $request, string $id, SubscriptionClientLinker $linker): JsonResponse
+    {
+        $sync = $this->findForUser($request, $id);
+
+        if ($sync instanceof JsonResponse)
+        {
+            return $sync;
+        }
+
+        $enterpriseId = $request->validated('enterprise_id');
+
+        try
+        {
+            $sync = $linker->link(
+                $request->user(),
+                $sync,
+                $enterpriseId !== null ? (int) $enterpriseId : null,
+            );
+        } catch (RuntimeException $exception)
+        {
+            return response()->json([
+                'success' => false,
+                'message' => $exception->getMessage(),
+            ], 422);
+        }
+
+        $sync = $sync->fresh()->load('enterprise:id,name,code') ?? $sync;
+        $this->hydrateClientEnterprises(collect([$sync]));
+
+        return response()->json([
+            'success' => true,
+            'message' => $enterpriseId !== null ? 'Cliente actualizado.' : 'Cliente desvinculado.',
             'data' => $this->present($sync, true),
         ]);
     }

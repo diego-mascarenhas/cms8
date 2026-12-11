@@ -648,6 +648,7 @@ Route::middleware('auth.api')->group(function ()
     Route::post('enterprises/{id}/billing/confirm', [\App\Http\Controllers\Api\EnterpriseBillingController::class, 'confirm'])->whereNumber('id');
     Route::post('enterprises/{id}/billing/default', [\App\Http\Controllers\Api\EnterpriseBillingController::class, 'choose'])->whereNumber('id');
     Route::patch('enterprises/{id}/contacts/{contactId}', [\App\Http\Controllers\Api\EnterpriseController::class, 'updateContactRole'])->whereNumber(['id', 'contactId']);
+    Route::post('enterprises/{id}/contacts/{contactId}/access', [\App\Http\Controllers\Api\EnterpriseController::class, 'updateContactAccess'])->whereNumber(['id', 'contactId']);
     Route::delete('enterprises/{id}/contacts/{contactId}', [\App\Http\Controllers\Api\EnterpriseController::class, 'detachContact'])->whereNumber(['id', 'contactId']);
     Route::get('enterprises/{id}', [\App\Http\Controllers\Api\EnterpriseController::class, 'show']);
     Route::get('subscriptions', [ApiSubscriptionController::class, 'index']);
@@ -669,6 +670,7 @@ Route::middleware('auth.api')->group(function ()
     Route::post('domains/register', [\App\Http\Controllers\Api\DomainRegistrationController::class, 'register']);
     Route::get('subscriptions/{id}', [ApiSubscriptionController::class, 'show'])->whereNumber('id');
     Route::patch('subscriptions/{id}/metadata', [ApiSubscriptionController::class, 'updateMetadata'])->whereNumber('id');
+    Route::patch('subscriptions/{id}/client', [ApiSubscriptionController::class, 'updateClient'])->whereNumber('id');
     Route::patch('subscriptions/{id}/service-category', [ApiSubscriptionController::class, 'updateServiceCategory'])->whereNumber('id');
     Route::get('search', [WebContactController::class, 'search']);
 

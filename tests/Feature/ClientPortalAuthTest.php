@@ -271,9 +271,9 @@ class ClientPortalAuthTest extends TestCase
         $this->assertStringContainsString('#36f1cd', $html);
         $this->assertStringContainsString('#FF1A1D', $html);
         $this->assertStringContainsString('www.revisionalpha.com', $html);
-        $this->assertStringContainsString('revision-alpha-new-logo-color.svg', $html);
-        $this->assertStringContainsString('revision-alpha-new-logo-blanco-y-rojo.svg', $html);
-        $this->assertStringNotContainsString('logo-header-email.png', $html);
+        $this->assertStringContainsString('https://revisionalpha.com/assets/revision-alpha-new-logo-color.svg', $html);
+        $this->assertStringContainsString('https://revisionalpha.com/assets/revision-alpha-new-logo-blanco-y-rojo.svg', $html);
+        $this->assertStringNotContainsString('revision-alpha-email-footer.png', $html);
     }
 
     public function test_staff_replies_use_the_agent_name_instead_of_the_company(): void
@@ -468,5 +468,32 @@ class ClientPortalAuthTest extends TestCase
             ->getJson('/api/client/tickets')
             ->assertOk()
             ->assertJsonPath('tickets.0.subject', 'Prune local');
+    }
+
+    public function test_posting_the_same_client_ticket_twice_keeps_one_row(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create([
+            'email' => 'cliente@example.com',
+        ]);
+        $team = Team::factory()->create();
+        config(['organization.revision_alpha_team_id' => $team->id]);
+        $token = $user->createToken('idoneo-mobile')->plainTextToken;
+
+        $payload = [
+            'subject' => 'Facturas de la empresa',
+            'description' => 'Quiero ver y descargar las facturas.',
+            'priority' => 'low',
+        ];
+
+        $first = $this->withToken($token)
+            ->postJson('/api/client/tickets', $payload)
+            ->assertCreated();
+
+        $second = $this->withToken($token)
+            ->postJson('/api/client/tickets', $payload)
+            ->assertOk();
+
+        $this->assertSame($first->json('id'), $second->json('id'));
+        $this->assertSame(1, Ticket::query()->withoutGlobalScopes()->where('subject', 'Facturas de la empresa')->count());
     }
 }

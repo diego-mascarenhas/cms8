@@ -13,6 +13,7 @@ use App\Models\Project;
 use App\Models\ProjectStatus;
 use App\Models\Service;
 use App\Models\ServiceSync;
+use App\Services\InboxContactAccessService;
 use App\Services\Stripe\CustomerInvoiceDisputeReader;
 use App\Services\Stripe\CustomerPaymentMethodReader;
 use App\Services\Stripe\SubscriptionScheduleReader;
@@ -78,7 +79,7 @@ class ClientProfileBuilder
             'archived' => $client->trashed(),
             'headline' => ClientHeadlineMetrics::cards($invoices, $subscriptions, $paymentCard),
             'billing' => $this->billingRows($client, $subscriptions),
-            'contacts' => $client->contacts->sortBy('name')->values()->map(function (Contact $contact): array
+            'contacts' => $client->contacts->sortBy('name')->values()->map(function (Contact $contact) use ($client): array
             {
                 $role = trim((string) ($contact->pivot->position ?? ''));
                 $phone = PhoneHelper::formatForDisplayReadable($contact->phone);
@@ -90,6 +91,7 @@ class ClientProfileBuilder
                     'email' => (string) ($contact->email ?? ''),
                     'phone' => $phone ?? '',
                     'avatar_url' => $contact->avatarUrl(40),
+                    'access' => app(InboxContactAccessService::class)->presentForContact($client->team, $contact),
                 ];
             })->all(),
             'subscriptions' => $subscriptions->map(fn (ServiceSync $sync): array => $this->subscriptionRow($sync))->all(),

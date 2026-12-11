@@ -603,4 +603,102 @@ class SubscriptionApiTest extends TestCase
 
         $this->assertFalse($gateway->called);
     }
+
+    public function test_admin_moves_a_subscription_and_its_hosting_to_another_client(): void
+    {
+        Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'web']);
+        $this->seed([EnterpriseTypeSeeder::class, EnterpriseStatusSeeder::class]);
+
+        $user = User::factory()->create();
+        $team = Team::factory()->create(['user_id' => $user->id]);
+        $user->teams()->attach($team->id, ['role' => 'admin']);
+        $user->forceFill(['current_team_id' => $team->id])->save();
+        $user->assignRole('admin');
+
+        $current = Enterprise::withoutEvents(fn () => Enterprise::factory()->forTeam($team->id)->create([
+            'name' => 'Revision Alpha',
+            'type_id' => 1,
+            'status_id' => 1,
+            'code' => 'cus_lizama',
+            'payment_type_id' => null,
+            'invoice_type_id' => null,
+        ]));
+        $next = Enterprise::withoutEvents(fn () => Enterprise::factory()->forTeam($team->id)->create([
+            'name' => 'Lizama Abogados',
+            'type_id' => 1,
+            'status_id' => 1,
+            'code' => null,
+            'payment_type_id' => null,
+            'invoice_type_id' => null,
+        ]));
+        $taken = Enterprise::withoutEvents(fn () => Enterprise::factory()->forTeam($team->id)->create([
+            'name' => 'Otro cliente',
+            'type_id' => 1,
+            'status_id' => 1,
+            'code' => 'cus_other',
+            'payment_type_id' => null,
+            'invoice_type_id' => null,
+        ]));
+        $sync = ServiceSync::query()->create([
+            'stripe_id' => 'sub_move_client',
+            'team_id' => $team->id,
+            'customer_id' => 'cus_lizama',
+            'status' => 'active',
+            'plan_name' => 'Hosting lizama.test',
+            'customer_name' => 'Lizama',
+            'data' => [
+                'category' => 'hosting',
+                'domain' => 'lizama.test',
+            ],
+        ]);
+        $server = Server::query()->create([
+            'name' => 'Odin',
+            'server_url' => 'odin.test',
+            'username' => 'revision',
+            'control_panel' => 'cpanel',
+            'success' => true,
+            'status_id' => ServerStatus::Active,
+            'team_id' => $team->id,
+        ]);
+        $service = Service::withoutGlobalScopes()->create([
+            'enterprise_id' => $current->id,
+            'subscription_id' => $sync->id,
+            'operation' => 'sell',
+            'description' => 'Hosting lizama.test',
+            'data' => [],
+            'responsible_id' => $user->id,
+            'status' => 4,
+        ]);
+        Domain::query()->create([
+            'domain' => 'lizama.test',
+            'server_id' => $server->id,
+            'username' => 'lizama',
+            'service_id' => $service->id,
+        ]);
+        $this->app->instance(StripeHostingPlanGateway::class, new class extends StripeHostingPlanGateway
+        {
+            public function catalog(Team $team): array
+            {
+                return [];
+            }
+        });
+
+        $token = $user->createToken('subscriptions')->plainTextToken;
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->patchJson('/api/subscriptions/'.$sync->id.'/client', ['enterprise_id' => $taken->id])
+            ->assertStatus(422)
+            ->assertJsonPath('success', false);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->patchJson('/api/subscriptions/'.$sync->id.'/client', ['enterprise_id' => $next->id])
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.enterprise.id', $next->id)
+            ->assertJsonPath('data.enterprise.name', 'Lizama Abogados');
+
+        $this->assertNull($current->fresh()->code);
+        $this->assertSame('cus_lizama', $next->fresh()->code);
+        $this->assertSame($next->id, Service::withoutGlobalScopes()->find($service->id)?->enterprise_id);
+    }
 }

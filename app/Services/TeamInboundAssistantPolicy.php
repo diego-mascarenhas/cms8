@@ -246,7 +246,7 @@ class TeamInboundAssistantPolicy
     }
 
     /**
-     * Team WhatsApp line admins/editors (same idea as sheet-import checks), plus global admin/root.
+     * Admins and editors of this team. A Spatie admin of another workspace is not an admin here.
      */
     public function inboundSenderIsTeamAdministrator(?User $user, int $teamId): bool
     {
@@ -255,20 +255,8 @@ class TeamInboundAssistantPolicy
             return false;
         }
 
-        if ($user->hasRole('root'))
-        {
-            return true;
-        }
+        $team = Team::withoutGlobalScopes()->find($teamId);
 
-        $membership = $user->teams()->where('teams.id', $teamId)->first();
-        if ($membership === null)
-        {
-            return false;
-        }
-
-        $pivotRole = strtolower((string) ($membership->pivot->role ?? ''));
-
-        return in_array($pivotRole, ['admin', 'editor'], true)
-            || $user->hasRole('admin');
+        return $user->hasRoleOnTeam($team, ['root', 'admin', 'editor']);
     }
 }

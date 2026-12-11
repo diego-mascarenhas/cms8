@@ -137,27 +137,19 @@ class HostingAccountPresenter
     {
         $domain->loadMissing(['server', 'service.enterprise.contacts', 'service.serviceSync']);
 
-        $enterprise = $domain->service?->enterprise;
+        $serviceEnterprise = $domain->service?->enterprise;
         $sync = $domain->service?->serviceSync;
 
-        if (! $enterprise instanceof Enterprise || ! $sync instanceof ServiceSync)
+        if (! $sync instanceof ServiceSync)
         {
-            $matched = $preloaded !== null
+            $sync = $preloaded !== null
                 ? ($preloaded['subscriptions'][self::fallbackKey($domain->server?->team_id, (string) $domain->domain)] ?? null)
                 : self::hostingSubscription($domain);
-            $sync = $sync instanceof ServiceSync ? $sync : $matched;
-
-            if (! $enterprise instanceof Enterprise && $matched instanceof ServiceSync && filled($matched->customer_id))
-            {
-                $enterprise = $preloaded !== null
-                    ? ($preloaded['enterprises'][self::fallbackKey($domain->server?->team_id, (string) $matched->customer_id)] ?? null)
-                    : Enterprise::query()
-                        ->with('contacts')
-                        ->where('team_id', $domain->server?->team_id)
-                        ->where('code', $matched->customer_id)
-                        ->first();
-            }
         }
+
+        $enterprise = $sync instanceof ServiceSync
+            ? self::subscriptionEnterprise($domain, $sync, $preloaded)
+            : ($serviceEnterprise instanceof Enterprise ? $serviceEnterprise : null);
 
         if ($enterprise instanceof Enterprise)
         {
@@ -195,6 +187,32 @@ class HostingAccountPresenter
                 ]
                 : null,
         ];
+    }
+
+    /**
+     * The hosting client is the enterprise that owns the subscription.
+     *
+     * @param  array{subscriptions: array<string, ServiceSync>, enterprises: array<string, Enterprise>}|null  $preloaded
+     */
+    private static function subscriptionEnterprise(Domain $domain, ServiceSync $sync, ?array $preloaded): ?Enterprise
+    {
+        if (! filled($sync->customer_id))
+        {
+            return null;
+        }
+
+        $key = self::fallbackKey($domain->server?->team_id, (string) $sync->customer_id);
+
+        if ($preloaded !== null)
+        {
+            return $preloaded['enterprises'][$key] ?? null;
+        }
+
+        return Enterprise::query()
+            ->with('contacts')
+            ->where('team_id', $domain->server?->team_id)
+            ->where('code', $sync->customer_id)
+            ->first();
     }
 
     private static function hostingSubscription(Domain $domain): ?ServiceSync
@@ -258,7 +276,14 @@ class HostingAccountPresenter
                 continue;
             }
 
-            if ($domain->service?->enterprise instanceof Enterprise && $domain->service?->serviceSync instanceof ServiceSync)
+            $linked = $domain->service?->serviceSync;
+
+            if ($linked instanceof ServiceSync && filled($linked->customer_id))
+            {
+                $preloaded['subscriptions'][self::fallbackKey($teamId, 'customer:'.$linked->customer_id)] = $linked;
+            }
+
+            if ($domain->service?->enterprise instanceof Enterprise && $linked instanceof ServiceSync)
             {
                 continue;
             }
@@ -268,6 +293,8 @@ class HostingAccountPresenter
 
         if ($namesByTeam === [])
         {
+            self::preloadEnterprises($preloaded);
+
             return $preloaded;
         }
 
@@ -299,22 +326,36 @@ class HostingAccountPresenter
                     $preloaded['subscriptions'][self::fallbackKey($teamId, $name)] = $matched;
                 }
             }
+        }
 
-            $codes = collect($preloaded['subscriptions'])
-                ->filter(fn (ServiceSync $sync, string $key): bool => str_starts_with($key, $teamId.'|') && filled($sync->customer_id))
-                ->map(fn (ServiceSync $sync): string => (string) $sync->customer_id)
-                ->unique()
-                ->values();
+        self::preloadEnterprises($preloaded);
 
-            if ($codes->isEmpty())
+        return $preloaded;
+    }
+
+    /**
+     * @param  array{subscriptions: array<string, ServiceSync>, enterprises: array<string, Enterprise>}  $preloaded
+     */
+    private static function preloadEnterprises(array &$preloaded): void
+    {
+        $codesByTeam = [];
+
+        foreach ($preloaded['subscriptions'] as $sync)
+        {
+            if (! $sync instanceof ServiceSync || ! filled($sync->customer_id) || $sync->team_id === null)
             {
                 continue;
             }
 
+            $codesByTeam[(int) $sync->team_id][(string) $sync->customer_id] = true;
+        }
+
+        foreach ($codesByTeam as $teamId => $codes)
+        {
             Enterprise::query()
                 ->with('contacts')
                 ->where('team_id', $teamId)
-                ->whereIn('code', $codes->all())
+                ->whereIn('code', array_keys($codes))
                 ->get()
                 ->each(function (Enterprise $enterprise) use (&$preloaded, $teamId): void
                 {
@@ -322,8 +363,6 @@ class HostingAccountPresenter
                     $preloaded['enterprises'][$key] ??= $enterprise;
                 });
         }
-
-        return $preloaded;
     }
 
     /**

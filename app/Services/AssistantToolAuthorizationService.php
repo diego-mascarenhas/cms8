@@ -200,28 +200,27 @@ class AssistantToolAuthorizationService
      */
     public function hasFullAssistantToolAccess(User $user, int $teamId): bool
     {
-        if (! $this->userBelongsToTeam($user, $teamId) && ! $user->hasRole('root'))
+        $team = Team::withoutGlobalScopes()->find($teamId);
+
+        // Membership on this team wins over a global Spatie admin role.
+        if ($team !== null && $user->actsAsClientOnTeam($team))
         {
             return false;
         }
 
-        if ($user->hasAnyRole(['admin', 'root']))
+        if (! $this->userBelongsToTeam($user, $teamId) && ! $user->spatieHasRole('root'))
         {
-            return true;
+            return false;
         }
 
-        $membership = $user->teams()->where('teams.id', $teamId)->first();
-        $pivotRole = $membership?->pivot?->role;
-        if (is_string($pivotRole) && in_array($pivotRole, ['admin', 'editor', 'collaborator'], true))
+        if ($user->hasRoleOnTeam($team, ['root', 'admin', 'editor', 'collaborator']))
         {
             return true;
         }
 
         $this->prepareTeamContext($user, $teamId);
 
-        // Jetstream/Spatie "client" may still Gate::allow Contact viewAny/create for
-        // their own record — that must not unlock staff CRM tools (list_team_users, etc.).
-        if ($user->actsAsClientOnTeam($user->currentTeam))
+        if ($team !== null && $user->actsAsClientOnTeam($team))
         {
             return false;
         }

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\UpdateEnterpriseContactAccessRequest;
 use App\Http\Requests\UpdateEnterpriseContactRoleRequest;
 use App\Models\Contact;
 use App\Models\ContactEnterprise;
@@ -14,9 +15,11 @@ use App\Services\AssistantWhatsAppUsageByLineService;
 use App\Services\Clients\ClientProfileBuilder;
 use App\Services\Clients\ClientRoster;
 use App\Services\Finance\StripeInvoicePdfRefresher;
+use App\Services\InboxContactAccessService;
 use App\Support\SearchNormalizer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class EnterpriseController extends Controller
 {
@@ -377,6 +380,70 @@ class EnterpriseController extends Controller
             'linked' => true,
             'team_id' => (int) $customerTeam->id,
             'data' => $usage->forTeam($customerTeam),
+        ]);
+    }
+
+    /**
+     * Set or resend portal access for a contact of this company.
+     */
+    public function updateContactAccess(
+        UpdateEnterpriseContactAccessRequest $request,
+        string $id,
+        string $contactId,
+        InboxContactAccessService $access,
+    ): JsonResponse {
+        $user = $request->user();
+
+        if (! $user?->currentTeam)
+        {
+            return response()->json([
+                'success' => false,
+                'error' => 'Usuario no autenticado o sin equipo',
+            ], 401);
+        }
+
+        $enterprise = Enterprise::withTrashed()->whereKey($id)->first();
+
+        if (! $enterprise || $enterprise->team_id !== $user->currentTeam->id || ! $user->can('update', $enterprise))
+        {
+            return response()->json([
+                'success' => false,
+                'error' => 'Empresa no encontrada',
+            ], 404);
+        }
+
+        $contact = Contact::query()->whereKey($contactId)->first();
+
+        if (! $contact || ! $contact->enterprises()->where('enterprises.id', $enterprise->id)->exists())
+        {
+            return response()->json([
+                'success' => false,
+                'error' => 'Contacto no encontrado',
+            ], 404);
+        }
+
+        $password = trim((string) ($request->validated('password') ?? ''));
+        $sendAccess = (bool) ($request->validated('send_access') ?? false);
+
+        try
+        {
+            $result = $access->apply(
+                $user->currentTeam,
+                $contact->fresh(),
+                $password !== '' ? $password : null,
+                $sendAccess,
+            );
+        } catch (HttpException $exception)
+        {
+            return response()->json([
+                'success' => false,
+                'error' => $exception->getMessage(),
+            ], $exception->getStatusCode());
+        }
+
+        return response()->json([
+            'success' => true,
+            'access' => $result,
         ]);
     }
 

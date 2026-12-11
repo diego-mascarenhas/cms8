@@ -6,6 +6,7 @@ use App\Models\Ticket;
 use App\Models\TicketResponse;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
 use Laravel\Jetstream\Features;
 use Spatie\Permission\Models\Role;
@@ -44,6 +45,28 @@ class TicketApiTest extends TestCase
         $token = $user->createToken('idoneo-tickets-test')->plainTextToken;
 
         return [$user, $team, $token];
+    }
+
+    public function test_posting_the_same_ticket_twice_returns_the_first_one(): void
+    {
+        [$user, , $token] = $this->userWithToken();
+
+        $payload = [
+            'subject' => 'Facturas de la empresa',
+            'description' => 'Quiero ver y descargar las facturas.',
+            'priority' => 'low',
+        ];
+
+        $first = $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/tickets', $payload)
+            ->assertCreated();
+
+        $second = $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/tickets', $payload)
+            ->assertOk();
+
+        $this->assertSame($first->json('data.id'), $second->json('data.id'));
+        $this->assertSame(1, Ticket::query()->where('user_id', $user->id)->count());
     }
 
     public function test_unauthenticated_request_is_rejected(): void
@@ -342,6 +365,31 @@ class TicketApiTest extends TestCase
             ])
             ->assertOk()
             ->assertJsonPath('data.responses.0.attachments.0.file_name', 'log.txt');
+    }
+
+    public function test_reply_can_attach_an_image_without_text(): void
+    {
+        [, , $token] = $this->userWithToken();
+        $created = $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/tickets', [
+                'subject' => 'Captura',
+                'description' => 'Falta el detalle',
+                'priority' => 'low',
+            ])
+            ->assertCreated();
+
+        $id = $created->json('data.id');
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->post('/api/tickets/'.$id.'/response', [
+                'attachments' => [
+                    UploadedFile::fake()->image('captura.png', 40, 40),
+                ],
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.responses.0.message', '')
+            ->assertJsonPath('data.responses.0.attachments.0.file_name', 'captura.png')
+            ->assertJsonPath('data.responses.0.attachments.0.mime_type', 'image/png');
     }
 
     public function test_stats_counts_open_tickets(): void

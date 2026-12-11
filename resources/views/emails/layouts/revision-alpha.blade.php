@@ -1,5 +1,4 @@
 @php
-    $siteUrl = rtrim((string) config('services.revisionalpha.url'), '/');
     $dateLabel = ucfirst(now()->locale('es')->isoFormat('dddd')).' '.now()->format('d').' de '.ucfirst(now()->locale('es')->isoFormat('MMMM')).' de '.now()->format('Y');
 @endphp
 <html>
@@ -60,7 +59,7 @@
 										<td>
 											<h1 style="text-align: left; margin: 0; padding: 0">
 												<img
-													src="{{ $siteUrl }}/assets/revision-alpha-new-logo-color.svg"
+													src="https://revisionalpha.com/assets/revision-alpha-new-logo-color.svg"
 													alt="REVISION ALPHA"
 													width="300"
 													style="display: block; width: 300px; height: auto; border: 0; margin: 0; padding: 0"
@@ -110,7 +109,7 @@
 													<td>
 														<a href="https://www.revisionalpha.com/" style="text-decoration: none">
 															<img
-																src="{{ $siteUrl }}/assets/revision-alpha-new-logo-blanco-y-rojo.svg"
+																src="https://revisionalpha.com/assets/revision-alpha-new-logo-blanco-y-rojo.svg"
 																alt="REVISION ALPHA"
 																width="150"
 																style="display: block; width: 150px; height: auto; border: 0; margin: 0 0 8px 0; padding: 0"

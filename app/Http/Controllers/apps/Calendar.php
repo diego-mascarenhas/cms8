@@ -88,11 +88,13 @@ class Calendar extends Controller
     {
         $this->authorize('create', CalendarEvent::class);
 
-        $teamId = auth()->user()?->currentTeam?->id;
-        if (! $teamId)
+        $team = auth()->user()?->currentTeam;
+        if ($team === null)
         {
             return response()->json(['error' => 'No team selected'], 403);
         }
+
+        $teamId = $team->id;
 
         $validated = $request->validate([
             'title' => 'required|string|max:255',
@@ -116,7 +118,7 @@ class Calendar extends Controller
             'start' => $eventStart,
             'end' => $eventEnd,
             'all_day' => $allDay,
-            'url' => filled($validated['url'] ?? null) ? $validated['url'] : ($allDay ? null : MeetRoomLink::forNewRoom()),
+            'url' => filled($validated['url'] ?? null) ? $validated['url'] : ($allDay ? null : MeetRoomLink::forNewRoom($team)),
             'label' => $validated['label'] ?? 'Business',
             'location' => $validated['location'] ?? null,
             'notes' => $validated['description'] ?? null,

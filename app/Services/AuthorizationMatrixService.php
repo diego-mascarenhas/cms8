@@ -638,19 +638,17 @@ class AuthorizationMatrixService
 
     private function resolveFullToolAccess(User $user, Team $team, ?string $pivotRole): bool
     {
-        // Use hasRole/hasAnyRole so client membership on this team is respected
-        // (raw $user->roles would keep a workspace admin flag while acting as client).
-        if ($user->hasAnyRole(['admin', 'root']))
+        if ($user->actsAsClientOnTeam($team))
+        {
+            return false;
+        }
+
+        if ($user->hasRoleOnTeam($team, ['root', 'admin', 'editor', 'collaborator']))
         {
             return true;
         }
 
         if (is_string($pivotRole) && in_array($pivotRole, ['admin', 'editor', 'collaborator'], true))
-        {
-            return true;
-        }
-
-        if ((int) $team->user_id === (int) $user->id && ! $user->actsAsClientOnTeam($team))
         {
             return true;
         }

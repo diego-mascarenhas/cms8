@@ -625,6 +625,12 @@ class AssistantContactAndCalendarToolsTest extends TestCase
         $role = Role::firstOrCreate(['name' => 'admin']);
         $user = User::factory()->create();
         $team = Team::factory()->create(['user_id' => $user->id]);
+        $team->setSetting('business_config', [
+            'business_website' => 'https://cliente.test',
+        ], [
+            'type' => 'json',
+            'group' => 'business-config',
+        ]);
         $user->teams()->attach($team->id, ['role' => 'admin']);
         $user->current_team_id = $team->id;
         $user->save();

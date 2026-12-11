@@ -26,7 +26,6 @@ class MeetKnockTest extends TestCase
         parent::setUp();
 
         config([
-            'services.revisionalpha.meet_url' => 'https://revisionalpha.test/meet',
             'mail.from.address' => 'hola@revisionalpha.test',
             'mail.from.name' => 'REVISION ALPHA',
         ]);
@@ -103,7 +102,6 @@ class MeetKnockTest extends TestCase
     {
         config([
             'services.revisionalpha.url' => 'https://revisionalpha.com',
-            'services.revisionalpha.meet_url' => 'https://revisionalpha.com/meet',
         ]);
         $host = $this->hostContact();
 
@@ -116,8 +114,8 @@ class MeetKnockTest extends TestCase
             return $mail->joinUrl === 'https://revisionalpha.com/meet/'.$created['room'].'?entrar='.$created['token']
                 && str_contains($html, 'https://revisionalpha.com/assets/revision-alpha-new-logo-color.svg')
                 && str_contains($html, 'https://revisionalpha.com/assets/revision-alpha-new-logo-blanco-y-rojo.svg')
-                && ! str_contains($html, 'logo-header-email.png')
-                && ! str_contains($html, 'revisionalpha.test/assets/img/');
+                && ! str_contains($html, 'revision-alpha-email-footer.png')
+                && ! str_contains($html, 'revisionalpha.test/assets/');
         });
 
         $event = CalendarEvent::withoutGlobalScopes()
@@ -178,6 +176,12 @@ class MeetKnockTest extends TestCase
     {
         $user = User::factory()->create();
         $team = Team::factory()->create(['user_id' => $user->id]);
+        $team->setSetting('business_config', [
+            'business_website' => 'https://revisionalpha.test',
+        ], [
+            'type' => 'json',
+            'group' => 'business-config',
+        ]);
         $user->assignRole('collaborator');
 
         return Contact::factory()->create([

@@ -13,10 +13,6 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class InboxContactAccessService
 {
-    public function __construct(
-        private AssistantToolAuthorizationService $authorization,
-    ) {}
-
     /**
      * @return array{id: int, name: string, email: string, staff: bool}|null
      */
@@ -101,7 +97,7 @@ class InboxContactAccessService
             $contact->update(['user_id' => $existing->id]);
             if (! $existing->teams->contains($team->id))
             {
-                $existing->teams()->attach($team->id);
+                $existing->teams()->attach($team->id, ['role' => 'client']);
             }
 
             return $existing;
@@ -116,7 +112,7 @@ class InboxContactAccessService
         $user->forceFill(['current_team_id' => $team->id])->save();
         Role::firstOrCreate(['name' => 'client', 'guard_name' => 'web']);
         $user->assignRole('client');
-        $user->teams()->attach($team->id);
+        $user->teams()->attach($team->id, ['role' => 'client']);
         $contact->update(['user_id' => $user->id]);
 
         return $user;
@@ -137,25 +133,7 @@ class InboxContactAccessService
 
     private function isStaff(User $user, Team $team): bool
     {
-        if ((int) $team->user_id === (int) $user->id || $user->hasRole('root'))
-        {
-            return true;
-        }
-
-        if ($user->hasRole('client'))
-        {
-            return false;
-        }
-
-        if ($user->hasAnyRole(['admin', 'collaborator', 'developer', 'technical']))
-        {
-            return $this->authorization->hasFullAssistantToolAccess($user, (int) $team->id);
-        }
-
-        $membership = $user->teams()->where('teams.id', $team->id)->first();
-        $pivotRole = $membership?->pivot?->role;
-
-        return is_string($pivotRole) && in_array($pivotRole, ['admin', 'editor', 'collaborator'], true);
+        return $user->isStaffOnTeam($team);
     }
 
     private function usableEmail(?string $email): ?string

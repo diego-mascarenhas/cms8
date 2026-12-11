@@ -23,7 +23,6 @@ class CalendarEventInvitationTest extends TestCase
 
         config([
             'calendar.wall_clock_timezone' => 'Europe/Madrid',
-            'services.revisionalpha.meet_url' => 'https://revisionalpha.test/meet',
             'mail.from.address' => 'agenda@example.test',
             'mail.from.name' => 'Agenda',
         ]);
@@ -60,10 +59,10 @@ class CalendarEventInvitationTest extends TestCase
                 && str_contains($mail->when, '10:00')
                 && str_contains($html, $url)
                 && str_contains($html, 'Entrar a la sala')
-                && str_contains($html, 'revision-alpha-new-logo-color.svg')
-                && str_contains($html, 'revision-alpha-new-logo-blanco-y-rojo.svg')
+                && str_contains($html, 'https://revisionalpha.com/assets/revision-alpha-new-logo-color.svg')
+                && str_contains($html, 'https://revisionalpha.com/assets/revision-alpha-new-logo-blanco-y-rojo.svg')
                 && str_contains($html, '<em>Reunión</em>')
-                && ! str_contains($html, 'logo-header-email.png');
+                && ! str_contains($html, 'revision-alpha-email-footer.png');
         });
         Mail::assertSentCount(1);
     }
@@ -119,6 +118,12 @@ class CalendarEventInvitationTest extends TestCase
     {
         $user = User::factory()->withPersonalTeam()->create();
         $user->assignRole('admin');
+        $user->currentTeam->setSetting('business_config', [
+            'business_website' => 'https://revisionalpha.test',
+        ], [
+            'type' => 'json',
+            'group' => 'business-config',
+        ]);
 
         return $user->refresh();
     }

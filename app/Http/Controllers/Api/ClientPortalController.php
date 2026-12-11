@@ -14,13 +14,13 @@ use App\Models\TeamSetting;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Services\AssistantWhatsAppUsageByLineService;
-use App\Services\Tickets\TicketActivityMailer;
 use App\Services\Billing\AssistantSubscriptionService;
 use App\Services\RevisionAlphaBilling;
 use App\Services\TeamClientContextActivator;
 use App\Services\TeamMailerUsageStatsService;
 use App\Services\TeamProspectUsageStatsService;
 use App\Services\TeamWhatsAppUsageStatsService;
+use App\Services\Tickets\TicketActivityMailer;
 use App\Support\SpamRegistrationName;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -313,8 +313,22 @@ class ClientPortalController extends Controller
             'attachments.*' => ['file', 'max:10240'],
         ]);
 
+        $teamId = (int) config('organization.revision_alpha_team_id');
+        $existing = Ticket::recentOpenMatch(
+            $teamId,
+            (int) $request->user()->id,
+            $validated['subject'],
+            $validated['description'],
+        );
+        if ($existing instanceof Ticket)
+        {
+            $existing->load(['responses.user']);
+
+            return response()->json($this->ticketPayload($existing, collect()));
+        }
+
         $ticket = Ticket::query()->withoutGlobalScope('team')->create([
-            'team_id' => (int) config('organization.revision_alpha_team_id'),
+            'team_id' => $teamId,
             'user_id' => $request->user()->id,
             'subject' => $validated['subject'],
             'description' => $validated['description'],

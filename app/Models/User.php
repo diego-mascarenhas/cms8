@@ -343,6 +343,79 @@ class User extends Authenticatable
     }
 
     /**
+     * Membership role on this team. The owner is admin here.
+     * The global Spatie role is not this team's role.
+     */
+    public function roleOnTeam(?Team $team): ?string
+    {
+        if (! $team instanceof Team)
+        {
+            return null;
+        }
+
+        if ($this->ownsTeam($team))
+        {
+            return 'admin';
+        }
+
+        if (! $this->belongsToTeam($team))
+        {
+            return null;
+        }
+
+        $key = $this->teamRole($team)?->key;
+
+        return is_string($key) && $key !== '' ? $key : null;
+    }
+
+    /**
+     * Whether this team's membership is one of the given roles.
+     * A Spatie admin of another workspace does not match admin here.
+     *
+     * @param  string|array<int, string>  $roles
+     */
+    public function hasRoleOnTeam(?Team $team, string|array $roles): bool
+    {
+        $wanted = array_values((array) $roles);
+
+        if (in_array('root', $wanted, true) && $this->spatieHasRole('root'))
+        {
+            return true;
+        }
+
+        if (! $team instanceof Team)
+        {
+            return false;
+        }
+
+        if ($this->actsAsClientOnTeam($team))
+        {
+            return in_array('client', $wanted, true);
+        }
+
+        $role = $this->roleOnTeam($team);
+
+        return is_string($role) && in_array($role, $wanted, true);
+    }
+
+    /**
+     * Staff on this team. Client membership is never staff, even with a global admin role.
+     */
+    public function isStaffOnTeam(?Team $team): bool
+    {
+        return $this->hasRoleOnTeam($team, [
+            'root',
+            'admin',
+            'editor',
+            'collaborator',
+            'developer',
+            'technical',
+            'marketing',
+            'employee',
+        ]);
+    }
+
+    /**
      * Update the user's profile photo. Crops to a square (center) before storing
      * so the image is never deformed in the UI.
      */

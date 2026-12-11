@@ -253,7 +253,7 @@ class PerformanceDigestCalendarSchedulingContextService
             'end' => $end,
             'all_day' => false,
             'label' => 'Business',
-            'url' => MeetRoomLink::forNewRoom(),
+            'url' => MeetRoomLink::forNewRoom($team),
             'location' => 'REVISION ALPHA',
         ]);
 

@@ -27,7 +27,6 @@ class MeetBookingTest extends TestCase
 
         config([
             'calendar.wall_clock_timezone' => 'Europe/Madrid',
-            'services.revisionalpha.meet_url' => 'https://revisionalpha.test/meet',
         ]);
         $this->seed([ContactStatusSeeder::class, CountrySeeder::class, LanguageSeeder::class]);
         Role::firstOrCreate(['name' => 'collaborator', 'guard_name' => 'web']);
@@ -204,6 +203,12 @@ class MeetBookingTest extends TestCase
     {
         $user = User::factory()->create();
         $team = Team::factory()->create(['user_id' => $user->id]);
+        $team->setSetting('business_config', [
+            'business_website' => 'https://revisionalpha.test',
+        ], [
+            'type' => 'json',
+            'group' => 'business-config',
+        ]);
         $user->assignRole('collaborator');
 
         return Contact::factory()->create([

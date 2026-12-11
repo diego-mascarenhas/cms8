@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Team;
+use App\Support\MeetRoomLink;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -9,7 +11,13 @@ class MeetTrialController extends Controller
 {
     public function show(Request $request, ?string $room = null): RedirectResponse
     {
-        $base = rtrim((string) config('services.revisionalpha.meet_url'), '/');
+        $team = auth()->user()?->currentTeam;
+        $base = $team instanceof Team ? MeetRoomLink::base($team) : null;
+        if ($base === null)
+        {
+            abort(404);
+        }
+
         $query = [];
         $name = $this->displayName($request->query('nombre'));
 

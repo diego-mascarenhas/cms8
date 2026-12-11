@@ -77,7 +77,10 @@
     if (!button || !urlInput) {
       return;
     }
-    var base = button.getAttribute('data-meet-base').replace(/\/$/, '');
+    var base = (button.getAttribute('data-meet-base') || '').replace(/\/$/, '');
+    if (!base) {
+      return;
+    }
 
     function roomSlug() {
       var raw = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now());
@@ -245,12 +248,16 @@
             </div>
             <div class="mb-3">
               <label class="form-label" for="eventURL">{{ __('Event URL') }}</label>
-              <input type="url" class="form-control" id="eventURL" name="eventURL" placeholder="{{ rtrim((string) config('services.revisionalpha.meet_url'), '/') }}/sala" />
+              @php
+                $meetBase = auth()->user()?->currentTeam?->publicSiteUrl();
+                $meetBase = is_string($meetBase) && $meetBase !== '' ? $meetBase.'/meet' : '';
+              @endphp
+              <input type="url" class="form-control" id="eventURL" name="eventURL" placeholder="{{ $meetBase !== '' ? $meetBase.'/sala' : '' }}" />
               <div class="d-flex flex-wrap gap-2 mt-2">
-                <button type="button" class="btn btn-sm btn-label-primary" id="eventMeetRoom" data-meet-base="{{ rtrim((string) config('services.revisionalpha.meet_url'), '/') }}">Crear sala</button>
+                <button type="button" class="btn btn-sm btn-label-primary" id="eventMeetRoom" data-meet-base="{{ $meetBase }}">Crear sala</button>
                 <a class="btn btn-sm btn-label-secondary d-none" id="eventMeetOpen" href="#" target="_blank" rel="noopener">Abrir sala</a>
               </div>
-              <small class="text-muted d-block mt-2">La sala se abre en REVISION ALPHA y es pública: quien tenga el enlace entra.</small>
+              <small class="text-muted d-block mt-2">La sala se abre en el sitio del negocio y es pública: quien tenga el enlace entra.</small>
             </div>
             <div class="mb-3 select2-primary">
               <label class="form-label" for="eventGuests">{{ __('Add Guests') }}</label>

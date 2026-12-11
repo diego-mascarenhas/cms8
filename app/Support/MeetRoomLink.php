@@ -2,16 +2,35 @@
 
 namespace App\Support;
 
+use App\Models\Team;
+
 class MeetRoomLink
 {
-    public static function forNewRoom(): string
+    public static function forNewRoom(Team $team): ?string
     {
-        return self::url(self::slug());
+        return self::url($team, self::slug());
     }
 
-    public static function url(string $room): string
+    public static function base(Team $team): ?string
     {
-        return rtrim((string) config('services.revisionalpha.meet_url'), '/').'/'.$room;
+        $site = $team->publicSiteUrl();
+        if ($site === null)
+        {
+            return null;
+        }
+
+        return $site.'/meet';
+    }
+
+    public static function url(Team $team, string $room): ?string
+    {
+        $base = self::base($team);
+        if ($base === null)
+        {
+            return null;
+        }
+
+        return $base.'/'.$room;
     }
 
     public static function slug(): string
