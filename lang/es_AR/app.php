@@ -984,6 +984,7 @@ return [
     'Select module to list categories' => '— Selecciona un módulo —',
     'Select module to list categories hint' => 'Elegí un módulo en el filtro de arriba para ver y reordenar las categorías de ese módulo.',
     'No categories in this module' => 'No hay categorías en este módulo.',
+    'No results found' => 'No se encontraron resultados',
     'Create your first category' => 'Creá tu primera categoría',
 
     'Categories' => 'Categorías',

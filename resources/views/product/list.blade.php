@@ -144,24 +144,30 @@
 	<div class="card-body">
 		<div id="product-table-custom-filters" class="d-none flex-grow-1">
 			<div class="d-flex align-items-center gap-2 flex-nowrap w-100">
-				<select id="filter_store_id" class="form-select form-select-sm" style="width: 170px;">
-					<option value="">{{ __('Sucursales') }}</option>
-					@foreach(($stores ?? collect()) as $store)
-						<option value="{{ $store->id }}">{{ $store->name }}</option>
-					@endforeach
-				</select>
-				<select id="filter_category_id" class="form-select form-select-sm" style="width: 190px;">
-					<option value="">{{ __('Categorías') }}</option>
-					@foreach(($categories ?? collect()) as $category)
-						<option value="{{ $category->id }}">{{ $category->name }}</option>
-					@endforeach
-				</select>
-				<select id="filter_brand_id" class="form-select form-select-sm" style="width: 170px;">
-					<option value="">{{ __('Brands') }}</option>
-					@foreach(($brands ?? collect()) as $brand)
-						<option value="{{ $brand->id }}">{{ $brand->name }}</option>
-					@endforeach
-				</select>
+				<div class="position-relative" style="width: 170px;">
+					<select id="filter_store_id" class="form-select form-select-sm">
+						<option value="">{{ __('Sucursales') }}</option>
+						@foreach(($stores ?? collect()) as $store)
+							<option value="{{ $store->id }}">{{ $store->name }}</option>
+						@endforeach
+					</select>
+				</div>
+				<div class="position-relative" style="width: 190px;">
+					<select id="filter_category_id" class="form-select form-select-sm">
+						<option value="">{{ __('Categorías') }}</option>
+						@foreach(($categories ?? collect()) as $category)
+							<option value="{{ $category->id }}">{{ $category->name }}</option>
+						@endforeach
+					</select>
+				</div>
+				<div class="position-relative" style="width: 170px;">
+					<select id="filter_brand_id" class="form-select form-select-sm">
+						<option value="">{{ __('Brands') }}</option>
+						@foreach(($brands ?? collect()) as $brand)
+							<option value="{{ $brand->id }}">{{ $brand->name }}</option>
+						@endforeach
+					</select>
+				</div>
 			</div>
 		</div>
 		{{ $dataTable->table(['class' => 'table table-hover dt-responsive nowrap w-100']) }}
@@ -182,6 +188,31 @@ function reloadProductTable() {
 
 document.addEventListener('DOMContentLoaded', function () {
 	const customFilters = $('#product-table-custom-filters');
+	const initProductFilterSelects = function () {
+		if (! $.fn.select2) {
+			return;
+		}
+
+		$('#filter_store_id, #filter_category_id, #filter_brand_id').each(function () {
+			const select = $(this);
+			if (select.hasClass('select2-hidden-accessible')) {
+				return;
+			}
+
+			select.select2({
+				width: '100%',
+				minimumResultsForSearch: 10,
+				dropdownAutoWidth: true,
+				dropdownParent: select.parent(),
+				language: {
+					noResults: function () {
+						return @json(__('No results found'));
+					}
+				}
+			});
+		});
+	};
+
 	const attachFiltersToSearch = function () {
 		const searchContainer = $('#product-table_filter');
 		if (searchContainer.length && customFilters.length && !searchContainer.find('#filter_store_id').length) {
@@ -189,6 +220,7 @@ document.addEventListener('DOMContentLoaded', function () {
 			searchContainer.prepend(customFilters.removeClass('d-none'));
 			searchContainer.find('label').addClass('mb-0 d-flex align-items-center gap-2 ms-auto');
 			searchContainer.find('label input').addClass('form-control-sm').css('width', '160px');
+			initProductFilterSelects();
 		}
 	};
 
