@@ -36,11 +36,6 @@
                         <i class="ti ti-git-merge me-1"></i>Fusionar
                     </button>
                 @endcan
-                @can('delete', $client)
-                    <button type="button" class="btn btn-label-danger waves-effect waves-light" data-bs-toggle="modal" data-bs-target="#modalArchiveEnterprise">
-                        <i class="ti ti-trash me-1"></i>Eliminar
-                    </button>
-                @endcan
                 @can('edit', $client)
                     <a href="{{ route('client.edit', $client->id) }}" class="btn btn-primary waves-effect waves-light">
                         <i class="ti ti-edit me-1"></i>{{ __('Edit') }}
@@ -408,30 +403,6 @@
                             <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">{{ __('Cancel') }}</button>
                             <button type="button" class="btn btn-primary" id="mergeEnterpriseSubmitBtn" disabled>Fusionar</button>
                         </div>
-                    </div>
-                </div>
-            </div>
-        @endcan
-
-        @can('delete', $client)
-            <div class="modal fade" id="modalArchiveEnterprise" tabindex="-1" aria-labelledby="modalArchiveEnterpriseLabel" aria-hidden="true">
-                <div class="modal-dialog modal-dialog-centered">
-                    <div class="modal-content">
-                        <form method="POST" action="{{ route('client.destroy', $client->id) }}">
-                            @csrf
-                            @method('DELETE')
-                            <div class="modal-header">
-                                <h5 class="modal-title" id="modalArchiveEnterpriseLabel">Archivar empresa</h5>
-                                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ __('Close') }}"></button>
-                            </div>
-                            <div class="modal-body">
-                                <p class="mb-0">Deja de aparecer en el listado. Los proyectos, las facturas, los contactos y las suscripciones se conservan. Se puede restaurar.</p>
-                            </div>
-                            <div class="modal-footer">
-                                <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Cancelar</button>
-                                <button type="submit" class="btn btn-danger">Archivar</button>
-                            </div>
-                        </form>
                     </div>
                 </div>
             </div>

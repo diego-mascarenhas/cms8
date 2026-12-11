@@ -25,12 +25,21 @@
 @endsection
 
 @section('content')
-    <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center mb-3">
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-start mb-3">
         <div class="d-flex flex-column justify-content-center">
             <h4 class="mb-1 mt-3"><span class="text-muted fw-light">Clientes/</span>
                 {{ isset($data->id) ? 'Editar' : 'Crear' }}</h4>
             <p class="text-muted">Gestiona y personaliza a tus clientes</p>
         </div>
+        @isset($client)
+            @can('delete', $client)
+                <div class="mt-3">
+                    <button type="button" class="btn btn-label-danger waves-effect waves-light" data-bs-toggle="modal" data-bs-target="#modalArchiveEnterprise">
+                        <i class="ti ti-trash me-1"></i>Eliminar
+                    </button>
+                </div>
+            @endcan
+        @endisset
     </div>
 
     <div class="card mb-4">
@@ -100,6 +109,32 @@
             </div>
         </form>
     </div>
+
+    @isset($client)
+        @can('delete', $client)
+            <div class="modal fade" id="modalArchiveEnterprise" tabindex="-1" aria-labelledby="modalArchiveEnterpriseLabel" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content">
+                        <form method="POST" action="{{ route('client.destroy', $client->id) }}">
+                            @csrf
+                            @method('DELETE')
+                            <div class="modal-header">
+                                <h5 class="modal-title" id="modalArchiveEnterpriseLabel">Archivar empresa</h5>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ __('Close') }}"></button>
+                            </div>
+                            <div class="modal-body">
+                                <p class="mb-0">Deja de aparecer en el listado. Los proyectos, las facturas, los contactos y las suscripciones se conservan. Se puede restaurar.</p>
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Cancelar</button>
+                                <button type="submit" class="btn btn-danger">Archivar</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        @endcan
+    @endisset
 @endsection
 
 @push('scripts')

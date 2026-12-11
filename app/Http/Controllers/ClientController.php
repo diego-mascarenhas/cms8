@@ -449,8 +449,11 @@ class ClientController extends Controller
         );
         $enterpriseTypeOptions = $this->enterpriseTypeSelectOptions();
 
+        $client = $row;
+
         return view('client.form', compact(
             'data',
+            'client',
             'enterpriseStatuses',
             'referrerEnterpriseOptions',
             'referredBySelectValue',

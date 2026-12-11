@@ -145,10 +145,15 @@ class ClientDataTableSearchNormalizationTest extends TestCase
         $this->actingAs($this->user)
             ->get(route('empresas.show', $keeper->id))
             ->assertOk()
+            ->assertDontSee('modalArchiveEnterprise', false)
+            ->assertSee(route('client.edit', $keeper->id), false);
+
+        $this->actingAs($this->user)
+            ->get(route('client.edit', $keeper->id))
+            ->assertOk()
             ->assertSee('data-bs-target="#modalArchiveEnterprise"', false)
             ->assertSee(route('client.destroy', $keeper->id), false)
-            ->assertSee('Deja de aparecer en el listado.', false)
-            ->assertSee(route('client.edit', $keeper->id), false);
+            ->assertSee('Deja de aparecer en el listado.', false);
 
         $this->actingAs($this->user)
             ->delete(route('client.destroy', $keeper->id), [], ['Accept' => 'text/html'])
