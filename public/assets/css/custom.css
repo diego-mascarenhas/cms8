@@ -129,6 +129,12 @@ div.dataTables_processing > div:last-child > div {
   background: var(--bs-primary);
 }
 
+.alert .alert-icon {
+  background-color: transparent;
+  padding: 0;
+  border-radius: 0;
+}
+
 /* Alerts without their own icon get the Tabler mark for that tone. */
 .alert:not(:has(.alert-icon)):not(:has(.ti)):not(:has(svg)):not(.alert-banner)::before {
   font-family: tabler-icons !important;

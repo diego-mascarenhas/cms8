@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Category;
 use App\Models\Enterprise;
+use App\Models\ExchangeRate;
 use App\Models\Module;
 use App\Models\Service;
 use App\Models\ServiceSync;
@@ -268,6 +269,61 @@ class ServiceDataTableSearchTest extends TestCase
             ->assertSee(__('stripe_subscription.link.errors.already_linked'), false)
             ->assertSee(route('client.show', $enterprise->id), false)
             ->assertSee($enterprise->name, false);
+    }
+
+    public function test_service_index_projects_an_annual_average_in_the_reporting_currency(): void
+    {
+        $team = $this->user->currentTeam;
+        $enterprise = Enterprise::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => 'Cliente Proyección',
+            'type_id' => 1,
+            'status_id' => 1,
+        ]);
+        $category = $this->createHostingCategory($team->id);
+
+        ExchangeRate::query()->create([
+            'base_currency' => 'ARS',
+            'target_currency' => 'EUR',
+            'rate' => 0.001,
+            'date' => now()->toDateString(),
+            'fetched_at' => now(),
+        ]);
+
+        $this->makeProjectionService($enterprise->id, $category->id, 'sell', 978, 100, 1);
+        $this->makeProjectionService($enterprise->id, $category->id, 'sell', 32, 120000, 12);
+        $this->makeProjectionService($enterprise->id, $category->id, 'sell', 978, 1200, 12);
+        $this->makeProjectionService($enterprise->id, $category->id, 'sell', null, 9999, 1);
+        $this->makeProjectionService($enterprise->id, $category->id, 'buy', 978, 50, 1);
+        $this->makeProjectionService($enterprise->id, $category->id, 'sell', 978, 10, 1, 3);
+
+        $this->actingAs($this->user)
+            ->get(route('service-list'))
+            ->assertOk()
+            ->assertSee('2.520', false)
+            ->assertSee('600', false)
+            ->assertSee('1.920', false)
+            ->assertSee('text-nowrap">120<', false)
+            ->assertSee('card h-100', false)
+            ->assertSee('Promedio anual', false)
+            ->assertDontSee('119.988', false);
+    }
+
+    private function makeProjectionService(int $enterpriseId, int $categoryId, string $operation, ?int $currencyId, float $price, int $frequency, int $status = 4): void
+    {
+        Service::withoutGlobalScopes()->create([
+            'enterprise_id' => $enterpriseId,
+            'category_id' => $categoryId,
+            'operation' => $operation,
+            'description' => 'Proyección '.$operation.' '.$price,
+            'currency_id' => $currencyId,
+            'price' => $price,
+            'discount' => 0,
+            'frequency' => $frequency,
+            'next_billing' => now()->addMonth(),
+            'responsible_id' => $this->user->id,
+            'status' => $status,
+        ]);
     }
 
     private function createHostingCategory(int $teamId): Category

@@ -58,6 +58,12 @@ class ClientProfileBuilder
                 return $byPriority;
             }
 
+            $byDate = strcmp((string) ($right->date ?? ''), (string) ($left->date ?? ''));
+            if ($byDate !== 0)
+            {
+                return $byDate;
+            }
+
             return $right->id <=> $left->id;
         })->values();
         $paymentCard = $this->paymentMethods->forCustomer($client->team, (string) $client->code);

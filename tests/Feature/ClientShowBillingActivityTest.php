@@ -202,6 +202,7 @@ class ClientShowBillingActivityTest extends TestCase
         $response->assertSee('<th class="text-center">Frecuencia</th>', false);
         $this->assertSame(2, substr_count($response->getContent(), '<th class="text-end">Próxima</th>'));
         $response->assertSee('client-service-delete', false);
+        $response->assertSee("rowElement.classList.contains('child')", false);
         $response->assertSee(route('service.edit', $blank->id), false);
         $response->assertDontSee(route('service.edit', $linked->id), false);
         $response->assertDontSee('data-service-id="'.$linked->id.'"', false);
@@ -451,7 +452,7 @@ class ClientShowBillingActivityTest extends TestCase
 
         $response->assertOk();
         $response->assertSee('Programada', false);
-        $response->assertSee('24.00');
+        $response->assertSee('24,00');
         $response->assertSee('EUR');
         $response->assertSee('01/08/2027');
         $response->assertSeeInOrder([

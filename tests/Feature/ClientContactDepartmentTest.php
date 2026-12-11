@@ -53,6 +53,29 @@ class ClientContactDepartmentTest extends TestCase
             ->assertSee('+54 9 11 3353 5974', false)
             ->assertDontSee('>5491133535974<', false);
 
+        $blank = Contact::withoutGlobalScopes()->create([
+            'team_id' => $client->team_id,
+            'name' => 'Sin Datos',
+            'surname' => '',
+            'email' => null,
+            'phone' => null,
+            'status_id' => ContactStatus::query()->value('id') ?? 1,
+            'creator_id' => $user->id,
+            'country' => 724,
+            'language' => 'es',
+        ]);
+        $blank->enterprises()->attach($client->id, ['department_id' => null]);
+
+        $html = $this->actingAs($user)
+            ->get(route('client.show', $client->id))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertMatchesRegularExpression(
+            '/Sin Datos\s*<\/td>\s*<td\s*>\s*<\/td>\s*<td\s*>\s*<\/td>\s*<td>\s*<span class="client-contact-department-label">\s*<\/span>/',
+            $html,
+        );
+
         $this->actingAs($user)
             ->postJson(route('client.contact-department', $client->id), [
                 'contact_id' => $contact->id,

@@ -373,7 +373,7 @@ class ClientController extends Controller
             ->orderBy('name')
             ->get(['id', 'name']);
 
-        // Same priority as the invoice list status column, then number descending.
+        // Open statuses first, then the newest invoice date.
         $invoices = $client->invoices->sort(function (Invoice $left, Invoice $right): int
         {
             $byPriority = $left->listStatusSortPriority() <=> $right->listStatusSortPriority();
@@ -382,10 +382,10 @@ class ClientController extends Controller
                 return $byPriority;
             }
 
-            $byNumber = strcmp((string) ($right->number ?? ''), (string) ($left->number ?? ''));
-            if ($byNumber !== 0)
+            $byDate = strcmp((string) ($right->date ?? ''), (string) ($left->date ?? ''));
+            if ($byDate !== 0)
             {
-                return $byNumber;
+                return $byDate;
             }
 
             return $right->id <=> $left->id;

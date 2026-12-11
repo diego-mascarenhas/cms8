@@ -18,7 +18,7 @@
     <div class="d-flex justify-content-between align-items-center gap-3 mb-3">
         <div class="d-flex flex-column justify-content-center min-w-0">
             <h4 class="mb-1 mt-3"><span class="text-muted fw-light">{{ __('Clients') }}/</span> {{ $client->name }}</h4>
-            <p class="text-muted mb-0">{{ __('Detailed client information') }}</p>
+            <p class="text-muted mb-0">Creado el {{ \Carbon\Carbon::parse($client->created_at)->format('d/m/Y H:i') }}</p>
         </div>
         <div class="d-flex align-items-center flex-shrink-0 gap-3">
             @if ($client->trashed())
@@ -207,14 +207,14 @@
                                         <td class="fw-medium">
                                             {{ $contact->name }}{{ $contact->surname ? ' '.$contact->surname : '' }}
                                         </td>
-                                        <td>{{ $contact->email ?: '—' }}</td>
+                                        <td>{{ $contact->email }}</td>
                                         @php
                                             $contactPhone = \App\Helpers\PhoneHelper::formatForDisplayReadable($contact->phone);
                                         @endphp
-                                        <td @if($contact->phone) data-filter="{{ trim((string) $contact->phone.' '.($contactPhone ?? '')) }}" @endif>{{ $contactPhone ?: '—' }}</td>
+                                        <td @if($contact->phone) data-filter="{{ trim((string) $contact->phone.' '.($contactPhone ?? '')) }}" @endif>{{ $contactPhone }}</td>
                                         <td>
-                                            <span class="client-contact-department-label {{ $contactDepartmentName ? '' : 'text-muted' }}">
-                                                {{ $contactDepartmentName ?: '—' }}
+                                            <span class="client-contact-department-label">
+                                                {{ $contactDepartmentName }}
                                             </span>
                                         </td>
                                         <td class="text-center text-nowrap">
@@ -476,7 +476,7 @@
                                             </td>
                                             <td class="text-end text-nowrap">
                                                 @if($consumption->total !== null)
-                                                    {{ number_format((float) $consumption->total, 2) }} {{ strtoupper((string) $consumption->currency) }}
+                                                    {{ \App\Helpers\Helpers::formatDecimal((float) $consumption->total) }} {{ strtoupper((string) $consumption->currency) }}
                                                 @endif
                                             </td>
                                             <td class="text-center">{!! $consumption->status_badge !!}</td>
@@ -569,7 +569,7 @@
                                             </td>
                                             <td class="text-end text-nowrap">
                                                 @if($subscription->amount_total !== null)
-                                                    {{ number_format((float) $subscription->amount_total, 2) }} {{ strtoupper((string) $subscription->price_currency) }}
+                                                    {{ \App\Helpers\Helpers::formatDecimal((float) $subscription->amount_total) }} {{ strtoupper((string) $subscription->price_currency) }}
                                                 @endif
                                             </td>
                                             @if($hasSubscriptionDiscount)
@@ -703,7 +703,7 @@
                                         </td>
                                         <td class="text-end text-nowrap">
                                             @if($service->price !== null && (float) $service->price != 0.0)
-                                                {{ number_format((float) $service->price, 2) }} {{ $curCode }}
+                                                {{ \App\Helpers\Helpers::formatDecimal((float) $service->price) }} {{ $curCode }}
                                             @else
                                                 —
                                             @endif
@@ -760,7 +760,7 @@
                     <span>Facturas</span>
                 </span>
                 <div class="d-flex flex-nowrap align-items-center gap-2 ms-auto min-w-0" style="overflow-x: auto;">
-                    <span class="badge bg-label-secondary">Saldo pendiente: {{ number_format((float) $invoiceBalanceTotal, 2) }}</span>
+                    <span class="badge bg-label-secondary">Saldo pendiente: {{ \App\Helpers\Helpers::formatDecimal((float) $invoiceBalanceTotal) }}</span>
                     <span class="badge bg-label-primary">{{ $invoices->count() }} {{ $invoices->count() === 1 ? 'registro' : 'registros' }}</span>
                     @if($invoices->count() > 0)
                         <div class="input-group input-group-merge flex-shrink-1 min-w-0" style="max-width: 220px;">
@@ -820,8 +820,8 @@
                                             </td>
                                             <td data-order="{{ $invoice->date ? \Carbon\Carbon::parse($invoice->date)->format('Y-m-d') : '' }}">{{ $invoice->date ? \Carbon\Carbon::parse($invoice->date)->format('d/m/Y') : '—' }}</td>
                                             <td @if($invoice->due_date) data-order="{{ \Carbon\Carbon::parse($invoice->due_date)->format('Y-m-d') }}" @endif>{{ $invoice->due_date ? \Carbon\Carbon::parse($invoice->due_date)->format('d/m/Y') : '' }}</td>
-                                            <td class="text-end text-nowrap">{{ number_format((float) ($invoice->total_amount ?? 0), 2) }} <span class="text-muted">{{ $invoice->currency_code }}</span></td>
-                                            <td class="text-end text-nowrap">{{ number_format((float) ($invoice->balance ?? 0), 2) }} <span class="text-muted">{{ $invoice->currency_code }}</span></td>
+                                            <td class="text-end text-nowrap">{{ \App\Helpers\Helpers::formatDecimal((float) ($invoice->total_amount ?? 0)) }} <span class="text-muted">{{ $invoice->currency_code }}</span></td>
+                                            <td class="text-end text-nowrap">{{ \App\Helpers\Helpers::formatDecimal((float) ($invoice->balance ?? 0)) }} <span class="text-muted">{{ $invoice->currency_code }}</span></td>
                                             <td class="text-center" data-order="{{ $invoice->listStatusSortPriority() }}">{!! $invoice->status_badge !!}</td>
                                         </tr>
                                     @endforeach
@@ -891,16 +891,12 @@
                                                 @endphp
                                                 @if($elapsedFrom)
                                                     {{ $elapsedFrom->locale(app()->getLocale())->diffForHumans(\Carbon\Carbon::now(), true) }}
-                                                @else
-                                                    —
                                                 @endif
                                             </td>
-                                            <td>{{ optional($project->responsible)->name ?? '—' }}</td>
+                                            <td>{{ optional($project->responsible)->name }}</td>
                                             <td class="text-center">
                                                 @if($project->status)
                                                     <span class="badge bg-label-success rounded-pill">{{ $project->status->translated_name }}</span>
-                                                @else
-                                                    —
                                                 @endif
                                             </td>
                                         </tr>
@@ -945,17 +941,13 @@
                                                 @endphp
                                                 @if($pastFrom && $pastTo)
                                                     {{ $pastFrom->locale(app()->getLocale())->diffForHumans($pastTo, true) }}
-                                                @else
-                                                    —
                                                 @endif
                                             </td>
-                                            <td>{{ optional($project->responsible)->name ?? '—' }}</td>
-                                            <td>{{ $project->date_end ? Carbon\Carbon::parse($project->date_end)->format('d/m/Y') : '—' }}</td>
+                                            <td>{{ optional($project->responsible)->name }}</td>
+                                            <td>{{ $project->date_end ? Carbon\Carbon::parse($project->date_end)->format('d/m/Y') : '' }}</td>
                                             <td class="text-center">
                                                 @if($project->status)
                                                     <span class="badge bg-label-secondary rounded-pill">{{ $project->status->translated_name }}</span>
-                                                @else
-                                                    —
                                                 @endif
                                             </td>
                                         </tr>
@@ -1213,8 +1205,7 @@ document.addEventListener('DOMContentLoaded', function () {
                             var row = activeDepartmentBtn.closest('tr');
                             var labelEl = row ? row.querySelector('.client-contact-department-label') : null;
                             if (labelEl) {
-                                labelEl.textContent = newName || '—';
-                                labelEl.classList.toggle('text-muted', !newName);
+                                labelEl.textContent = newName;
                             }
                             activeDepartmentBtn.setAttribute('data-department-id', newId);
                             activeDepartmentBtn.setAttribute('title', newName ? 'Cambiar área' : 'Asignar área');
@@ -1273,7 +1264,24 @@ document.addEventListener('DOMContentLoaded', function () {
             }
 
             event.preventDefault();
+            event.stopPropagation();
+
+            var rowElement = button.closest('tr');
+            if (rowElement && rowElement.classList.contains('child')) {
+                rowElement = rowElement.previousElementSibling;
+                if (rowElement && ! button.getAttribute('data-service-id')) {
+                    var originalButton = rowElement.querySelector('.client-service-delete');
+                    if (originalButton) {
+                        button = originalButton;
+                    }
+                }
+            }
+
             var serviceId = button.getAttribute('data-service-id');
+            if (! serviceId || ! rowElement || rowElement.classList.contains('child')) {
+                return;
+            }
+
             var confirmDelete = function () {
                 fetch(@json(route('service.destroy', ['id' => '__ID__'])).replace('__ID__', serviceId), {
                     method: 'DELETE',
@@ -1290,7 +1298,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     return response.json();
                 }).then(function () {
                     var subscriptionId = button.getAttribute('data-subscription-id');
-                    clientServicesDt.row($(button).closest('tr')).remove().draw(false);
+                    clientServicesDt.row(rowElement).remove().draw(false);
                     if (! subscriptionId) {
                         return;
                     }
@@ -1387,7 +1395,7 @@ document.addEventListener('DOMContentLoaded', function () {
             lengthChange: false,
             dom: 'rtip',
             ordering: true,
-            order: [[6, 'asc'], [1, 'desc']],
+            order: [[6, 'asc'], [2, 'desc']],
             responsive: true,
             columnDefs: [
                 { targets: 0, visible: false, searchable: false },

@@ -9,11 +9,11 @@ use App\Models\Enterprise;
 use App\Models\EnterpriseBillingAddress;
 use App\Models\Invoice;
 use App\Models\InvoiceSync;
-use App\Services\Finance\StripeInvoicePdfRefresher;
 use App\Models\ServiceSync;
 use App\Models\StripeSubscription;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\Finance\StripeInvoicePdfRefresher;
 use Database\Seeders\CurrencySeeder;
 use Database\Seeders\EnterpriseStatusSeeder;
 use Database\Seeders\EnterpriseTaxStatusTypeSeeder;
@@ -112,7 +112,7 @@ class ClientProfileApiTest extends TestCase
             ->assertJsonPath('data.headline.0.tone', 'success')
             ->assertJsonPath('data.headline.1.kicker', 'LTV')
             ->assertJsonPath('data.headline.1.tone', 'info')
-            ->assertJsonPath('data.headline.1.value', '30.00 €')
+            ->assertJsonPath('data.headline.1.value', '30,00 €')
             ->assertJsonPath('data.headline.2.tone', 'warning')
             ->assertJsonPath('data.headline.2.value', '10.00 €')
             ->assertJsonPath('data.billing.0.name', 'Norte Studio SL')

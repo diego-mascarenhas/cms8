@@ -5,9 +5,10 @@ namespace App\Http\Controllers;
 use App\DataTables\ServiceDataTable;
 use App\Models\Currency;
 use App\Models\Enterprise;
-use App\Models\Invoice;
+use App\Models\ExchangeRate;
 use App\Models\Service;
 use App\Models\ServiceSync;
+use App\Services\Finance\PaymentReportingCurrencyService;
 use App\Services\Finance\ServiceCategoryOptionsService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -38,38 +39,10 @@ class ServiceController extends Controller
         }
 
         $teamId = auth()->user()->currentTeam->id;
+        $reportingCurrency = app(PaymentReportingCurrencyService::class)->reportingCurrencyForTeam($teamId);
 
-        // Relevant dates
-        $threeMonthsAgo = Carbon::now()->subMonths(3);
-        $lastMonthStart = Carbon::now()->subMonth()->startOfMonth();
-        $lastMonthEnd = Carbon::now()->subMonth()->endOfMonth();
-
-        // Get the latest invoices of clients who have invoices in the last three months
-        $invoicesLastThreeMonths = Invoice::query()
-            ->join('enterprises', 'invoices.enterprise_id', '=', 'enterprises.id')
-            ->select('invoices.enterprise_id')
-            ->selectRaw('MAX(invoices.date) as last_invoice_date')
-            ->where('enterprises.team_id', $teamId)
-            ->where('invoices.date', '>=', $threeMonthsAgo)
-            ->groupBy('invoices.enterprise_id')
-            ->havingRaw('COUNT(invoices.enterprise_id) >= 3');
-
-        // Get the sum of the gross_amount of last month's invoices for those clients
-        $totalbuyLastMonth = Invoice::query()
-            ->join('enterprises', 'invoices.enterprise_id', '=', 'enterprises.id')
-            ->joinSub($invoicesLastThreeMonths, 'last_invoices', function ($join)
-            {
-                $join->on('invoices.enterprise_id', '=', 'last_invoices.enterprise_id');
-            })
-            ->where('enterprises.team_id', $teamId)
-            ->where('invoices.operation', 'buy')
-            ->whereBetween('invoices.date', [$lastMonthStart, $lastMonthEnd])
-            ->sum('invoices.gross_amount');
-
-        // Project the total monthly amount based on the previous month
-        $total_buy = $totalbuyLastMonth;
-
-        $total_sell = $this->monthlySellTotal($teamId);
+        $total_buy = $this->projectedAnnualTotal($teamId, 'buy', $reportingCurrency);
+        $total_sell = $this->projectedAnnualTotal($teamId, 'sell', $reportingCurrency);
 
         // Calculate the total combined buy and sell amounts
         $total_combined = $total_buy + $total_sell;
@@ -83,10 +56,14 @@ class ServiceController extends Controller
         $percentage_profit = $total_combined > 0 ? ($total_profit / $total_combined) * 100 : 0;
 
         // Calculate pending and active services (filtered by team)
+        $pendingStatuses = [2, 3];
+        $pending_value = $this->projectedAnnualTotal($teamId, 'sell', $reportingCurrency, $pendingStatuses)
+            - $this->projectedAnnualTotal($teamId, 'buy', $reportingCurrency, $pendingStatuses);
+
         $pending_services = Service::whereHas('enterprise', function ($query) use ($teamId)
         {
             $query->where('team_id', $teamId);
-        })->whereIn('status', [2, 3])->count();
+        })->whereIn('status', $pendingStatuses)->count();
 
         $active_services = Service::whereHas('enterprise', function ($query) use ($teamId)
         {
@@ -104,14 +81,70 @@ class ServiceController extends Controller
             'total_profit',
             'percentage_profit',
             'pending_services',
+            'pending_value',
             'percentage_pending',
+            'reportingCurrency',
         ));
     }
 
     /**
-     * Monthly sales projection. Same rules as Service::calculated_price, without loading every row.
+     * Annual run-rate in the team's reporting currency.
+     * Monthly prices count twelve times. Any other frequency is spread across the year.
      */
-    private function monthlySellTotal(int $teamId): float
+    private function projectedAnnualTotal(int $teamId, string $operation, string $reportingCurrency, array $statuses = []): float
+    {
+        return $this->convertToReportingCurrency(
+            $this->projectedAnnualTotalsByCurrency($teamId, $operation, $statuses),
+            $reportingCurrency,
+        );
+    }
+
+    /**
+     * @param  array<string, float>  $amountsByCurrency
+     */
+    private function convertToReportingCurrency(array $amountsByCurrency, string $reportingCurrency): float
+    {
+        $reportingCurrency = strtoupper(trim($reportingCurrency));
+        $total = 0.0;
+
+        foreach ($amountsByCurrency as $currency => $amount)
+        {
+            $currency = strtoupper(trim((string) $currency));
+            $amount = (float) $amount;
+
+            if ($currency === '' || $amount == 0.0)
+            {
+                continue;
+            }
+
+            if ($currency === $reportingCurrency)
+            {
+                $total += $amount;
+
+                continue;
+            }
+
+            $converted = ExchangeRate::convert($amount, $currency, $reportingCurrency);
+
+            if ($converted === null)
+            {
+                continue;
+            }
+
+            $total += $converted;
+        }
+
+        return round($total, 2);
+    }
+
+    /**
+     * Active services, net of discount, as a yearly average in each service currency.
+     * Services without a currency are left out. They are not assumed to be euros.
+     *
+     * @param  list<int>  $statuses
+     * @return array<string, float>
+     */
+    private function projectedAnnualTotalsByCurrency(int $teamId, string $operation, array $statuses = []): array
     {
         $driver = DB::getDriverName();
         $categoryPrice = match ($driver)
@@ -137,15 +170,23 @@ class ServiceController extends Controller
         $discount = "CASE WHEN services.price IS NOT NULL AND services.price <> 0 THEN COALESCE(services.discount, 0) ELSE {$categoryDiscount} END";
         $frequency = "CASE WHEN services.price IS NOT NULL AND services.price <> 0 THEN COALESCE(services.frequency, 1) ELSE {$categoryFrequency} END";
         $safeFrequency = "CASE WHEN ({$frequency}) <= 0 THEN 1 ELSE ({$frequency}) END";
-        $monthly = "(({$basePrice}) - (({$basePrice}) * ({$discount}) / 100.0)) / ({$safeFrequency})";
+        $annual = "(({$basePrice}) - (({$basePrice}) * ({$discount}) / 100.0)) * 12.0 / ({$safeFrequency})";
 
         $query = Service::query()
             ->leftJoin('categories', 'services.category_id', '=', 'categories.id')
+            ->leftJoin('currencies', 'services.currency_id', '=', 'currencies.id')
             ->whereHas('enterprise', function ($builder) use ($teamId)
             {
                 $builder->where('team_id', $teamId);
             })
-            ->where('services.status', '>=', 4)
+            ->when($statuses === [], function ($builder)
+            {
+                $builder->where('services.status', '>=', 4);
+            }, function ($builder) use ($statuses)
+            {
+                $builder->whereIn('services.status', $statuses);
+            })
+            ->whereNotNull('currencies.code')
             ->where(function ($builder)
             {
                 $builder->whereNull('categories.id')
@@ -154,13 +195,27 @@ class ServiceController extends Controller
 
         if (Schema::hasColumn('categories', 'operation'))
         {
-            $query->where('categories.operation', 'sell');
+            $query->where('categories.operation', $operation);
         } else
         {
-            $query->where('services.operation', 'sell');
+            $query->where('services.operation', $operation);
         }
 
-        return (float) $query->sum(DB::raw($monthly));
+        $totals = [];
+
+        foreach ($query->select('currencies.code')->selectRaw('SUM('.$annual.') as projected')->groupBy('currencies.code')->get() as $row)
+        {
+            $code = strtoupper(trim((string) $row->code));
+
+            if ($code === '')
+            {
+                continue;
+            }
+
+            $totals[$code] = (float) $row->projected;
+        }
+
+        return $totals;
     }
 
     /**
