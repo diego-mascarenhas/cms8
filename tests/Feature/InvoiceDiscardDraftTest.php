@@ -130,6 +130,10 @@ class InvoiceDiscardDraftTest extends TestCase
             ]))
             ->assertOk()
             ->assertSee('Eliminar borrador', false)
+            ->assertSee('id="discardDraftModal"', false)
+            ->assertSee('¿Eliminar este borrador de Stripe en Humano y en Stripe? Esta acción no se puede deshacer.', false)
+            ->assertSee('Cancelar', false)
+            ->assertDontSee('return confirm(', false)
             ->assertSee('name="summary_filter"', false)
             ->assertSee('value="draft"', false)
             ->assertSee('name="search"', false)
@@ -169,7 +173,21 @@ class InvoiceDiscardDraftTest extends TestCase
             ->assertSessionHas('success', __('Draft invoice deleted from Humano and Stripe.'));
     }
 
-    public function test_subscription_draft_is_voided_and_removed_locally(): void
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function subscriptionDeletionMessages(): array
+    {
+        return [
+            'legacy phrase' => ["You can't delete invoices created by subscriptions."],
+            'current stripe phrase' => ['This invoice was created by a subscription and cannot be deleted.'],
+        ];
+    }
+
+    /**
+     * @dataProvider subscriptionDeletionMessages
+     */
+    public function test_subscription_draft_is_voided_and_removed_locally(string $stripeMessage): void
     {
         [$user, $invoice] = $this->createOwnerWithDraftInvoice('in_sub_draft');
         $team = $user->currentTeam;
@@ -184,7 +202,7 @@ class InvoiceDiscardDraftTest extends TestCase
             ->once()
             ->with('in_sub_draft')
             ->andThrow(InvalidRequestException::factory(
-                "You can't delete invoices created by subscriptions.",
+                $stripeMessage,
                 400,
             ));
         $invoicesApi->shouldNotReceive('retrieve');
