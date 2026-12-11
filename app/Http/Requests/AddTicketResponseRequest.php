@@ -20,8 +20,9 @@ class AddTicketResponseRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'message' => 'required|string',
+            'message' => 'nullable|string|required_without:attachments',
             'is_internal_note' => 'nullable|boolean',
+            'attachments' => 'nullable|array',
             'attachments.*' => 'nullable|file|mimes:jpg,jpeg,png,gif,webp,pdf,zip,txt,doc,docx|max:10240',
         ];
     }

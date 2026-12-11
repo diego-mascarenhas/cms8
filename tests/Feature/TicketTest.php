@@ -144,6 +144,24 @@ class TicketTest extends TestCase
         ]);
     }
 
+    public function test_posting_the_same_open_ticket_twice_keeps_one_row(): void
+    {
+        $user = $this->createUserWithTeam('admin');
+        $this->actingAs($user);
+
+        $payload = [
+            '_token' => csrf_token(),
+            'subject' => 'Facturas de la empresa',
+            'description' => 'Quiero ver y descargar las facturas.',
+            'priority' => 'low',
+        ];
+
+        $this->post(route('ticket.store'), $payload)->assertRedirect();
+        $this->post(route('ticket.store'), $payload)->assertRedirect();
+
+        $this->assertSame(1, \App\Models\Ticket::query()->where('subject', 'Facturas de la empresa')->count());
+    }
+
     public function test_ticket_show_loads_for_creator(): void
     {
         $user = $this->createUserWithTeam('admin');

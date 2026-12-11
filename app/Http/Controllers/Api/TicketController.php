@@ -165,11 +165,22 @@ class TicketController extends Controller
             return $team;
         }
 
+        $subject = $request->string('subject')->toString();
+        $description = $request->string('description')->toString();
+        $existing = Ticket::recentOpenMatch((int) $team->id, (int) $request->user()->id, $subject, $description);
+        if ($existing instanceof Ticket)
+        {
+            return response()->json([
+                'success' => true,
+                'data' => $this->formatTicket($this->findTicket($team, $existing->id), true, $request->user()),
+            ]);
+        }
+
         $ticket = Ticket::create([
             'team_id' => $team->id,
             'user_id' => $request->user()->id,
-            'subject' => $request->string('subject')->toString(),
-            'description' => $request->string('description')->toString(),
+            'subject' => $subject,
+            'description' => $description,
             'priority' => $request->string('priority')->toString(),
             'status' => 'open',
         ]);

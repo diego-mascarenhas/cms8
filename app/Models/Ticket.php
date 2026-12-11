@@ -168,6 +168,22 @@ class Ticket extends Model implements HasMedia
         };
     }
 
+    /**
+     * Same open ticket posted again in a short window (double click or a retry after the client could not see it).
+     */
+    public static function recentOpenMatch(int $teamId, int $userId, string $subject, string $description): ?self
+    {
+        return static::withoutGlobalScopes()
+            ->where('team_id', $teamId)
+            ->where('user_id', $userId)
+            ->where('subject', $subject)
+            ->where('description', $description)
+            ->where('status', 'open')
+            ->where('created_at', '>=', now()->subMinutes(10))
+            ->orderByDesc('id')
+            ->first();
+    }
+
     public function updateLastResponse(): void
     {
         $this->update(['last_response_at' => now()]);

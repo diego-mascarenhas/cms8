@@ -469,4 +469,31 @@ class ClientPortalAuthTest extends TestCase
             ->assertOk()
             ->assertJsonPath('tickets.0.subject', 'Prune local');
     }
+
+    public function test_posting_the_same_client_ticket_twice_keeps_one_row(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create([
+            'email' => 'cliente@example.com',
+        ]);
+        $team = Team::factory()->create();
+        config(['organization.revision_alpha_team_id' => $team->id]);
+        $token = $user->createToken('idoneo-mobile')->plainTextToken;
+
+        $payload = [
+            'subject' => 'Facturas de la empresa',
+            'description' => 'Quiero ver y descargar las facturas.',
+            'priority' => 'low',
+        ];
+
+        $first = $this->withToken($token)
+            ->postJson('/api/client/tickets', $payload)
+            ->assertCreated();
+
+        $second = $this->withToken($token)
+            ->postJson('/api/client/tickets', $payload)
+            ->assertOk();
+
+        $this->assertSame($first->json('id'), $second->json('id'));
+        $this->assertSame(1, Ticket::query()->withoutGlobalScopes()->where('subject', 'Facturas de la empresa')->count());
+    }
 }
