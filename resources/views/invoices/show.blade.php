@@ -740,7 +740,8 @@
           <select
             id="credit_note_reason"
             name="reason"
-            class="form-select @error('reason') is-invalid @enderror"
+            class="form-control select2 @error('reason') is-invalid @enderror"
+            data-placeholder="{{ __('invoice_credit_note.reason') }}"
             @disabled(! $canIssueCreditNote)
             required
           >
@@ -952,6 +953,15 @@ document.addEventListener('DOMContentLoaded', function () {
 
     if (modalElement.parentElement !== document.body) {
         document.body.appendChild(modalElement);
+    }
+
+    const reasonSelect = document.getElementById('credit_note_reason');
+    if (reasonSelect && window.jQuery && jQuery.fn.select2 && ! jQuery(reasonSelect).hasClass('select2-hidden-accessible')) {
+        jQuery(reasonSelect).select2({
+            dropdownParent: jQuery(modalElement),
+            width: '100%',
+            minimumResultsForSearch: Infinity,
+        });
     }
 
     const modal = bootstrap.Modal.getOrCreateInstance(modalElement);
