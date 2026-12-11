@@ -771,6 +771,79 @@ class HostingModuleTest extends TestCase
         $this->assertNull($current->fresh()->subscription_id);
     }
 
+    public function test_domain_edit_keeps_the_subscription_when_the_old_service_was_removed(): void
+    {
+        [$user, $team] = $this->adminWithTeam();
+        $this->actingAs($user);
+        $enterprise = $this->createHostingEnterprise($team);
+        $enterprise->forceFill(['name' => 'Actibiz', 'code' => 'cus_actibiz'])->save();
+        $category = $this->createHostingCategory();
+
+        $removed = Service::withoutGlobalScopes()->create([
+            'enterprise_id' => $enterprise->id,
+            'category_id' => $category->id,
+            'operation' => 'sell',
+            'description' => 'Servicio viejo sin suscripción',
+            'price' => 0,
+            'discount' => 0,
+            'frequency' => 1,
+            'responsible_id' => $user->id,
+            'status' => 4,
+        ]);
+        $removed->delete();
+
+        $subscription = ServiceSync::query()->create([
+            'stripe_id' => 'sub_actibiz_hosting',
+            'team_id' => $team->id,
+            'customer_id' => 'cus_actibiz',
+            'status' => 'active',
+            'plan_name' => 'Hosting Beginner',
+            'data' => ['domain' => 'actibiz.com.ar', 'category' => 'hosting'],
+            'raw_payload' => ['description' => 'Hosting ACTIBIZ.COM.AR'],
+        ]);
+
+        $live = Service::withoutGlobalScopes()->create([
+            'enterprise_id' => $enterprise->id,
+            'subscription_id' => $subscription->id,
+            'category_id' => $category->id,
+            'operation' => 'sell',
+            'description' => 'Hosting Beginner · ACTIBIZ.COM.AR',
+            'price' => 17233.28,
+            'discount' => 0,
+            'frequency' => 1,
+            'responsible_id' => $user->id,
+            'status' => 4,
+        ]);
+
+        $server = Server::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => 'Odin',
+            'server_url' => 'odin.test',
+            'username' => 'root',
+            'control_panel' => 'cpanel',
+            'encrypted_token' => 'secret-password',
+            'success' => true,
+            'status_id' => 1,
+            'data' => ['auth_mode' => 'cpanel_user'],
+        ]);
+
+        $domain = Domain::query()->create([
+            'domain' => 'actibiz.com.ar',
+            'server_id' => $server->id,
+            'service_id' => $removed->id,
+            'username' => 'actibiz',
+            'plan' => 'revision_premium',
+            'suspended' => false,
+        ]);
+
+        $this->get(route('domain.edit', $domain))
+            ->assertOk()
+            ->assertSee('value="'.$enterprise->id.'"', false)
+            ->assertSee('value="'.$live->id.'" selected', false)
+            ->assertSee('value="'.$subscription->id.'" selected', false)
+            ->assertDontSee('Servicio viejo sin suscripción');
+    }
+
     public function test_hosting_store_uses_team_business_email_as_contact(): void
     {
         Http::fake([
@@ -1222,6 +1295,25 @@ class HostingModuleTest extends TestCase
         $response->assertSee('Acciones', false);
     }
 
+    public function test_hosting_create_form_uses_select2_for_its_selects(): void
+    {
+        [$user] = $this->adminWithTeam();
+
+        $response = $this->actingAs($user)->get(route('hosting.create'));
+
+        $response->assertOk();
+
+        $html = $response->getContent();
+        foreach (['server_id', 'plan', 'site_type', 'php_version'] as $id)
+        {
+            $this->assertMatchesRegularExpression(
+                '/<select[^>]*class="select2 form-select[^"]*"[^>]*id="'.$id.'"/s',
+                $html,
+            );
+        }
+        $response->assertSee('styleSelect(planSelect)', false);
+    }
+
     public function test_hosting_list_domain_column_links_to_detail_with_hosting_show_permission(): void
     {
         [$user, $team] = $this->adminWithTeam();
@@ -1336,7 +1428,7 @@ class HostingModuleTest extends TestCase
 
         $typeResponse->assertOk();
         $typeResponse->assertJsonPath('recordsTotal', 1);
-        $this->assertSame('WordPress', collect($typeResponse->json('data'))->first()['site_type'] ?? null);
+        $this->assertStringContainsString('alpha.test', (string) collect($typeResponse->json('data'))->first()['domain']);
 
         $phpResponse = $this->actingAs($user)->withHeaders([
             'X-Requested-With' => 'XMLHttpRequest',
@@ -1416,10 +1508,15 @@ class HostingModuleTest extends TestCase
         $linked = $rows->first(fn (array $row) => str_contains((string) $row['domain'], 'alpha.test'));
         $unlinked = $rows->first(fn (array $row) => str_contains((string) $row['domain'], 'suelto.test'));
 
+        $this->assertStringContainsString('alpha', (string) ($linked['domain'] ?? ''));
         $this->assertStringContainsString('Hosting alpha.test', (string) ($linked['service'] ?? ''));
-        $this->assertStringContainsString($enterprise->name, (string) ($linked['service'] ?? ''));
+        $this->assertStringContainsString(e($enterprise->name), (string) ($linked['service'] ?? ''));
         $this->assertStringContainsString(route('service.show', $service->id), (string) ($linked['service'] ?? ''));
         $this->assertStringContainsString(route('client.show', $enterprise->id), (string) ($linked['service'] ?? ''));
+        $this->assertStringContainsString(route('client.show', $enterprise->id), (string) ($linked['action'] ?? ''));
+        $this->assertStringNotContainsString(route('client.show', $enterprise->id), (string) ($unlinked['action'] ?? ''));
+        $this->assertSame(3, substr_count((string) ($linked['action'] ?? ''), 'width:1.25rem'));
+        $this->assertSame(3, substr_count((string) ($unlinked['action'] ?? ''), 'width:1.25rem'));
         $this->assertStringContainsString('Sin servicio', (string) ($unlinked['service'] ?? ''));
         $this->assertStringContainsString(route('hosting.edit', $unlinkedDomain), (string) ($unlinked['service'] ?? ''));
 
@@ -1434,6 +1531,67 @@ class HostingModuleTest extends TestCase
         $filtered->assertOk();
         $filtered->assertJsonPath('recordsTotal', 1);
         $this->assertStringContainsString('suelto.test', (string) collect($filtered->json('data'))->first()['domain']);
+    }
+
+    public function test_hosting_list_shows_the_service_linked_through_the_subscription(): void
+    {
+        [$user, $team] = $this->adminWithTeam();
+        $server = Server::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => 'Odin',
+            'server_url' => 'odin.test',
+            'username' => 'root',
+            'control_panel' => 'cpanel',
+            'encrypted_token' => 'secret-token',
+            'success' => true,
+            'status_id' => 1,
+        ]);
+        $enterprise = $this->createHostingEnterprise($team);
+        $this->actingAs($user);
+        $category = $this->createHostingCategory();
+
+        $subscription = ServiceSync::query()->create([
+            'stripe_id' => 'sub_alpha_hosting',
+            'team_id' => $team->id,
+            'customer_id' => $enterprise->code,
+            'status' => 'active',
+            'plan_name' => 'Hosting Beginner',
+            'data' => ['domain' => 'alpha.test', 'category' => 'hosting'],
+        ]);
+
+        $service = Service::withoutGlobalScopes()->create([
+            'enterprise_id' => $enterprise->id,
+            'subscription_id' => $subscription->id,
+            'category_id' => $category->id,
+            'operation' => 'sell',
+            'description' => 'Hosting Beginner · ALPHA.TEST',
+            'price' => 10,
+            'discount' => 0,
+            'frequency' => 1,
+            'responsible_id' => $user->id,
+            'status' => 4,
+        ]);
+
+        Domain::factory()->create([
+            'server_id' => $server->id,
+            'domain' => 'alpha.test',
+            'username' => 'alpha',
+            'service_id' => null,
+            'suspended' => false,
+        ]);
+
+        $response = $this->actingAs($user)->withHeaders([
+            'X-Requested-With' => 'XMLHttpRequest',
+            'Accept' => 'application/json',
+        ])->get(route('hosting.index').'?'.http_build_query($this->hostingDataTableQuery()));
+
+        $response->assertOk();
+        $row = collect($response->json('data'))->first(fn (array $row) => str_contains((string) $row['domain'], 'alpha.test'));
+        $this->assertStringContainsString('alpha', (string) ($row['domain'] ?? ''));
+        $this->assertStringContainsString('Hosting Beginner · ALPHA.TEST', (string) ($row['service'] ?? ''));
+        $this->assertStringContainsString(route('service.show', $service->id), (string) ($row['service'] ?? ''));
+        $this->assertStringNotContainsString('Sin servicio', (string) ($row['service'] ?? ''));
+        $this->assertStringContainsString(route('client.show', $enterprise->id), (string) ($row['action'] ?? ''));
     }
 
     /**
@@ -1460,7 +1618,7 @@ class HostingModuleTest extends TestCase
      */
     private function hostingDataTableQuery(): array
     {
-        $columnNames = ['id', 'domain', 'username', 'server_name', 'site_type', 'service', 'suspended', 'action'];
+        $columnNames = ['id', 'domain', 'server_name', 'service', 'suspended', 'action'];
 
         return [
             'draw' => 1,

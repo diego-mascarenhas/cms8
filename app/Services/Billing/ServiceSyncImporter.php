@@ -64,7 +64,7 @@ class ServiceSyncImporter
             $description = 'Sync '.(string) ($sync->provider ?? 'stripe').' '.(string) $sync->stripe_id;
         }
 
-        return Service::withoutGlobalScopes()->create([
+        $service = Service::withoutGlobalScopes()->create([
             'enterprise_id' => $enterpriseId,
             'subscription_id' => $sync->id,
             'category_id' => $resolvedCategoryId,
@@ -74,12 +74,111 @@ class ServiceSyncImporter
             'currency_id' => $this->resolveCurrencyId((string) ($sync->price_currency ?? '')),
             'price' => $sync->amount_total ?? $sync->unit_amount,
             'discount' => 0,
-            'frequency' => 1,
+            'frequency' => $this->frequencyInMonths($sync) ?? 1,
             'next_billing' => $sync->current_period_end,
             'expires_at' => $sync->current_period_end,
             'responsible_id' => null,
             'status' => $this->mapServiceStatus((string) ($sync->status ?? '')),
         ]);
+
+        return $service;
+    }
+
+    /**
+     * Copy the subscription's price, period, status and display name onto the
+     * service that represents it. A second service on the same subscription keeps
+     * its own price and description.
+     */
+    public function syncLinkedServices(ServiceSync $sync): void
+    {
+        $services = Service::withoutGlobalScopes()
+            ->where('subscription_id', $sync->id)
+            ->whereNull('deleted_at')
+            ->orderBy('id')
+            ->get();
+
+        foreach ($services as $service)
+        {
+            if ($services->count() > 1 && ! $this->serviceMirrorsSubscription($service, $sync))
+            {
+                continue;
+            }
+
+            $service->forceFill($this->serviceAttributesFromSync($sync, $service))->save();
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function serviceAttributesFromSync(ServiceSync $sync, Service $service): array
+    {
+        $attributes = [
+            'status' => $this->mapServiceStatus((string) ($sync->status ?? '')),
+        ];
+
+        $price = $sync->amount_total ?? $sync->unit_amount;
+        if ($price !== null)
+        {
+            $attributes['price'] = $price;
+        }
+
+        $currencyId = $this->resolveCurrencyId((string) ($sync->price_currency ?? ''));
+        if ($currencyId !== null)
+        {
+            $attributes['currency_id'] = $currencyId;
+        }
+
+        $frequency = $this->frequencyInMonths($sync);
+        if ($frequency !== null)
+        {
+            $attributes['frequency'] = $frequency;
+        }
+
+        if ($sync->current_period_end !== null)
+        {
+            $attributes['next_billing'] = $sync->current_period_end;
+        }
+
+        $description = trim((string) $service->description);
+        $name = trim($sync->clientFacingName());
+        if ($name !== '' && $name !== (string) $sync->stripe_id && ($description === '' || $sync->isPlaceholderName($description) || strcasecmp($description, trim((string) $sync->plan_name)) === 0))
+        {
+            $attributes['description'] = $name;
+        }
+
+        return $attributes;
+    }
+
+    private function serviceMirrorsSubscription(Service $service, ServiceSync $sync): bool
+    {
+        $description = trim((string) $service->description);
+        if ($description === '' || $sync->isPlaceholderName($description))
+        {
+            return true;
+        }
+
+        $plan = trim((string) $sync->plan_name);
+
+        return $plan !== '' && strcasecmp($description, $plan) === 0;
+    }
+
+    private function frequencyInMonths(ServiceSync $sync): ?int
+    {
+        $interval = strtolower(trim((string) $sync->plan_interval));
+        if ($interval === '')
+        {
+            return null;
+        }
+
+        $count = max(1, (int) ($sync->plan_interval_count ?: 1));
+
+        return match ($interval)
+        {
+            'year', 'yearly' => 12 * $count,
+            'month', 'monthly' => $count,
+            default => null,
+        };
     }
 
     public function updateServiceCategory(ServiceSync $sync, ?int $categoryId): Service

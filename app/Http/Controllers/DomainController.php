@@ -153,15 +153,34 @@ class DomainController extends Controller
             return $linkedEnterprise;
         }
 
+        $sync = $this->hostingSubscriptionForDomain($domain);
+        if (! $sync || ! filled($sync->customer_id))
+        {
+            return null;
+        }
+
+        return Enterprise::query()
+            ->where('team_id', $teamId)
+            ->where('code', $sync->customer_id)
+            ->first();
+    }
+
+    /**
+     * Hosting subscription whose domain matches this account, when the account
+     * itself has no live service link.
+     */
+    private function hostingSubscriptionForDomain(Domain $domain): ?ServiceSync
+    {
+        $teamId = auth()->user()?->currentTeam?->id;
         $domainName = strtolower(trim((string) $domain->domain));
-        if ($domainName === '')
+        if (! $teamId || $domainName === '')
         {
             return null;
         }
 
         $like = '%'.addcslashes($domainName, '%_\\').'%';
 
-        $sync = ServiceSync::query()
+        return ServiceSync::query()
             ->where('team_id', $teamId)
             ->where(function ($query) use ($domainName, $like): void
             {
@@ -177,16 +196,6 @@ class DomainController extends Controller
                     && filled($sync->customer_id);
             })
             ->sortBy(fn (ServiceSync $sync): int => strtolower((string) $sync->status) === 'active' ? 0 : 1)
-            ->first();
-
-        if (! $sync)
-        {
-            return null;
-        }
-
-        return Enterprise::query()
-            ->where('team_id', $teamId)
-            ->where('code', $sync->customer_id)
             ->first();
     }
 
@@ -292,6 +301,28 @@ class DomainController extends Controller
     {
         $domain->loadMissing(['service.enterprise', 'service.serviceSync']);
         $teamId = auth()->user()?->currentTeam?->id;
+        $linkedService = $domain->service;
+        $enterpriseId = $linkedService?->enterprise_id ?? '';
+        $serviceId = $linkedService?->id ?? '';
+        $subscriptionId = $linkedService?->subscription_id ?? '';
+
+        if (! $linkedService)
+        {
+            $matchedSubscription = $this->hostingSubscriptionForDomain($domain);
+            if ($matchedSubscription)
+            {
+                $subscriptionId = $matchedSubscription->id;
+                $enterpriseId = Enterprise::query()
+                    ->where('team_id', $teamId)
+                    ->where('code', $matchedSubscription->customer_id)
+                    ->value('id') ?? '';
+                $serviceId = Service::query()
+                    ->where('subscription_id', $matchedSubscription->id)
+                    ->when($enterpriseId !== '', fn ($query) => $query->where('enterprise_id', $enterpriseId))
+                    ->orderBy('id')
+                    ->value('id') ?? '';
+            }
+        }
 
         $services = Service::query()
             ->with(['enterprise:id,name,code', 'category:id,name', 'domains:id,domain,service_id'])
@@ -307,9 +338,9 @@ class DomainController extends Controller
                 ->get();
 
         return [
-            'enterpriseId' => old('enterprise_id', $domain->service?->enterprise_id ?? ''),
-            'serviceId' => old('service_id', $domain->service_id ?? ''),
-            'subscriptionId' => old('subscription_id', $domain->service?->subscription_id ?? ''),
+            'enterpriseId' => old('enterprise_id', $enterpriseId),
+            'serviceId' => old('service_id', $serviceId),
+            'subscriptionId' => old('subscription_id', $subscriptionId),
             'services' => $services->map(function (Service $service) use ($domain): array
             {
                 $linked = $service->relationLoaded('domains') ? $service->domains : collect();

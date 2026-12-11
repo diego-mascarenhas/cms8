@@ -12,7 +12,9 @@
                 <i class="ti ti-link ti-sm"></i>
             </a>
         @endif
-        <a href="{{ route('service.edit', $id) }}" class="text-body me-2"><i class="ti ti-edit ti-sm"></i></a>
+        @if (empty($subscription_id))
+            <a href="{{ route('service.edit', $id) }}" class="text-body me-2"><i class="ti ti-edit ti-sm"></i></a>
+        @endif
     @endrole
     {{-- @role('admin')
     <a href="#" class="text-danger" onclick="deleteRecord({{ $id }}, this)"><i class="ti ti-trash ti-sm"></i></a>

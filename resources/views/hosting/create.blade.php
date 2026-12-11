@@ -118,7 +118,7 @@
                         </div>
                         <div class="col-md-6">
                             <label for="server_id" class="form-label">Servidor (*)</label>
-                            <select class="form-select @error('server_id') is-invalid @enderror" id="server_id" name="server_id">
+                            <select class="select2 form-select @error('server_id') is-invalid @enderror" id="server_id" name="server_id">
                                 @if($servers->count() !== 1)
                                     <option value="" disabled @selected(! old('server_id', isset($hosting) ? $hosting->server_id : ''))>Seleccionar servidor</option>
                                 @endif
@@ -158,7 +158,7 @@
                     <div class="row mb-3">
                         <div class="col-md-6">
                             <label for="site_type" class="form-label">Tipo de Sitio</label>
-                            <select class="form-select @error('site_type') is-invalid @enderror" id="site_type" name="site_type">
+                            <select class="select2 form-select @error('site_type') is-invalid @enderror" id="site_type" name="site_type">
                                 <option value="">Seleccionar Tipo</option>
                                 <option value="WordPress" {{ old('site_type', $hosting->site_type ?? '') == 'WordPress' ? 'selected' : '' }}>WordPress</option>
                                 <option value="Laravel" {{ old('site_type', $hosting->site_type ?? '') == 'Laravel' ? 'selected' : '' }}>Laravel</option>
@@ -172,7 +172,7 @@
                         
                         <div class="col-md-6">
                             <label for="php_version" class="form-label">Versión PHP</label>
-                            <select class="form-select @error('php_version') is-invalid @enderror" id="php_version" name="php_version">
+                            <select class="select2 form-select @error('php_version') is-invalid @enderror" id="php_version" name="php_version">
                                 <option value="">Seleccionar Versión</option>
                                 <option value="8.2" {{ old('php_version', $hosting->php_version ?? '') == '8.2' ? 'selected' : '' }}>PHP 8.2</option>
                                 <option value="8.1" {{ old('php_version', $hosting->php_version ?? '') == '8.1' ? 'selected' : '' }}>PHP 8.1</option>
@@ -422,6 +422,27 @@ document.addEventListener('DOMContentLoaded', function () {
         return;
     }
 
+    function styleSelect(select) {
+        if (! select || ! window.jQuery || ! jQuery.fn.select2) {
+            return;
+        }
+
+        const $select = jQuery(select);
+        if ($select.hasClass('select2-hidden-accessible')) {
+            $select.select2('destroy');
+        }
+
+        $select.select2({
+            width: '100%',
+            minimumResultsForSearch: 8,
+            dropdownParent: jQuery(document.body),
+        });
+    }
+
+    ['server_id', 'site_type', 'php_version'].forEach(function (id) {
+        styleSelect(document.getElementById(id));
+    });
+
     function setPlanHelp(message, show) {
         if (! planHelp) {
             return;
@@ -445,12 +466,14 @@ document.addEventListener('DOMContentLoaded', function () {
 
         planSelect.innerHTML = html;
         planSelect.disabled = false;
+        styleSelect(planSelect);
     }
 
     function loadPlans(serverId, currentPlan) {
         if (! serverId) {
             planSelect.innerHTML = '<option value="">Seleccionar servidor primero</option>';
             planSelect.disabled = true;
+            styleSelect(planSelect);
             setPlanHelp('', false);
 
             return;
@@ -458,6 +481,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         planSelect.disabled = true;
         planSelect.innerHTML = '<option value="">Cargando planes...</option>';
+        styleSelect(planSelect);
         setPlanHelp('', false);
 
         const url = plansUrlTemplate.replace('__SERVER__', serverId);
@@ -477,6 +501,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (! ok || ! data.success) {
                     planSelect.innerHTML = '<option value="">' + (data.message || 'No se pudieron cargar los planes') + '</option>';
                     planSelect.disabled = true;
+                    styleSelect(planSelect);
 
                     return;
                 }
@@ -490,6 +515,7 @@ document.addEventListener('DOMContentLoaded', function () {
             .catch(function () {
                 planSelect.innerHTML = '<option value="">Error al cargar planes</option>';
                 planSelect.disabled = true;
+                styleSelect(planSelect);
             });
     }
 

@@ -4,12 +4,15 @@ namespace App\Http\Controllers;
 
 use App\DataTables\ServiceDataTable;
 use App\Models\Currency;
+use App\Models\Enterprise;
 use App\Models\Invoice;
 use App\Models\Service;
 use App\Models\ServiceSync;
 use App\Services\Finance\ServiceCategoryOptionsService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Validation\Rule;
 use Log;
 
 class ServiceController extends Controller
@@ -123,15 +126,16 @@ class ServiceController extends Controller
 
         $enterprise_id = $request->input('enterprise_id');
         $teamId = auth()->user()->currentTeam?->id;
-        $serviceSyncs = $teamId
-            ? ServiceSync::where('team_id', $teamId)->where('provider', 'stripe')->orderBy('customer_name')->orderBy('plan_name')->get()
-            : collect();
         $categoryOptions = $teamId
             ? app(ServiceCategoryOptionsService::class)->optionsForServiceForm((int) $teamId)
             : [];
         $currencies = Currency::query()->active()->orderBy('code')->get(['id', 'code', 'name']);
+        $subscriptionForm = $this->subscriptionFormData(
+            old('enterprise_id', $enterprise_id),
+            old('subscription_id'),
+        );
 
-        return view('service.form', compact('enterprise_id', 'serviceSyncs', 'categoryOptions', 'currencies'));
+        return view('service.form', compact('enterprise_id', 'categoryOptions', 'currencies', 'subscriptionForm'));
     }
 
     /**
@@ -259,6 +263,7 @@ class ServiceController extends Controller
     {
         $data = Service::with('category')->findOrFail($id);
         $this->authorize('update', $data);
+        $this->abortIfLinkedToSubscription($data);
 
         if (! $data)
         {
@@ -267,15 +272,16 @@ class ServiceController extends Controller
 
         $enterprise_id = $data->enterprise_id;
         $teamId = auth()->user()->currentTeam?->id;
-        $serviceSyncs = $teamId
-            ? ServiceSync::where('team_id', $teamId)->where('provider', 'stripe')->orderBy('customer_name')->orderBy('plan_name')->get()
-            : collect();
         $categoryOptions = $teamId
             ? app(ServiceCategoryOptionsService::class)->optionsForServiceForm((int) $teamId)
             : [];
         $currencies = Currency::query()->active()->orderBy('code')->get(['id', 'code', 'name']);
+        $subscriptionForm = $this->subscriptionFormData(
+            old('enterprise_id', $enterprise_id),
+            old('subscription_id', $data->subscription_id),
+        );
 
-        return view('service.form', compact('data', 'enterprise_id', 'serviceSyncs', 'categoryOptions', 'currencies'));
+        return view('service.form', compact('data', 'enterprise_id', 'categoryOptions', 'currencies', 'subscriptionForm'));
     }
 
     /**
@@ -285,6 +291,7 @@ class ServiceController extends Controller
     {
         $service = Service::findOrFail($id);
         $this->authorize('update', $service);
+        $this->abortIfLinkedToSubscription($service);
 
         $this->normalizeServiceDates($request);
         $request->validate($this->serviceRules());
@@ -322,10 +329,39 @@ class ServiceController extends Controller
     {
         $model = Service::findOrFail($id);
         $this->authorize('delete', $model);
+        $this->abortIfOnlyServiceOnSubscription($model);
 
         $model->delete();
 
         return response()->json(['success' => 'The record has been deleted.'], 200);
+    }
+
+    private function abortIfLinkedToSubscription(Service $service): void
+    {
+        if ($service->subscription_id)
+        {
+            abort(403, 'Este servicio está vinculado a una suscripción.');
+        }
+    }
+
+    private function abortIfOnlyServiceOnSubscription(Service $service): void
+    {
+        if (! $service->subscription_id)
+        {
+            return;
+        }
+
+        $siblings = Service::withoutGlobalScopes()
+            ->where('subscription_id', $service->subscription_id)
+            ->whereNull('deleted_at')
+            ->count();
+
+        if ($siblings > 1)
+        {
+            return;
+        }
+
+        abort(403, 'Este servicio está vinculado a una suscripción.');
     }
 
     /**
@@ -335,7 +371,36 @@ class ServiceController extends Controller
     {
         return [
             'enterprise_id' => 'required|exists:enterprises,id',
-            'subscription_id' => ['nullable', 'exists:service_syncs,id'],
+            'subscription_id' => [
+                'nullable',
+                Rule::exists('service_syncs', 'id')->where(function ($query): void
+                {
+                    $teamId = auth()->user()?->currentTeam?->id;
+                    if ($teamId)
+                    {
+                        $query->where('team_id', $teamId);
+                    }
+                }),
+                function (string $attribute, mixed $value, \Closure $fail): void
+                {
+                    if ($value === null || $value === '')
+                    {
+                        return;
+                    }
+
+                    $enterprise = Enterprise::query()->find(request()->input('enterprise_id'));
+                    $sync = ServiceSync::query()->with('services:id,enterprise_id,subscription_id')->find($value);
+                    if (! $enterprise instanceof Enterprise || ! $sync instanceof ServiceSync)
+                    {
+                        return;
+                    }
+
+                    if (! $this->subscriptionBelongsToEnterprise($sync, $enterprise))
+                    {
+                        $fail('La suscripción no pertenece a la empresa elegida.');
+                    }
+                },
+            ],
             'category_id' => ['nullable', 'required_if:operation,buy', 'exists:categories,id'],
             'operation' => 'required|in:buy,sell',
             'description' => 'nullable|string',
@@ -482,5 +547,89 @@ class ServiceController extends Controller
         Log::info('Proyección completada', ['projection_data' => $projectionData]);
 
         return view('service.projection', compact('projectionData', 'totalEarnings', 'totalExpenses'));
+    }
+
+    /**
+     * @return array{
+     *     subscriptionChoices: Collection<int, array{id: int, customer_id: string, enterprise_ids: array<int, int>, label: string}>,
+     *     enterpriseCodes: Collection<int|string, mixed>,
+     *     visibleSubscriptionChoices: Collection<int, array{id: int, customer_id: string, enterprise_ids: array<int, int>, label: string}>
+     * }
+     */
+    private function subscriptionFormData(mixed $enterpriseId, mixed $selectedSubscriptionId): array
+    {
+        $teamId = auth()->user()?->currentTeam?->id;
+        $syncs = $teamId
+            ? ServiceSync::query()
+                ->where('team_id', $teamId)
+                ->where('provider', 'stripe')
+                ->with('services:id,enterprise_id,subscription_id')
+                ->orderBy('customer_name')
+                ->orderBy('plan_name')
+                ->get()
+            : collect();
+
+        $choices = $syncs->map(function (ServiceSync $sync): array
+        {
+            return [
+                'id' => (int) $sync->id,
+                'customer_id' => (string) $sync->customer_id,
+                'enterprise_ids' => $sync->services
+                    ->pluck('enterprise_id')
+                    ->map(fn ($id) => (int) $id)
+                    ->unique()
+                    ->values()
+                    ->all(),
+                'label' => trim(($sync->customer_name ?: ($sync->customer_email ?: '—')).' — '.($sync->plan_name ?: '—').' ('.($sync->status ?? '—').')'),
+            ];
+        })->values();
+
+        $enterpriseId = is_numeric($enterpriseId) ? (int) $enterpriseId : null;
+        $codes = Enterprise::query()->pluck('code', 'id');
+        $visible = $choices
+            ->filter(fn (array $choice): bool => $this->subscriptionChoiceMatches($choice, $enterpriseId, $codes, $selectedSubscriptionId))
+            ->values();
+
+        return [
+            'subscriptionChoices' => $choices,
+            'enterpriseCodes' => $codes,
+            'visibleSubscriptionChoices' => $visible,
+        ];
+    }
+
+    /**
+     * @param  array{id: int, customer_id: string, enterprise_ids: array<int, int>, label: string}  $choice
+     * @param  Collection<int|string, mixed>  $codes
+     */
+    private function subscriptionChoiceMatches(array $choice, ?int $enterpriseId, Collection $codes, mixed $selectedSubscriptionId): bool
+    {
+        if ($selectedSubscriptionId !== null && $selectedSubscriptionId !== '' && (string) $choice['id'] === (string) $selectedSubscriptionId)
+        {
+            return true;
+        }
+
+        if ($enterpriseId === null)
+        {
+            return false;
+        }
+
+        $code = (string) ($codes[$enterpriseId] ?? '');
+        if ($code !== '' && $choice['customer_id'] === $code)
+        {
+            return true;
+        }
+
+        return in_array($enterpriseId, $choice['enterprise_ids'], true);
+    }
+
+    private function subscriptionBelongsToEnterprise(ServiceSync $sync, Enterprise $enterprise): bool
+    {
+        $code = (string) $enterprise->code;
+        if ($code !== '' && (string) $sync->customer_id === $code)
+        {
+            return true;
+        }
+
+        return $sync->services->contains(fn (Service $service): bool => (int) $service->enterprise_id === (int) $enterprise->id);
     }
 }

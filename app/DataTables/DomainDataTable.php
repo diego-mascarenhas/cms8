@@ -3,9 +3,13 @@
 namespace App\DataTables;
 
 use App\Models\Domain;
+use App\Models\Enterprise;
 use App\Models\Server;
+use App\Models\Service;
+use App\Models\ServiceSync;
 use App\Support\DataTableFormatter;
 use Illuminate\Database\Eloquent\Builder as QueryBuilder;
+use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\EloquentDataTable;
 use Yajra\DataTables\Html\Builder as HtmlBuilder;
 use Yajra\DataTables\Html\Column;
@@ -13,17 +17,28 @@ use Yajra\DataTables\Services\DataTable;
 
 class DomainDataTable extends DataTable
 {
+    /** @var array<string, Service>|null */
+    private ?array $servicesByHostingDomain = null;
+
     public function dataTable(QueryBuilder $query): EloquentDataTable
     {
         return (new EloquentDataTable($query))
             ->addColumn('action', function ($domain)
             {
-                if (request()->route()->getName() == 'hosting.index')
+                $enterprise = $this->enterpriseForList($domain);
+
+                $data = [
+                    'id' => $domain->id,
+                    'enterpriseId' => $enterprise?->id,
+                    'enterpriseName' => $enterprise?->name,
+                ];
+
+                if (request()->route()?->getName() === 'hosting.index')
                 {
-                    return view('hosting.action', ['id' => $domain->id])->render();
+                    return view('hosting.action', $data)->render();
                 }
 
-                return view('domain.action', ['id' => $domain->id])->render();
+                return view('domain.action', $data)->render();
             })
             ->setRowId('id')
             ->editColumn('domain', function ($domain)
@@ -32,13 +47,29 @@ class DomainDataTable extends DataTable
 
                 if ($user && ($user->can('domain.show') || $user->can('hosting.show')))
                 {
-                    return DataTableFormatter::link(
+                    $label = DataTableFormatter::link(
                         route('domain.show', $domain->id),
                         $domain->domain,
                     );
+                } else
+                {
+                    $label = '<span class="fw-medium text-body text-truncate">'.e($domain->domain).'</span>';
                 }
 
-                return '<span class="fw-medium text-body text-truncate">'.e($domain->domain).'</span>';
+                $username = trim((string) $domain->username);
+                $account = $username !== ''
+                    ? '<small class="text-muted text-truncate">'.e($username).'</small>'
+                    : '';
+
+                return '<div class="d-flex flex-column" style="max-width:16rem">'.$label.$account.'</div>';
+            })
+            ->filterColumn('domain', function ($query, $keyword)
+            {
+                $query->where(function (QueryBuilder $builder) use ($keyword)
+                {
+                    $builder->where('domain', 'like', '%'.$keyword.'%')
+                        ->orWhere('username', 'like', '%'.$keyword.'%');
+                });
             })
             ->editColumn('suspended', function ($domain)
             {
@@ -46,10 +77,6 @@ class DomainDataTable extends DataTable
                 $statusText = $domain->suspended ? 'Suspendido' : 'Activo';
 
                 return '<div class="text-center"><span class="badge bg-label-'.$statusClass.'">'.$statusText.'</span></div>';
-            })
-            ->editColumn('site_type', function ($domain)
-            {
-                return $domain->site_type ?? '';
             })
             ->editColumn('php_version', function ($domain)
             {
@@ -85,7 +112,17 @@ class DomainDataTable extends DataTable
 
                     if (str_contains(mb_strtolower($keyword), 'sin servicio'))
                     {
-                        $builder->orWhereDoesntHave('service');
+                        $builder->orWhere(function (QueryBuilder $unlinked)
+                        {
+                            $unlinked->whereDoesntHave('service');
+                            $this->excludeDomainsMatchedBySubscription($unlinked);
+                        });
+                    }
+
+                    $matchedDomains = $this->hostingDomainsMatchingServiceKeyword($keyword);
+                    if ($matchedDomains !== [])
+                    {
+                        $builder->orWhereIn(DB::raw('LOWER(domain)'), $matchedDomains);
                     }
                 });
             })
@@ -133,10 +170,15 @@ class DomainDataTable extends DataTable
         $serviceFilter = request()->input('service_filter');
         if ($serviceFilter === 'linked')
         {
-            $query->whereHas('service');
+            $query->where(function (QueryBuilder $builder)
+            {
+                $builder->whereHas('service');
+                $this->includeDomainsMatchedBySubscription($builder);
+            });
         } elseif ($serviceFilter === 'unlinked')
         {
             $query->whereDoesntHave('service');
+            $this->excludeDomainsMatchedBySubscription($query);
         }
 
         $phpVersionFilter = request()->input('php_version_filter');
@@ -221,9 +263,16 @@ class DomainDataTable extends DataTable
         return $options;
     }
 
+    private function enterpriseForList(Domain $domain): ?Enterprise
+    {
+        $service = $domain->service ?? $this->serviceMatchedBySubscription($domain);
+
+        return $service?->enterprise;
+    }
+
     private function formatServiceColumn(Domain $domain): string
     {
-        $service = $domain->service;
+        $service = $domain->service ?? $this->serviceMatchedBySubscription($domain);
 
         if (! $service)
         {
@@ -254,6 +303,108 @@ class DomainDataTable extends DataTable
         }
 
         return $version;
+    }
+
+    private function serviceMatchedBySubscription(Domain $domain): ?Service
+    {
+        $name = strtolower(trim((string) $domain->domain));
+
+        return $name === '' ? null : ($this->servicesByHostingDomain()[$name] ?? null);
+    }
+
+    /**
+     * @return array<string, Service>
+     */
+    private function servicesByHostingDomain(): array
+    {
+        if ($this->servicesByHostingDomain !== null)
+        {
+            return $this->servicesByHostingDomain;
+        }
+
+        $this->servicesByHostingDomain = [];
+        $teamId = auth()->user()?->currentTeam?->id;
+        if ($teamId === null)
+        {
+            return $this->servicesByHostingDomain;
+        }
+
+        $syncs = ServiceSync::query()
+            ->where('team_id', $teamId)
+            ->with(['services' => function ($query)
+            {
+                $query->with('enterprise')->orderBy('id');
+            }])
+            ->get()
+            ->sortBy(fn (ServiceSync $sync): int => strtolower((string) $sync->status) === 'active' ? 0 : 1);
+
+        foreach ($syncs as $sync)
+        {
+            if (! $sync->isClientHosting())
+            {
+                continue;
+            }
+
+            $domainName = $sync->hostingDomainCandidate();
+            $service = $sync->services->first();
+            if ($domainName === null || $domainName === '' || ! $service instanceof Service)
+            {
+                continue;
+            }
+
+            if (! isset($this->servicesByHostingDomain[$domainName]))
+            {
+                $this->servicesByHostingDomain[$domainName] = $service;
+            }
+        }
+
+        return $this->servicesByHostingDomain;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function hostingDomainsMatchingServiceKeyword(string $keyword): array
+    {
+        $needle = mb_strtolower(trim($keyword));
+        if ($needle === '')
+        {
+            return [];
+        }
+
+        $names = [];
+        foreach ($this->servicesByHostingDomain() as $domainName => $service)
+        {
+            $haystack = mb_strtolower(trim($service->description.' '.($service->enterprise->name ?? '')));
+            if (str_contains($haystack, $needle))
+            {
+                $names[] = $domainName;
+            }
+        }
+
+        return $names;
+    }
+
+    private function includeDomainsMatchedBySubscription(QueryBuilder $query): void
+    {
+        $names = array_keys($this->servicesByHostingDomain());
+        if ($names === [])
+        {
+            return;
+        }
+
+        $query->orWhereIn(DB::raw('LOWER(domain)'), $names);
+    }
+
+    private function excludeDomainsMatchedBySubscription(QueryBuilder $query): void
+    {
+        $names = array_keys($this->servicesByHostingDomain());
+        if ($names === [])
+        {
+            return;
+        }
+
+        $query->whereNotIn(DB::raw('LOWER(domain)'), $names);
     }
 
     public function html(): HtmlBuilder
@@ -361,9 +512,7 @@ class DomainDataTable extends DataTable
         return [
             Column::make('id')->hidden(),
             Column::make('domain')->title('Dominio'),
-            Column::make('username')->title('Usuario'),
             Column::computed('server_name')->title('Servidor'),
-            Column::make('site_type')->title('Tipo'),
             Column::computed('service')
                 ->title('Servicio')
                 ->searchable(true)

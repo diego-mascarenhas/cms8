@@ -94,7 +94,7 @@ class ClientShowBillingActivityTest extends TestCase
             'amount_total' => 10,
         ]);
 
-        Service::withoutGlobalScopes()->create([
+        $linked = Service::withoutGlobalScopes()->create([
             'enterprise_id' => $client->id,
             'subscription_id' => $domainSync->id,
             'operation' => 'sell',
@@ -105,6 +105,25 @@ class ClientShowBillingActivityTest extends TestCase
             'discount' => 0,
             'frequency' => 1,
             'status' => 4,
+        ]);
+
+        $blank = Service::withoutGlobalScopes()->create([
+            'enterprise_id' => $client->id,
+            'subscription_id' => null,
+            'operation' => 'sell',
+            'description' => '',
+            'data' => [],
+            'currency_id' => 1,
+            'price' => 0,
+            'discount' => 0,
+            'frequency' => 1,
+            'status' => 4,
+        ]);
+        $server = Server::factory()->create(['team_id' => $team->id]);
+        Domain::factory()->create([
+            'server_id' => $server->id,
+            'service_id' => $blank->id,
+            'domain' => 'nota-vacia.test',
         ]);
 
         Service::withoutGlobalScopes()->create([
@@ -173,17 +192,104 @@ class ClientShowBillingActivityTest extends TestCase
         $response->assertSee('Anual');
         $response->assertSee('Tokens IA · Agosto 2026');
         $response->assertSee('Renovación de dominio local');
-        $response->assertDontSee('Actualizado 12/2025');
+        $response->assertSee('nota-vacia.test');
+        $response->assertSee('>Categoría<', false);
+        $response->assertSee('<th class="text-center">Frecuencia</th>', false);
+        $this->assertSame(2, substr_count($response->getContent(), '<th class="text-end">Próxima</th>'));
+        $response->assertSee('client-service-delete', false);
+        $response->assertSee(route('service.edit', $blank->id), false);
+        $response->assertDontSee(route('service.edit', $linked->id), false);
+        $response->assertDontSee('data-service-id="'.$linked->id.'"', false);
+        $response->assertDontSee('Plan / categoría');
+        $response->assertSee('Sin suscripción');
+        $response->assertDontSee('Servicios (Legacy)');
         $response->assertDontSee('Plan de otro cliente');
         $response->assertDontSee('Cuota que no es consumo');
+
+        $this->actingAs($user)->get(route('service.edit', $linked->id))->assertRedirect('/misc-not-authorized');
+        $this->actingAs($user)->deleteJson(route('service.destroy', $linked->id))->assertForbidden();
+        $this->assertNull($linked->fresh()->deleted_at);
         $response->assertSeeInOrder([
-            'Suscripciones',
-            'Dominio CLEANUPBUENOSAIRES.COM',
             'Consumos',
             'Tokens IA · Agosto 2026',
-            'Servicios (Legacy)',
+            'Suscripciones',
+            'Dominio CLEANUPBUENOSAIRES.COM',
+            'Servicios',
+            'Actualizado 12/2025',
+            'Dominio CLEANUPBUENOSAIRES.COM',
             'Renovación de dominio local',
+            'Sin suscripción',
         ]);
+    }
+
+    public function test_a_repeated_service_on_the_same_subscription_can_be_removed(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create();
+        $user->assignRole('admin');
+        $team = $user->ownedTeams()->first();
+        $user->forceFill(['current_team_id' => $team->id])->save();
+
+        $client = Enterprise::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => 'Actibiz',
+            'code' => 'cus_repeat_service',
+            'type_id' => 1,
+            'status_id' => 1,
+        ]);
+
+        $sync = StripeSubscription::query()->create([
+            'team_id' => $team->id,
+            'provider' => 'stripe',
+            'stripe_id' => 'sub_repeat_service',
+            'customer_id' => $client->code,
+            'status' => 'active',
+            'plan_name' => 'Registro y Renovación de Dominios (.COM)',
+            'plan_interval' => 'year',
+            'price_currency' => 'ars',
+            'amount_total' => 40000,
+            'raw_payload' => [
+                'description' => 'Dominio ACTIBIZ.BIZ',
+            ],
+        ]);
+
+        $imported = Service::withoutGlobalScopes()->create([
+            'enterprise_id' => $client->id,
+            'subscription_id' => $sync->id,
+            'operation' => 'sell',
+            'description' => 'Actualizado 12/2025',
+            'data' => [],
+            'currency_id' => 1,
+            'price' => 40000,
+            'discount' => 0,
+            'frequency' => 1,
+            'status' => 4,
+        ]);
+
+        $repeated = Service::withoutGlobalScopes()->create([
+            'enterprise_id' => $client->id,
+            'subscription_id' => $sync->id,
+            'operation' => 'sell',
+            'description' => 'Renovación de dominio ACTIBIZ.BIZ',
+            'data' => [],
+            'currency_id' => 1,
+            'price' => 0,
+            'discount' => 0,
+            'frequency' => 12,
+            'status' => 4,
+        ]);
+
+        $response = $this->actingAs($user)->get(route('client.show', $client->id));
+
+        $response->assertOk();
+        $response->assertSee('data-service-id="'.$imported->id.'"', false);
+        $response->assertSee('data-service-id="'.$repeated->id.'"', false);
+        $this->assertSame(2, substr_count($response->getContent(), 'data-subscription-id="'.$sync->id.'"'));
+        $response->assertDontSee(route('service.edit', $repeated->id), false);
+
+        $this->actingAs($user)->deleteJson(route('service.destroy', $repeated->id))->assertOk();
+        $this->assertNotNull($repeated->fresh()->deleted_at);
+        $this->actingAs($user)->deleteJson(route('service.destroy', $imported->id))->assertForbidden();
+        $this->assertNull($imported->fresh()->deleted_at);
     }
 
     public function test_hosting_subscriptions_link_to_the_matching_hosting_account(): void

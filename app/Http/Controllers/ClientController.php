@@ -276,6 +276,8 @@ class ClientController extends Controller
             },
             'services.currency',
             'services.category',
+            'services.serviceSync',
+            'services.domains',
             'invoices.billingAddress',
             'invoices.currency',
         ])->findOrFail($id);
@@ -304,10 +306,7 @@ class ClientController extends Controller
             return in_array($project->status_id, $pastProjectStatuses);
         })->sortByDesc('id')->values();
 
-        // Subscription projections stay in the subscriptions block. The services
-        // table keeps only records that were not imported from a Stripe subscription.
         $services = $client->services
-            ->filter(fn (Service $service): bool => $service->subscription_id === null)
             ->sortBy('id')
             ->values();
 

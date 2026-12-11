@@ -230,7 +230,7 @@ class ServiceSync extends Model
         return $matches[1];
     }
 
-    private function isPlaceholderName(string $name): bool
+    public function isPlaceholderName(string $name): bool
     {
         return preg_match('/^(actualizado\b|sub_|prod_|price_)/i', trim($name)) === 1;
     }
