@@ -46,11 +46,16 @@
     </div>
 
     @if ($client->trashed())
-        <div class="alert alert-warning" role="alert">
-            Esta empresa está archivada.
-            @if ($mergedInto)
-                Se fusionó en <a href="{{ route('empresas.show', $mergedInto->id) }}">{{ $mergedInto->name }}</a>.
-            @endif
+        <div class="alert alert-warning d-flex align-items-center" role="alert">
+            <span class="alert-icon text-warning me-2">
+                <i class="ti ti-alert-triangle ti-xs"></i>
+            </span>
+            <span>
+                Esta empresa está archivada.
+                @if ($mergedInto)
+                    Se fusionó en <a href="{{ route('empresas.show', $mergedInto->id) }}">{{ $mergedInto->name }}</a>.
+                @endif
+            </span>
         </div>
     @endif
 

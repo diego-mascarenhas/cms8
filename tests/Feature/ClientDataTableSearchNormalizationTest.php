@@ -136,6 +136,7 @@ class ClientDataTableSearchNormalizationTest extends TestCase
             ->get(route('empresas.show', $archived->id))
             ->assertOk()
             ->assertSee('Esta empresa está archivada.')
+            ->assertSee('ti-alert-triangle', false)
             ->assertSee('DOA');
 
         $this->actingAs($this->user)

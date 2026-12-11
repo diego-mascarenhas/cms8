@@ -128,3 +128,31 @@ div.dataTables_processing {
 div.dataTables_processing > div:last-child > div {
   background: var(--bs-primary);
 }
+
+/* Alerts without their own icon get the Tabler mark for that tone. */
+.alert:not(:has(.alert-icon)):not(:has(.ti)):not(:has(svg)):not(.alert-banner)::before {
+  font-family: tabler-icons !important;
+  font-size: 1.125rem;
+  font-style: normal;
+  font-weight: 400;
+  line-height: 1;
+  margin-right: 0.5rem;
+  vertical-align: -0.125em;
+  speak: none;
+  -webkit-font-smoothing: antialiased;
+  content: "\ea06";
+}
+
+.alert-success:not(:has(.alert-icon)):not(:has(.ti)):not(:has(svg)):not(.alert-banner)::before {
+  content: "\ea5e";
+}
+
+.alert-danger:not(:has(.alert-icon)):not(:has(.ti)):not(:has(svg)):not(.alert-banner)::before,
+.alert-error:not(:has(.alert-icon)):not(:has(.ti)):not(:has(svg)):not(.alert-banner)::before {
+  content: "\ea2e";
+}
+
+.alert-info:not(:has(.alert-icon)):not(:has(.ti)):not(:has(svg)):not(.alert-banner)::before,
+.alert-primary:not(:has(.alert-icon)):not(:has(.ti)):not(:has(svg)):not(.alert-banner)::before {
+  content: "\eac5";
+}

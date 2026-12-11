@@ -108,7 +108,7 @@ $contentLayout = (isset($container) ? (($container === 'container-xxl') ? "layou
   @include('layouts/sections/scriptsIncludes' . $isFront)
 
   @if ($isFront === '' || \App\Helpers\Helpers::usesGrowhitBrand())
-  <link rel="stylesheet" href="{{ asset('assets/css/custom.css') }}?v=20261211a" />
+  <link rel="stylesheet" href="{{ asset('assets/css/custom.css') }}?v=20261211b" />
   @endif
 
   @stack('styles-after-theme')
