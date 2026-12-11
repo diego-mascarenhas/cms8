@@ -538,6 +538,13 @@ class HostingApiTest extends TestCase
             'server_id' => $server->id,
             'username' => 'lizama',
         ]);
+        $this->app->instance(StripeHostingPlanGateway::class, new class extends StripeHostingPlanGateway
+        {
+            public function catalog(Team $team): array
+            {
+                return [];
+            }
+        });
         $enterprise = $this->enterprise($team);
         $enterprise->forceFill(['code' => 'cus_lizama'])->save();
         $sync = ServiceSync::query()->create([
@@ -566,6 +573,64 @@ class HostingApiTest extends TestCase
             ->assertJsonPath('data.subscription.currency', 'eur')
             ->assertJsonPath('data.subscription.interval', '1 mes')
             ->assertJsonPath('data.subscription.status', 'active');
+    }
+
+    public function test_hosting_client_follows_the_subscription_owner(): void
+    {
+        [$user, $team] = $this->adminTeam();
+        $server = Server::query()->create([
+            'name' => 'Odin',
+            'server_url' => 'https://odin.test:2083',
+            'username' => 'revision',
+            'control_panel' => 'cpanel',
+            'success' => true,
+            'status_id' => ServerStatus::Active,
+            'team_id' => $team->id,
+        ]);
+        $assigned = $this->enterprise($team);
+        $assigned->forceFill(['name' => 'Revision Alpha'])->save();
+        $owner = $this->enterprise($team);
+        $owner->forceFill(['name' => 'Lizama Abogados', 'code' => 'cus_lizama'])->save();
+        $sync = ServiceSync::query()->create([
+            'stripe_id' => 'sub_lizama_owner',
+            'team_id' => $team->id,
+            'customer_id' => 'cus_lizama',
+            'status' => 'active',
+            'plan_name' => 'Hosting lizama.test',
+            'data' => [
+                'category' => 'hosting',
+                'domain' => 'lizama.test',
+            ],
+        ]);
+        $service = Service::withoutGlobalScopes()->create([
+            'enterprise_id' => $assigned->id,
+            'subscription_id' => $sync->id,
+            'operation' => 'sell',
+            'description' => 'Hosting lizama.test',
+            'data' => [],
+            'responsible_id' => $user->id,
+            'status' => 4,
+        ]);
+        $domain = Domain::query()->create([
+            'domain' => 'lizama.test',
+            'server_id' => $server->id,
+            'username' => 'lizama',
+            'service_id' => $service->id,
+        ]);
+        $this->app->instance(StripeHostingPlanGateway::class, new class extends StripeHostingPlanGateway
+        {
+            public function catalog(Team $team): array
+            {
+                return [];
+            }
+        });
+
+        $this->withHeader('Authorization', 'Bearer '.$user->createToken('hosting')->plainTextToken)
+            ->getJson('/api/hosting/'.$domain->id)
+            ->assertOk()
+            ->assertJsonPath('data.enterprise.id', $owner->id)
+            ->assertJsonPath('data.enterprise.name', 'Lizama Abogados')
+            ->assertJsonPath('data.subscription.id', $sync->id);
     }
 
     public function test_admin_changes_the_account_and_mailbox_passwords(): void

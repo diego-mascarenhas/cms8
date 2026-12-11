@@ -670,6 +670,7 @@ Route::middleware('auth.api')->group(function ()
     Route::post('domains/register', [\App\Http\Controllers\Api\DomainRegistrationController::class, 'register']);
     Route::get('subscriptions/{id}', [ApiSubscriptionController::class, 'show'])->whereNumber('id');
     Route::patch('subscriptions/{id}/metadata', [ApiSubscriptionController::class, 'updateMetadata'])->whereNumber('id');
+    Route::patch('subscriptions/{id}/client', [ApiSubscriptionController::class, 'updateClient'])->whereNumber('id');
     Route::patch('subscriptions/{id}/service-category', [ApiSubscriptionController::class, 'updateServiceCategory'])->whereNumber('id');
     Route::get('search', [WebContactController::class, 'search']);
 
