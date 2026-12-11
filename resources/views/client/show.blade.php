@@ -212,7 +212,10 @@
                                             {{ $contact->name }}{{ $contact->surname ? ' '.$contact->surname : '' }}
                                         </td>
                                         <td>{{ $contact->email ?: '—' }}</td>
-                                        <td>{{ $contact->phone ?: '—' }}</td>
+                                        @php
+                                            $contactPhone = \App\Helpers\PhoneHelper::formatForDisplayReadable($contact->phone);
+                                        @endphp
+                                        <td @if($contact->phone) data-filter="{{ trim((string) $contact->phone.' '.($contactPhone ?? '')) }}" @endif>{{ $contactPhone ?: '—' }}</td>
                                         <td>
                                             <span class="client-contact-department-label {{ $contactDepartmentName ? '' : 'text-muted' }}">
                                                 {{ $contactDepartmentName ?: '—' }}
@@ -530,10 +533,10 @@
                                         @if($hasSubscriptionDiscount)
                                             <th class="text-end">Descuento</th>
                                         @endif
-                                        <th class="text-center">Frecuencia</th>
                                         <th class="text-end">Próxima</th>
-                                        <th>Medio de pago</th>
+                                        <th>Medio</th>
                                         <th class="text-center">Estado</th>
+                                        <th class="text-center"></th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -550,6 +553,14 @@
                                             elseif ($linkedService)
                                             {
                                                 $subscriptionHref = route('service.show', $linkedService->id);
+                                            }
+                                            $stripeSubscriptionId = trim((string) $subscription->stripe_id);
+                                            $stripeSubscriptionUrl = null;
+                                            if (str_starts_with($stripeSubscriptionId, 'sub_'))
+                                            {
+                                                $stripeSubscriptionUrl = (data_get($subscription->raw_payload, 'livemode') === false
+                                                    ? 'https://dashboard.stripe.com/test/subscriptions/'
+                                                    : 'https://dashboard.stripe.com/subscriptions/').$stripeSubscriptionId;
                                             }
                                         @endphp
                                         <tr>
@@ -568,16 +579,34 @@
                                             @if($hasSubscriptionDiscount)
                                                 <td class="text-end text-nowrap">{{ $discountLabel }}</td>
                                             @endif
-                                            <td class="text-center">{{ $subscription->clientFrequencyLabel() }}</td>
-                                            <td class="text-end text-nowrap">
-                                                @if($subscription->current_period_end)
-                                                    {{ strtolower((string) $subscription->status) === 'not_started'
-                                                        ? $subscription->current_period_end->copy()->timezone('Europe/Madrid')->format('d/m/Y')
-                                                        : $subscription->current_period_end->format('d/m/Y') }}
+                                            @php
+                                                $nextDate = $subscription->current_period_end;
+                                                $nextDateLabel = null;
+                                                $nextDateOrder = '';
+                                                if ($nextDate)
+                                                {
+                                                    $shownDate = strtolower((string) $subscription->status) === 'not_started'
+                                                        ? $nextDate->copy()->timezone('Europe/Madrid')
+                                                        : $nextDate;
+                                                    $nextDateLabel = $shownDate->format('d/m/Y');
+                                                    $nextDateOrder = $shownDate->format('Y-m-d');
+                                                }
+                                            @endphp
+                                            <td class="text-end text-nowrap" @if($nextDateOrder !== '') data-order="{{ $nextDateOrder }}" @endif>
+                                                @if($nextDateLabel)
+                                                    <span class="d-block">{{ $nextDateLabel }}</span>
                                                 @endif
+                                                <span class="small text-muted">{{ $subscription->clientFrequencyLabel() }}</span>
                                             </td>
                                             <td>{{ $subscription->clientPaymentMethodLabel() }}</td>
                                             <td class="text-center">{!! $subscription->status_badge !!}</td>
+                                            <td class="text-center">
+                                                @if($stripeSubscriptionUrl)
+                                                    <a href="{{ $stripeSubscriptionUrl }}" target="_blank" rel="noopener" class="text-body" title="{{ __('Abrir en Stripe') }}">
+                                                        <i class="ti ti-external-link"></i>
+                                                    </a>
+                                                @endif
+                                            </td>
                                         </tr>
                                     @endforeach
                                 </tbody>
@@ -623,7 +652,7 @@
                                     <th>Descripción</th>
                                     <th>Categoría</th>
                                     <th>Suscripción</th>
-                                    <th>Valor</th>
+                                    <th class="text-end">Valor</th>
                                     <th class="text-center">Frecuencia</th>
                                     <th class="text-end">Próxima</th>
                                     <th class="text-center">Estado</th>
@@ -676,7 +705,7 @@
                                                 <span class="text-muted">Sin suscripción</span>
                                             @endif
                                         </td>
-                                        <td>
+                                        <td class="text-end text-nowrap">
                                             @if($service->price !== null && (float) $service->price != 0.0)
                                                 {{ number_format((float) $service->price, 2) }} {{ $curCode }}
                                             @else
@@ -1335,6 +1364,7 @@ document.addEventListener('DOMContentLoaded', function () {
             columnDefs: [
                 { targets: 'text-end', className: 'text-end' },
                 { targets: 'text-center', className: 'text-center' },
+                { targets: -1, orderable: false },
             ],
         });
     }

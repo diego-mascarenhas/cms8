@@ -142,8 +142,8 @@
 <!-- Product List Table -->
 <div class="card">
 	<div class="card-body">
-		<div id="product-table-custom-filters" class="d-none flex-grow-1">
-			<div class="d-flex align-items-center gap-2 flex-nowrap w-100">
+		<div id="product-table-custom-filters" class="d-none flex-grow-1 text-start">
+			<div class="d-flex align-items-center gap-2 flex-nowrap w-100 text-start">
 				<div class="position-relative" style="width: 170px;">
 					<select id="filter_store_id" class="form-select form-select-sm">
 						<option value="">{{ __('Sucursales') }}</option>

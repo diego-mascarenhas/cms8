@@ -124,9 +124,11 @@ class ProductDataTableStoreColumnTest extends TestCase
 
         $this->actingAs($user)->get(route('product.index'))
             ->assertOk()
+            ->assertSee('id="product-table-custom-filters" class="d-none flex-grow-1 text-start"', false)
             ->assertSee('id="filter_brand_id"', false)
             ->assertSee('Rosenthal', false)
-            ->assertSee('minimumResultsForSearch: 10', false);
+            ->assertSee('minimumResultsForSearch: 10', false)
+            ->assertSee('text-end min-phone', false);
 
         $columnKeys = ['id', 'name', 'code', 'store.name', 'category.name', 'brand.name', 'price', 'status', 'action'];
         $columns = [];

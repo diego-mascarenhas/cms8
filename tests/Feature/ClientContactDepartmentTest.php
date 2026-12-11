@@ -49,7 +49,9 @@ class ClientContactDepartmentTest extends TestCase
             ->assertOk()
             ->assertSee('modalContactDepartment', false)
             ->assertSee('client-contact-department-btn', false)
-            ->assertSee('ti-building-community', false);
+            ->assertSee('ti-building-community', false)
+            ->assertSee('+54 9 11 3353 5974', false)
+            ->assertDontSee('>5491133535974<', false);
 
         $this->actingAs($user)
             ->postJson(route('client.contact-department', $client->id), [
@@ -128,6 +130,7 @@ class ClientContactDepartmentTest extends TestCase
             'name' => 'Germán',
             'surname' => 'Rodriguez',
             'email' => 'german@example.com',
+            'phone' => '5491133535974',
             'status_id' => $statusId,
             'creator_id' => $user->id,
             'country' => 724,

@@ -188,6 +188,11 @@ class ClientShowBillingActivityTest extends TestCase
         $response->assertSee('id="clientConsumptionsBlock"', false);
         $response->assertDontSee('Suscripciones y consumos');
         $response->assertSee('https://dashboard.stripe.com/customers/cus_client_block', false);
+        $response->assertSeeInOrder([
+            'https://dashboard.stripe.com/subscriptions/sub_domain_block',
+            'ti-external-link',
+        ], false);
+        $response->assertSee('<th class="text-end">Valor</th>', false);
         $response->assertSee('Dominio CLEANUPBUENOSAIRES.COM');
         $response->assertSee('Anual');
         $response->assertSee('Tokens IA · Agosto 2026');
@@ -453,8 +458,10 @@ class ClientShowBillingActivityTest extends TestCase
             'Programada',
             'Cancelada',
         ]);
-        $response->assertSee('<th class="text-center">Frecuencia</th>', false);
+        $response->assertSee('Anual');
         $response->assertSee('<th class="text-end">Próxima</th>', false);
+        $response->assertSee('<th>Medio</th>', false);
+        $response->assertDontSee('<th class="text-center">Frecuencia</th>', false);
         $response->assertDontSee('>Descuento</th>', false);
     }
 
