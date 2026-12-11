@@ -12,6 +12,8 @@ use App\Services\Finance\ServiceCategoryOptionsService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Log;
 
@@ -67,18 +69,7 @@ class ServiceController extends Controller
         // Project the total monthly amount based on the previous month
         $total_buy = $totalbuyLastMonth;
 
-        // Calculate sales from services (filtered by team)
-        $total_sell = Service::whereHas('enterprise', function ($query) use ($teamId)
-        {
-            $query->where('team_id', $teamId);
-        })
-            ->where('status', '>=', 4)
-            ->whereHas('category', function ($query)
-            {
-                $query->where('operation', 'sell');
-            })
-            ->get()
-            ->sum('calculated_price');
+        $total_sell = $this->monthlySellTotal($teamId);
 
         // Calculate the total combined buy and sell amounts
         $total_combined = $total_buy + $total_sell;
@@ -115,6 +106,61 @@ class ServiceController extends Controller
             'pending_services',
             'percentage_pending',
         ));
+    }
+
+    /**
+     * Monthly sales projection. Same rules as Service::calculated_price, without loading every row.
+     */
+    private function monthlySellTotal(int $teamId): float
+    {
+        $driver = DB::getDriverName();
+        $categoryPrice = match ($driver)
+        {
+            'pgsql' => "CASE WHEN COALESCE(categories.data->>'price', '') ~ '^[0-9]+(\\.[0-9]+)?$' THEN (categories.data->>'price')::numeric ELSE 0 END",
+            'sqlite' => "COALESCE(CAST(json_extract(categories.data, '$.price') AS REAL), 0)",
+            default => "COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(categories.data, '$.price')) AS DECIMAL(12,2)), 0)",
+        };
+        $categoryDiscount = match ($driver)
+        {
+            'pgsql' => "CASE WHEN COALESCE(categories.data->>'discount', '') ~ '^[0-9]+(\\.[0-9]+)?$' THEN (categories.data->>'discount')::numeric ELSE 0 END",
+            'sqlite' => "COALESCE(CAST(json_extract(categories.data, '$.discount') AS REAL), 0)",
+            default => "COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(categories.data, '$.discount')) AS DECIMAL(12,2)), 0)",
+        };
+        $categoryFrequency = match ($driver)
+        {
+            'pgsql' => "CASE WHEN COALESCE(categories.data->>'frequency', '') ~ '^[0-9]+$' THEN (categories.data->>'frequency')::numeric ELSE 1 END",
+            'sqlite' => "COALESCE(CAST(json_extract(categories.data, '$.frequency') AS REAL), 1)",
+            default => "COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(categories.data, '$.frequency')) AS DECIMAL(12,2)), 1)",
+        };
+
+        $basePrice = "CASE WHEN services.price IS NOT NULL AND services.price <> 0 THEN services.price ELSE {$categoryPrice} END";
+        $discount = "CASE WHEN services.price IS NOT NULL AND services.price <> 0 THEN COALESCE(services.discount, 0) ELSE {$categoryDiscount} END";
+        $frequency = "CASE WHEN services.price IS NOT NULL AND services.price <> 0 THEN COALESCE(services.frequency, 1) ELSE {$categoryFrequency} END";
+        $safeFrequency = "CASE WHEN ({$frequency}) <= 0 THEN 1 ELSE ({$frequency}) END";
+        $monthly = "(({$basePrice}) - (({$basePrice}) * ({$discount}) / 100.0)) / ({$safeFrequency})";
+
+        $query = Service::query()
+            ->leftJoin('categories', 'services.category_id', '=', 'categories.id')
+            ->whereHas('enterprise', function ($builder) use ($teamId)
+            {
+                $builder->where('team_id', $teamId);
+            })
+            ->where('services.status', '>=', 4)
+            ->where(function ($builder)
+            {
+                $builder->whereNull('categories.id')
+                    ->orWhereNull('categories.deleted_at');
+            });
+
+        if (Schema::hasColumn('categories', 'operation'))
+        {
+            $query->where('categories.operation', 'sell');
+        } else
+        {
+            $query->where('services.operation', 'sell');
+        }
+
+        return (float) $query->sum(DB::raw($monthly));
     }
 
     /**

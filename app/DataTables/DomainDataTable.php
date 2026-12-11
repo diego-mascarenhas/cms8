@@ -490,6 +490,7 @@ class DomainDataTable extends DataTable
                 "data.server_filter = (jQuery('#domain-filter-server').val() || ''); data.status_filter = (jQuery('#domain-filter-status').val() || ''); data.site_type_filter = (jQuery('#domain-filter-site-type').val() || ''); data.php_version_filter = (jQuery('#domain-filter-php-version').val() || ''); data.service_filter = (jQuery('#domain-filter-service').val() || '');",
             )
             ->dom('frtip')
+            ->pageLength(25)
             ->orderBy(1, 'asc')
             ->responsive(true)
             ->processing(true)

@@ -212,7 +212,7 @@ class SubscriptionController extends Controller
 
         if ($this->isSubscriptionLinkedToEnterprise($stripeSubscription))
         {
-            return redirect()->route('subscription.index')->with('error', __('stripe_subscription.link.errors.already_linked'));
+            return $this->redirectSubscriptionAlreadyLinked($stripeSubscription);
         }
 
         $enterprises = Enterprise::query()
@@ -254,7 +254,7 @@ class SubscriptionController extends Controller
 
         if ($this->isSubscriptionLinkedToEnterprise($stripeSubscription))
         {
-            return redirect()->route('subscription.index')->with('error', __('stripe_subscription.link.errors.already_linked'));
+            return $this->redirectSubscriptionAlreadyLinked($stripeSubscription);
         }
 
         $teamId = (int) auth()->user()->currentTeam->id;
@@ -313,11 +313,32 @@ class SubscriptionController extends Controller
 
     private function isSubscriptionLinkedToEnterprise(StripeSubscription $subscription): bool
     {
+        return $this->enterpriseLinkedToSubscription($subscription) !== null;
+    }
+
+    private function enterpriseLinkedToSubscription(StripeSubscription $subscription): ?Enterprise
+    {
+        if (! filled($subscription->customer_id))
+        {
+            return null;
+        }
+
         return Enterprise::query()
             ->where('team_id', $subscription->team_id)
             ->where('code', $subscription->customer_id)
             ->whereNull('deleted_at')
-            ->exists();
+            ->first();
+    }
+
+    private function redirectSubscriptionAlreadyLinked(StripeSubscription $subscription): \Illuminate\Http\RedirectResponse
+    {
+        $enterprise = $this->enterpriseLinkedToSubscription($subscription);
+
+        return redirect()
+            ->route('subscription.index')
+            ->with('error', __('stripe_subscription.link.errors.already_linked'))
+            ->with('linked_enterprise_id', $enterprise?->id)
+            ->with('linked_enterprise_name', $enterprise?->name);
     }
 
     /**

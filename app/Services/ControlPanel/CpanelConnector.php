@@ -880,6 +880,25 @@ class CpanelConnector implements ControlPanelConnector
 
     public function getAccountDiskUsage(Server $server, Domain $domain): array
     {
+        $result = $this->uapiRequest($server, $domain, 'Quota', 'get_quota_info');
+        $data = is_array($result['data'] ?? null) ? $result['data'] : [];
+
+        if (($result['success'] ?? false) && (isset($data['megabytes_used']) || isset($data['megabyte_limit'])))
+        {
+            $usedMb = (float) ($data['megabytes_used'] ?? 0);
+            $underLimit = (bool) ($data['under_megabyte_limit'] ?? true);
+            $limitMb = $underLimit ? (float) ($data['megabyte_limit'] ?? 0) : null;
+            $unlimited = ! $underLimit || $limitMb <= 0;
+
+            return [
+                'success' => true,
+                'used_mb' => $usedMb,
+                'limit_mb' => $unlimited ? null : $limitMb,
+                'unlimited' => $unlimited,
+                'usage_percent' => $this->calculateUsagePercent($usedMb, $limitMb, $unlimited),
+            ];
+        }
+
         $fromData = $this->diskUsageFromDomainData($domain);
 
         if ($fromData !== null)
@@ -890,26 +909,12 @@ class CpanelConnector implements ControlPanelConnector
             ];
         }
 
-        $result = $this->uapiRequest($server, $domain, 'Quota', 'get_quota_info');
-
-        if (! $result['success'])
-        {
-            return $result;
-        }
-
-        $data = $result['data'] ?? [];
-        $usedMb = (float) ($data['megabytes_used'] ?? 0);
-        $underLimit = (bool) ($data['under_megabyte_limit'] ?? true);
-        $limitMb = $underLimit ? (float) ($data['megabyte_limit'] ?? 0) : null;
-        $unlimited = ! $underLimit || $limitMb <= 0;
-
-        return [
-            'success' => true,
-            'used_mb' => $usedMb,
-            'limit_mb' => $unlimited ? null : $limitMb,
-            'unlimited' => $unlimited,
-            'usage_percent' => $this->calculateUsagePercent($usedMb, $limitMb, $unlimited),
-        ];
+        return $result['success'] ?? false
+            ? [
+                'success' => false,
+                'error' => 'El servidor no devolvió la capacidad de la cuenta.',
+            ]
+            : $result;
     }
 
     /**
@@ -926,10 +931,9 @@ class CpanelConnector implements ControlPanelConnector
             return null;
         }
 
-        $usedMb = (float) $used;
-        $limitRaw = is_string($limit) ? strtolower($limit) : $limit;
-        $unlimited = $limitRaw === 'unlimited' || $limitRaw === null || (is_numeric($limitRaw) && (float) $limitRaw <= 0);
-        $limitMb = $unlimited ? null : (float) $limitRaw;
+        $usedMb = $this->megabytesFromWhmValue($used) ?? 0.0;
+        $limitMb = $this->megabytesFromWhmValue($limit);
+        $unlimited = $limitMb === null;
 
         return [
             'used_mb' => $usedMb,
@@ -937,6 +941,44 @@ class CpanelConnector implements ControlPanelConnector
             'unlimited' => $unlimited,
             'usage_percent' => $this->calculateUsagePercent($usedMb, $limitMb, $unlimited),
         ];
+    }
+
+    private function megabytesFromWhmValue(mixed $value): ?float
+    {
+        if ($value === null || $value === '')
+        {
+            return null;
+        }
+
+        if (is_string($value) && strtolower(trim($value)) === 'unlimited')
+        {
+            return null;
+        }
+
+        if (is_numeric($value))
+        {
+            $number = (float) $value;
+
+            return $number <= 0 ? null : $number;
+        }
+
+        if (! is_string($value) || ! preg_match('/^\s*([\d.]+)\s*([kmgt])?/i', $value, $matches))
+        {
+            return null;
+        }
+
+        $number = (float) $matches[1];
+        $unit = strtolower($matches[2] ?? 'm');
+
+        $megabytes = match ($unit)
+        {
+            'k' => $number / 1024,
+            'g' => $number * 1024,
+            't' => $number * 1024 * 1024,
+            default => $number,
+        };
+
+        return $megabytes <= 0 ? null : $megabytes;
     }
 
     private function calculateUsagePercent(float $usedMb, ?float $limitMb, bool $unlimited): int

@@ -193,6 +193,35 @@ class SubscriptionServiceCategoryTest extends TestCase
             ]);
     }
 
+    public function test_subscription_action_icons_keep_their_slot(): void
+    {
+        [$user, $team, $sync] = $this->createSubscriptionWithoutService();
+
+        $orphan = StripeSubscription::query()->create([
+            'team_id' => $team->id,
+            'provider' => 'stripe',
+            'stripe_id' => 'sub_unlinked_slot',
+            'customer_id' => 'cus_unlinked_slot',
+            'customer_name' => 'Cliente sin empresa',
+            'status' => 'active',
+            'plan_name' => 'Hosting',
+        ]);
+
+        $linked = $this->subscriptionAction($user, 'Acme SL');
+        $this->assertSame(3, substr_count($linked, 'width:1.25rem'));
+        $this->assertLessThan(strpos($linked, 'ti-building'), strpos($linked, 'ti-plus'));
+        $this->assertStringContainsString(route('client.show', Enterprise::query()->where('code', 'cus_test_123')->value('id')), $linked);
+
+        $unlinked = $this->subscriptionAction($user, 'Cliente sin empresa');
+        $this->assertSame(3, substr_count($unlinked, 'width:1.25rem'));
+        $this->assertMatchesRegularExpression('/width:1\\.25rem"><\\/span>.*ti-link/s', $unlinked);
+        $this->assertStringContainsString(route('subscription.stripe-link-client', $orphan), $unlinked);
+        $this->assertStringNotContainsString('ti-plus', $unlinked);
+        $this->assertStringNotContainsString('ti-eye', $unlinked);
+
+        $this->assertNotSame($sync->id, $orphan->id);
+    }
+
     public function test_subscription_index_includes_category_modal_for_admin(): void
     {
         [$user] = $this->createSubscriptionWithoutService();
@@ -200,7 +229,43 @@ class SubscriptionServiceCategoryTest extends TestCase
         $this->actingAs($user)
             ->get(route('subscription.index'))
             ->assertOk()
-            ->assertSee('lineCategoryModal', false);
+            ->assertSee('lineCategoryModal', false)
+            ->assertSee('"pageLength":25', false);
+    }
+
+    private function subscriptionAction(User $user, string $search): string
+    {
+        $columns = [];
+        foreach (['id', 'customer_name', 'plan_name', 'service_category', 'status', 'current_period_end', 'amount_total', 'enterprise_contact_search', 'action'] as $name)
+        {
+            $columns[] = [
+                'data' => $name,
+                'name' => $name,
+                'searchable' => 'true',
+                'orderable' => 'true',
+                'search' => ['value' => '', 'regex' => 'false'],
+            ];
+        }
+
+        $response = $this->actingAs($user)
+            ->withHeaders([
+                'X-Requested-With' => 'XMLHttpRequest',
+                'Accept' => 'application/json',
+            ])
+            ->get(route('subscription.index').'?'.http_build_query([
+                'draw' => 1,
+                'start' => 0,
+                'length' => 25,
+                'search' => ['value' => $search, 'regex' => 'false'],
+                'order' => [['column' => 1, 'dir' => 'asc']],
+                'columns' => $columns,
+            ]));
+
+        $response->assertOk();
+        $row = $response->json('data.0');
+        $this->assertIsArray($row);
+
+        return (string) ($row['action'] ?? '');
     }
 
     /**

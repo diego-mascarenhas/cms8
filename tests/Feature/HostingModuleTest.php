@@ -1293,6 +1293,7 @@ class HostingModuleTest extends TestCase
         $response->assertSee('Dominio', false);
         $response->assertSee('Estado', false);
         $response->assertSee('Acciones', false);
+        $response->assertSee('"pageLength":25', false);
     }
 
     public function test_hosting_create_form_uses_select2_for_its_selects(): void

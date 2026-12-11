@@ -113,3 +113,18 @@ a:hover { color: var(--humano-primary-hover); }
 .text-violet { color: #5c5470 !important; }
 .bg-violet { background-color: #5c5470 !important; color: #fff !important; }
 .bg-label-violet { background-color: #eeedf2 !important; color: #5c5470 !important; }
+
+table.dataTable.dtr-inline.collapsed > tbody > tr > td.dtr-control:before,
+table.dataTable.dtr-inline.collapsed > tbody > tr > th.dtr-control:before,
+table.dataTable td.dt-control:before {
+  background-color: var(--bs-primary);
+  color: var(--humano-primary-text);
+}
+
+div.dataTables_processing {
+  color: var(--bs-primary);
+}
+
+div.dataTables_processing > div:last-child > div {
+  background: var(--bs-primary);
+}

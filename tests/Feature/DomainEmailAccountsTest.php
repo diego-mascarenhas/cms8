@@ -9,6 +9,7 @@ use App\Models\Server;
 use App\Models\Service;
 use App\Models\ServiceSync;
 use App\Models\User;
+use App\Services\ControlPanel\CpanelConnector;
 use Database\Seeders\EnterpriseStatusSeeder;
 use Database\Seeders\EnterpriseTypeSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -70,6 +71,42 @@ class DomainEmailAccountsTest extends TestCase
             ->assertOk()
             ->assertSee('info@example.test', false)
             ->assertDontSee('No hay cuentas de correo en este dominio.', false);
+    }
+
+    public function test_account_capacity_reads_the_live_quota_instead_of_the_stored_snapshot(): void
+    {
+        Http::fake([
+            'https://cpanel.test:2087/json-api/cpanel*' => Http::response([
+                'result' => [
+                    'status' => 1,
+                    'data' => [
+                        'megabytes_used' => 1534,
+                        'megabyte_limit' => 5000,
+                        'under_megabyte_limit' => 1,
+                    ],
+                ],
+            ]),
+        ]);
+
+        [, $domain] = $this->createDomainWithServer([
+            'data' => [
+                'disk_used' => '1435M',
+                'disk_limit' => '5000M',
+                'account_disk' => [
+                    'used_mb' => 1435,
+                    'limit_mb' => 5000,
+                    'unlimited' => false,
+                    'usage_percent' => 29,
+                ],
+            ],
+        ]);
+
+        $usage = app(CpanelConnector::class)->getAccountDiskUsage($domain->server, $domain);
+
+        $this->assertTrue($usage['success']);
+        $this->assertSame(1534.0, $usage['used_mb']);
+        $this->assertSame(5000.0, $usage['limit_mb']);
+        $this->assertSame(31, $usage['usage_percent']);
     }
 
     public function test_store_email_account_requires_strong_password(): void

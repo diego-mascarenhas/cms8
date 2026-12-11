@@ -2,6 +2,7 @@
 
 namespace App\DataTables;
 
+use App\Models\Contact;
 use App\Models\Enterprise;
 use App\Models\Service;
 use App\Models\StripeSubscription;
@@ -16,6 +17,15 @@ use Yajra\DataTables\Services\DataTable;
 
 class StripeSubscriptionDataTable extends DataTable
 {
+    /** @var array<int, Service|null> */
+    private array $linkedServices = [];
+
+    /** @var array<int, Enterprise|null> */
+    private array $enterprisesById = [];
+
+    /** @var array<int, Contact|null> */
+    private array $firstContactByEnterprise = [];
+
     public function dataTable(Builder|BaseQueryBuilder $query): EloquentDataTable
     {
         return (new EloquentDataTable($query))
@@ -59,60 +69,60 @@ class StripeSubscriptionDataTable extends DataTable
             ->addColumn('action', function (StripeSubscription $sub)
             {
                 $user = auth()->user();
-                if (! $user)
-                {
-                    return '<span class="text-muted">—</span>';
-                }
+                $serviceIcon = '';
+                $clientIcon = '';
+                $contactIcon = '';
 
-                $parts = [];
-                $service = $this->linkedService($sub);
-
-                if ($service)
+                if ($user)
                 {
-                    $parts[] = '<a href="'.e(route('service.show', $service->id)).'" class="text-body" title="'.e(__('stripe_subscription.open_service')).'">'
-                        .'<i class="ti ti-eye ti-sm"></i>'
-                        .'</a>';
-                } elseif (
-                    $sub->getAttribute('enterprise_match_id')
-                    && $user->can('create', Service::class)
-                    && $user->canAccessBilling()
-                ) {
-                    $parts[] = '<a href="javascript:;" class="text-body create-subscription-service" data-subscription-id="'.(int) $sub->id.'" title="'.e(__('stripe_subscription.create_service')).'">'
-                        .'<i class="ti ti-plus ti-sm"></i>'
-                        .'</a>';
-                }
+                    $service = $this->linkedService($sub);
 
-                $enterpriseId = $sub->getAttribute('enterprise_match_id');
-                if ($enterpriseId)
-                {
-                    $enterprise = Enterprise::query()->find($enterpriseId);
-                    if ($enterprise && $user->can('view', $enterprise))
+                    if ($service)
                     {
-                        $parts[] = '<a href="'.e(route('client.show', $enterprise->id)).'" class="text-body" title="'.e(__('stripe_subscription.open_client')).'">'
-                            .'<i class="ti ti-building ti-sm"></i>'
+                        $serviceIcon = '<a href="'.e(route('service.show', $service->id)).'" class="text-body" title="'.e(__('stripe_subscription.open_service')).'">'
+                            .'<i class="ti ti-eye ti-sm"></i>'
                             .'</a>';
-
-                        $contact = $enterprise->contacts()->first();
-                        if ($contact && $user->can('view', $contact))
-                        {
-                            $parts[] = '<a href="'.e(route('contact.show', $contact->id)).'" class="text-body" title="'.e(__('stripe_subscription.open_contact')).'">'
-                                .'<i class="ti ti-user ti-sm"></i>'
-                                .'</a>';
-                        }
+                    } elseif (
+                        $sub->getAttribute('enterprise_match_id')
+                        && $user->can('create', Service::class)
+                        && $user->canAccessBilling()
+                    ) {
+                        $serviceIcon = '<a href="javascript:;" class="text-body create-subscription-service" data-subscription-id="'.(int) $sub->id.'" title="'.e(__('stripe_subscription.create_service')).'">'
+                            .'<i class="ti ti-plus ti-sm"></i>'
+                            .'</a>';
                     }
-                } elseif (filled($sub->customer_id) && $user->hasAnyRole(['admin', 'collaborator']))
-                {
-                    $parts[] = '<a href="'.e(route('subscription.stripe-link-client', $sub->id)).'" class="text-body" title="'.e(__('stripe_subscription.link_client')).'">'
-                        .'<i class="ti ti-link ti-sm"></i>'
-                        .'</a>';
+
+                    $enterpriseId = $sub->getAttribute('enterprise_match_id');
+                    if ($enterpriseId)
+                    {
+                        $enterprise = $this->matchedEnterprise((int) $enterpriseId);
+                        if ($enterprise && $user->can('view', $enterprise))
+                        {
+                            $clientIcon = '<a href="'.e(route('client.show', $enterprise->id)).'" class="text-body" title="'.e(__('stripe_subscription.open_client')).'">'
+                                .'<i class="ti ti-building ti-sm"></i>'
+                                .'</a>';
+
+                            $contact = $this->firstContact($enterprise);
+                            if ($contact && $user->can('view', $contact))
+                            {
+                                $contactIcon = '<a href="'.e(route('contact.show', $contact->id)).'" class="text-body" title="'.e(__('stripe_subscription.open_contact')).'">'
+                                    .'<i class="ti ti-user ti-sm"></i>'
+                                    .'</a>';
+                            }
+                        }
+                    } elseif (filled($sub->customer_id) && $user->hasAnyRole(['admin', 'collaborator']))
+                    {
+                        $clientIcon = '<a href="'.e(route('subscription.stripe-link-client', $sub->id)).'" class="text-body" title="'.e(__('stripe_subscription.link_client')).'">'
+                            .'<i class="ti ti-link ti-sm"></i>'
+                            .'</a>';
+                    }
                 }
 
-                if ($parts === [])
-                {
-                    return '<span class="text-muted">—</span>';
-                }
-
-                return '<div class="d-flex justify-content-center align-items-center gap-1">'.implode('', $parts).'</div>';
+                return '<div class="d-flex justify-content-center align-items-center gap-2">'
+                    .$this->actionSlot($serviceIcon)
+                    .$this->actionSlot($clientIcon)
+                    .$this->actionSlot($contactIcon)
+                    .'</div>';
             })
             ->editColumn('customer_name', function (StripeSubscription $sub)
             {
@@ -134,7 +144,7 @@ class StripeSubscriptionDataTable extends DataTable
                 $enterpriseId = $sub->getAttribute('enterprise_match_id');
                 if ($enterpriseId)
                 {
-                    $enterprise = Enterprise::query()->find($enterpriseId);
+                    $enterprise = $this->matchedEnterprise((int) $enterpriseId);
                     if ($enterprise && $user->can('view', $enterprise))
                     {
                         return DataTableFormatter::link(route('client.show', $enterprise->id), $label, 'fw-medium text-body');
@@ -214,6 +224,13 @@ class StripeSubscriptionDataTable extends DataTable
         $query = $model
             ->newQuery()
             ->select('service_syncs.*')
+            ->with(['services' => function ($services)
+            {
+                $services->withoutGlobalScopes()
+                    ->with('category')
+                    ->whereNull('services.deleted_at')
+                    ->orderBy('services.id');
+            }])
             ->leftJoin('enterprises', function ($join)
             {
                 $join->on('enterprises.code', '=', 'service_syncs.customer_id')
@@ -249,6 +266,7 @@ class StripeSubscriptionDataTable extends DataTable
             ->columns($this->getColumns())
             ->minifiedAjax()
             ->dom('frtip')
+            ->pageLength(25)
             ->orderBy(1, 'asc')
             ->responsive(true)
             ->processing(false)
@@ -308,21 +326,58 @@ class StripeSubscriptionDataTable extends DataTable
         return 'StripeSubscription_'.date('YmdHis');
     }
 
+    private function actionSlot(string $html): string
+    {
+        return '<span class="d-inline-flex justify-content-center align-items-center" style="width:1.25rem">'.$html.'</span>';
+    }
+
     private function linkedService(StripeSubscription $sub): ?Service
     {
+        $key = (int) $sub->id;
+        if (array_key_exists($key, $this->linkedServices))
+        {
+            return $this->linkedServices[$key];
+        }
+
         $user = auth()->user();
         if (! $user)
         {
-            return null;
+            return $this->linkedServices[$key] = null;
         }
 
-        return Service::withoutGlobalScopes()
-            ->with('category')
-            ->where('subscription_id', $sub->id)
-            ->whereNull('deleted_at')
-            ->orderBy('id')
-            ->get()
-            ->first(fn (Service $service) => $user->can('view', $service));
+        $services = $sub->relationLoaded('services')
+            ? $sub->services
+            : Service::withoutGlobalScopes()
+                ->with('category')
+                ->where('subscription_id', $sub->id)
+                ->whereNull('deleted_at')
+                ->orderBy('id')
+                ->get();
+
+        return $this->linkedServices[$key] = $services->first(
+            fn (Service $service) => $user->can('view', $service),
+        );
+    }
+
+    private function matchedEnterprise(int $id): ?Enterprise
+    {
+        if (! array_key_exists($id, $this->enterprisesById))
+        {
+            $this->enterprisesById[$id] = Enterprise::query()->find($id);
+        }
+
+        return $this->enterprisesById[$id];
+    }
+
+    private function firstContact(Enterprise $enterprise): ?Contact
+    {
+        $id = (int) $enterprise->id;
+        if (! array_key_exists($id, $this->firstContactByEnterprise))
+        {
+            $this->firstContactByEnterprise[$id] = $enterprise->contacts()->first();
+        }
+
+        return $this->firstContactByEnterprise[$id];
     }
 
     private function renderServiceCategoryBadge(StripeSubscription $sub): string

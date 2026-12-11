@@ -57,6 +57,7 @@ class DomainRefreshService
                         $domain->plan = $account['plan'] ?? $domain->plan;
                         $domain->suspended = (bool) ($account['suspended'] ?? $domain->suspended);
                         $data = array_merge($data, $account);
+                        $domain->data = $data;
                         $accountIsSuspended = $domain->suspended;
                     }
                 }
