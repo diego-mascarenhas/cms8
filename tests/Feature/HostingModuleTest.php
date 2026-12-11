@@ -1340,7 +1340,92 @@ class HostingModuleTest extends TestCase
 
         $phpResponse->assertOk();
         $phpResponse->assertJsonPath('recordsTotal', 1);
-        $this->assertSame('8.3', collect($phpResponse->json('data'))->first()['php_version'] ?? null);
+        $this->assertStringContainsString('beta.test', (string) collect($phpResponse->json('data'))->first()['domain']);
+    }
+
+    public function test_hosting_datatable_links_the_billing_service_and_filters_unlinked_accounts(): void
+    {
+        [$user, $team] = $this->adminWithTeam();
+
+        $server = Server::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => 'Huginn',
+            'server_url' => 'huginn.test',
+            'username' => 'root',
+            'control_panel' => 'cpanel',
+            'encrypted_token' => 'secret-token',
+            'success' => true,
+            'status_id' => 1,
+        ]);
+
+        $enterprise = $this->createHostingEnterprise($team);
+        $this->actingAs($user);
+        $category = $this->createHostingCategory();
+
+        $service = Service::withoutGlobalScopes()->create([
+            'enterprise_id' => $enterprise->id,
+            'category_id' => $category->id,
+            'operation' => 'sell',
+            'description' => 'Hosting alpha.test',
+            'currency_id' => 1,
+            'price' => 19.99,
+            'discount' => 0,
+            'frequency' => 1,
+            'responsible_id' => $user->id,
+            'status' => 4,
+        ]);
+
+        Domain::factory()->create([
+            'server_id' => $server->id,
+            'domain' => 'alpha.test',
+            'username' => 'alpha',
+            'service_id' => $service->id,
+            'suspended' => false,
+        ]);
+
+        $unlinkedDomain = Domain::factory()->create([
+            'server_id' => $server->id,
+            'domain' => 'suelto.test',
+            'username' => 'suelto',
+            'service_id' => null,
+            'suspended' => false,
+        ]);
+
+        $page = $this->actingAs($user)->get(route('hosting.index'));
+        $page->assertOk();
+        $page->assertSee('gap-3 text-start', false);
+        $page->assertSee('domain-filter-service', false);
+        $page->assertSee('select2({', false);
+        $page->assertDontSee('title\":\"PHP\"', false);
+
+        $response = $this->actingAs($user)->withHeaders([
+            'X-Requested-With' => 'XMLHttpRequest',
+            'Accept' => 'application/json',
+        ])->get(route('hosting.index').'?'.http_build_query($this->hostingDataTableQuery()));
+
+        $response->assertOk();
+        $rows = collect($response->json('data'));
+        $linked = $rows->first(fn (array $row) => str_contains((string) $row['domain'], 'alpha.test'));
+        $unlinked = $rows->first(fn (array $row) => str_contains((string) $row['domain'], 'suelto.test'));
+
+        $this->assertStringContainsString('Hosting alpha.test', (string) ($linked['service'] ?? ''));
+        $this->assertStringContainsString($enterprise->name, (string) ($linked['service'] ?? ''));
+        $this->assertStringContainsString(route('service.show', $service->id), (string) ($linked['service'] ?? ''));
+        $this->assertStringContainsString(route('client.show', $enterprise->id), (string) ($linked['service'] ?? ''));
+        $this->assertStringContainsString('Sin servicio', (string) ($unlinked['service'] ?? ''));
+        $this->assertStringContainsString(route('hosting.edit', $unlinkedDomain), (string) ($unlinked['service'] ?? ''));
+
+        $filtered = $this->actingAs($user)->withHeaders([
+            'X-Requested-With' => 'XMLHttpRequest',
+            'Accept' => 'application/json',
+        ])->get(route('hosting.index').'?'.http_build_query(array_merge(
+            $this->hostingDataTableQuery(),
+            ['service_filter' => 'unlinked'],
+        )));
+
+        $filtered->assertOk();
+        $filtered->assertJsonPath('recordsTotal', 1);
+        $this->assertStringContainsString('suelto.test', (string) collect($filtered->json('data'))->first()['domain']);
     }
 
     /**
@@ -1367,7 +1452,7 @@ class HostingModuleTest extends TestCase
      */
     private function hostingDataTableQuery(): array
     {
-        $columnNames = ['id', 'domain', 'username', 'server_name', 'site_type', 'php_version', 'suspended', 'action'];
+        $columnNames = ['id', 'domain', 'username', 'server_name', 'site_type', 'service', 'suspended', 'action'];
 
         return [
             'draw' => 1,

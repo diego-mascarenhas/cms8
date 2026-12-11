@@ -66,12 +66,35 @@ class DomainDataTable extends DataTable
                     $builder->where('name', 'like', '%'.$keyword.'%');
                 });
             })
-            ->rawColumns(['domain', 'suspended', 'action']);
+            ->addColumn('service', function ($domain)
+            {
+                return $this->formatServiceColumn($domain);
+            })
+            ->filterColumn('service', function ($query, $keyword)
+            {
+                $query->where(function (QueryBuilder $builder) use ($keyword)
+                {
+                    $builder->whereHas('service', function ($service) use ($keyword)
+                    {
+                        $service->where('description', 'like', '%'.$keyword.'%')
+                            ->orWhereHas('enterprise', function ($enterprise) use ($keyword)
+                            {
+                                $enterprise->where('name', 'like', '%'.$keyword.'%');
+                            });
+                    });
+
+                    if (str_contains(mb_strtolower($keyword), 'sin servicio'))
+                    {
+                        $builder->orWhereDoesntHave('service');
+                    }
+                });
+            })
+            ->rawColumns(['domain', 'suspended', 'service', 'action']);
     }
 
     public function query(): QueryBuilder
     {
-        $query = Domain::with('server');
+        $query = Domain::with(['server', 'service.enterprise']);
 
         if (auth()->check() && auth()->user()->currentTeam)
         {
@@ -105,6 +128,15 @@ class DomainDataTable extends DataTable
         } elseif ($siteTypeFilter !== null && $siteTypeFilter !== '')
         {
             $query->where('site_type', $siteTypeFilter);
+        }
+
+        $serviceFilter = request()->input('service_filter');
+        if ($serviceFilter === 'linked')
+        {
+            $query->whereHas('service');
+        } elseif ($serviceFilter === 'unlinked')
+        {
+            $query->whereDoesntHave('service');
         }
 
         $phpVersionFilter = request()->input('php_version_filter');
@@ -189,6 +221,31 @@ class DomainDataTable extends DataTable
         return $options;
     }
 
+    private function formatServiceColumn(Domain $domain): string
+    {
+        $service = $domain->service;
+
+        if (! $service)
+        {
+            $editRoute = request()->route()?->getName() === 'hosting.index'
+                ? 'hosting.edit'
+                : 'domain.edit';
+
+            return '<a href="'.e(route($editRoute, $domain)).'" class="badge bg-label-warning">Sin servicio</a>';
+        }
+
+        $client = $service->enterprise;
+        $clientHtml = $client
+            ? DataTableFormatter::showLink($client, 'client.show', (string) $client->name)
+            : '<span class="text-muted">—</span>';
+        $serviceHtml = DataTableFormatter::showLink($service, 'service.show', (string) $service->description);
+
+        return '<div class="d-flex flex-column" style="max-width:18rem">'
+            .$serviceHtml
+            .'<small class="text-muted text-truncate">'.$clientHtml.'</small>'
+            .'</div>';
+    }
+
     private function normalizePhpVersionForSort(string $version): string
     {
         if (preg_match('/(\d+\.\d+)/', $version, $matches))
@@ -221,35 +278,57 @@ class DomainDataTable extends DataTable
     var api = this.api();
     var f = jQuery('#domain-table_filter');
     if (! f.length) { return; }
-    f.addClass('d-flex flex-nowrap align-items-center gap-2');
+    f.addClass('d-flex flex-wrap align-items-center gap-2');
     if (! jQuery('#domain-filter-server').length) {
         f.prepend(
-            '<div id=\"domain-table-filters\" class=\"d-flex flex-nowrap align-items-center gap-2 flex-shrink-1\">' +
-            '<div class=\"d-inline-flex align-items-center flex-shrink-0\">' +
-            '<label for=\"domain-filter-server\" class=\"form-label mb-0 me-1 text-nowrap small\">Servidor</label>' +
-            '<select id=\"domain-filter-server\" class=\"form-select form-select-sm\" style=\"width:9rem;\">{$serverOptions}</select>' +
+            '<div id=\"domain-table-filters\" class=\"d-flex flex-wrap align-items-center gap-3 text-start\">' +
+            '<div class=\"d-inline-flex align-items-center gap-1\">' +
+            '<label for=\"domain-filter-server\" class=\"form-label mb-0 text-nowrap small\">Servidor</label>' +
+            '<div class=\"position-relative\" style=\"width:9.5rem\"><select id=\"domain-filter-server\" class=\"form-select form-select-sm\">{$serverOptions}</select></div>' +
             '</div>' +
-            '<div class=\"d-inline-flex align-items-center flex-shrink-0\">' +
-            '<label for=\"domain-filter-status\" class=\"form-label mb-0 me-1 text-nowrap small\">Estado</label>' +
-            '<select id=\"domain-filter-status\" class=\"form-select form-select-sm\" style=\"width:7.5rem;\">' +
+            '<div class=\"d-inline-flex align-items-center gap-1\">' +
+            '<label for=\"domain-filter-status\" class=\"form-label mb-0 text-nowrap small\">Estado</label>' +
+            '<div class=\"position-relative\" style=\"width:8.5rem\"><select id=\"domain-filter-status\" class=\"form-select form-select-sm\">' +
             '<option value=\"\">Todos</option>' +
             '<option value=\"active\">Activo</option>' +
             '<option value=\"suspended\">Suspendido</option>' +
-            '</select></div>' +
-            '<div class=\"d-inline-flex align-items-center flex-shrink-0\">' +
-            '<label for=\"domain-filter-site-type\" class=\"form-label mb-0 me-1 text-nowrap small\">Tipo</label>' +
-            '<select id=\"domain-filter-site-type\" class=\"form-select form-select-sm\" style=\"width:8rem;\">{$siteTypeOptions}</select>' +
+            '</select></div></div>' +
+            '<div class=\"d-inline-flex align-items-center gap-1\">' +
+            '<label for=\"domain-filter-site-type\" class=\"form-label mb-0 text-nowrap small\">Tipo</label>' +
+            '<div class=\"position-relative\" style=\"width:10rem\"><select id=\"domain-filter-site-type\" class=\"form-select form-select-sm\">{$siteTypeOptions}</select></div>' +
             '</div>' +
-            '<div class=\"d-inline-flex align-items-center flex-shrink-0\">' +
-            '<label for=\"domain-filter-php-version\" class=\"form-label mb-0 me-1 text-nowrap small\">PHP</label>' +
-            '<select id=\"domain-filter-php-version\" class=\"form-select form-select-sm\" style=\"width:6rem;\">{$phpVersionOptions}</select>' +
-            '</div></div>'
+            '<div class=\"d-inline-flex align-items-center gap-1\">' +
+            '<label for=\"domain-filter-php-version\" class=\"form-label mb-0 text-nowrap small\">PHP</label>' +
+            '<div class=\"position-relative\" style=\"width:7rem\"><select id=\"domain-filter-php-version\" class=\"form-select form-select-sm\">{$phpVersionOptions}</select></div>' +
+            '</div>' +
+            '<div class=\"d-inline-flex align-items-center gap-1\">' +
+            '<label for=\"domain-filter-service\" class=\"form-label mb-0 text-nowrap small\">Servicio</label>' +
+            '<div class=\"position-relative\" style=\"width:10rem\"><select id=\"domain-filter-service\" class=\"form-select form-select-sm\">' +
+            '<option value=\"\">Todos</option>' +
+            '<option value=\"linked\">Con servicio</option>' +
+            '<option value=\"unlinked\">Sin servicio</option>' +
+            '</select></div></div></div>'
         );
     }
     f.find('input[type=\"search\"]').closest('label').addClass('ms-auto mb-0 flex-shrink-0 text-nowrap');
-    jQuery('#domain-filter-server, #domain-filter-status, #domain-filter-site-type, #domain-filter-php-version').off('change.domainFilters').on('change.domainFilters', function () {
+    var domainFilters = jQuery('#domain-filter-server, #domain-filter-status, #domain-filter-site-type, #domain-filter-php-version, #domain-filter-service');
+    domainFilters.off('change.domainFilters').on('change.domainFilters', function () {
         api.ajax.reload();
     });
+    if (jQuery.fn.select2) {
+        domainFilters.each(function () {
+            var select = jQuery(this);
+            if (select.hasClass('select2-hidden-accessible')) {
+                return;
+            }
+            select.select2({
+                width: '100%',
+                minimumResultsForSearch: Infinity,
+                dropdownAutoWidth: true,
+                dropdownParent: select.parent()
+            });
+        });
+    }
 }";
 
         return $this->builder()
@@ -257,7 +336,7 @@ class DomainDataTable extends DataTable
             ->columns($this->getColumns())
             ->minifiedAjax(
                 '',
-                "data.server_filter = ($('#domain-filter-server').val() || ''); data.status_filter = ($('#domain-filter-status').val() || ''); data.site_type_filter = ($('#domain-filter-site-type').val() || ''); data.php_version_filter = ($('#domain-filter-php-version').val() || '');",
+                "data.server_filter = (jQuery('#domain-filter-server').val() || ''); data.status_filter = (jQuery('#domain-filter-status').val() || ''); data.site_type_filter = (jQuery('#domain-filter-site-type').val() || ''); data.php_version_filter = (jQuery('#domain-filter-php-version').val() || ''); data.service_filter = (jQuery('#domain-filter-service').val() || '');",
             )
             ->dom('frtip')
             ->orderBy(1, 'asc')
@@ -268,7 +347,7 @@ class DomainDataTable extends DataTable
                 'initComplete' => $initComplete,
                 'drawCallback' => "function () {
                     var f = jQuery('#domain-table_filter');
-                    f.addClass('d-flex flex-nowrap align-items-center gap-2');
+                    f.addClass('d-flex flex-wrap align-items-center gap-2');
                     f.find('input[type=\"search\"]').closest('label').addClass('ms-auto mb-0 flex-shrink-0 text-nowrap');
                 }",
             ])
@@ -285,7 +364,10 @@ class DomainDataTable extends DataTable
             Column::make('username')->title('Usuario'),
             Column::computed('server_name')->title('Servidor'),
             Column::make('site_type')->title('Tipo'),
-            Column::make('php_version')->title('PHP'),
+            Column::computed('service')
+                ->title('Servicio')
+                ->searchable(true)
+                ->orderable(false),
             Column::make('suspended')->title('Estado')->addClass('text-center'),
             Column::computed('action')
                 ->title('Acciones')
