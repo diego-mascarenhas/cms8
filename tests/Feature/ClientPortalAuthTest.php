@@ -271,8 +271,9 @@ class ClientPortalAuthTest extends TestCase
         $this->assertStringContainsString('#36f1cd', $html);
         $this->assertStringContainsString('#FF1A1D', $html);
         $this->assertStringContainsString('www.revisionalpha.com', $html);
-        $this->assertStringContainsString('https://revisionalpha.com/assets/revision-alpha-new-logo-color.svg', $html);
-        $this->assertStringContainsString('https://revisionalpha.com/assets/revision-alpha-new-logo-blanco-y-rojo.svg', $html);
+        $this->assertStringContainsString('https://revisionalpha.com/assets/img/revision-alpha-new-logo-color.png', $html);
+        $this->assertStringContainsString('https://revisionalpha.com/assets/img/logo-footer-email.png', $html);
+        $this->assertStringNotContainsString('revisionalpha.test/assets/', $html);
         $this->assertStringNotContainsString('revision-alpha-email-footer.png', $html);
     }
 

@@ -59,8 +59,8 @@ class CalendarEventInvitationTest extends TestCase
                 && str_contains($mail->when, '10:00')
                 && str_contains($html, $url)
                 && str_contains($html, 'Entrar a la sala')
-                && str_contains($html, 'https://revisionalpha.com/assets/revision-alpha-new-logo-color.svg')
-                && str_contains($html, 'https://revisionalpha.com/assets/revision-alpha-new-logo-blanco-y-rojo.svg')
+                && str_contains($html, 'https://revisionalpha.com/assets/img/revision-alpha-new-logo-color.png')
+                && str_contains($html, 'https://revisionalpha.com/assets/img/logo-footer-email.png')
                 && str_contains($html, '<em>Reunión</em>')
                 && ! str_contains($html, 'revision-alpha-email-footer.png');
         });
