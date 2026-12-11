@@ -194,27 +194,63 @@
             .replace(/"/g, '&quot;');
     }
 
-    function formatServiceOption(data) {
+    function formatServiceOption(data, compact) {
         if (! data.id || ! data.element) {
-            return data.text;
-        }
-
-        const linked = data.element.getAttribute('data-linked') || '';
-        if (! linked) {
             return data.text;
         }
 
         const row = document.createElement('span');
         row.className = 'd-flex align-items-center justify-content-between gap-2';
+        const text = document.createElement('span');
+        text.className = 'd-block min-w-0';
         const name = document.createElement('span');
+        name.className = 'd-block text-truncate';
         name.textContent = data.text;
-        row.appendChild(name);
+        text.appendChild(name);
 
-        const mark = document.createElement('i');
-        mark.className = 'ti ti-check text-warning flex-shrink-0';
-        mark.title = 'Ya asociado a ' + linked;
-        mark.setAttribute('aria-label', 'Ya asociado a ' + linked);
-        row.appendChild(mark);
+        const category = data.element.getAttribute('data-category') || '';
+        if (! compact && category && category !== data.text) {
+            const subtitle = document.createElement('small');
+            subtitle.className = 'd-block text-muted text-truncate';
+            subtitle.textContent = category;
+            text.appendChild(subtitle);
+        }
+
+        row.appendChild(text);
+
+        const meta = document.createElement('span');
+        meta.className = 'd-inline-flex align-items-center gap-2 flex-shrink-0';
+        const status = data.element.getAttribute('data-status') || '';
+        const statusClasses = {
+            'bg-label-secondary': true,
+            'bg-label-success': true,
+            'bg-label-warning': true,
+            'bg-label-danger': true,
+            'bg-label-info': true
+        };
+        const statusClass = statusClasses[data.element.getAttribute('data-status-class')]
+            ? data.element.getAttribute('data-status-class')
+            : 'bg-label-secondary';
+
+        if (status) {
+            const badge = document.createElement('span');
+            badge.className = 'badge rounded-pill ' + statusClass;
+            badge.textContent = status;
+            meta.appendChild(badge);
+        }
+
+        const linked = data.element.getAttribute('data-linked') || '';
+        if (linked) {
+            const mark = document.createElement('i');
+            mark.className = 'ti ti-check text-warning';
+            mark.title = 'Ya asociado a ' + linked;
+            mark.setAttribute('aria-label', 'Ya asociado a ' + linked);
+            meta.appendChild(mark);
+        }
+
+        if (meta.childNodes.length) {
+            row.appendChild(meta);
+        }
 
         return row;
     }
@@ -235,8 +271,12 @@
             placeholder: placeholder,
             allowClear: true,
             dropdownParent: jQuery(document.body),
-            templateResult: select === serviceSelect ? formatServiceOption : undefined,
-            templateSelection: function (data) {
+            templateResult: select === serviceSelect ? function (data) {
+                return formatServiceOption(data, false);
+            } : undefined,
+            templateSelection: select === serviceSelect ? function (data) {
+                return formatServiceOption(data, true);
+            } : function (data) {
                 return data.text;
             }
         });
@@ -256,6 +296,9 @@
             const selected = String(service.id) === current ? ' selected' : '';
             html += '<option value="' + service.id + '"'
                 + (linked ? ' data-linked="' + escapeHtml(linked) + '"' : '')
+                + ' data-category="' + escapeHtml(service.category || '') + '"'
+                + ' data-status="' + escapeHtml(service.status_label || '') + '"'
+                + ' data-status-class="' + escapeHtml(service.status_class || '') + '"'
                 + selected + '>'
                 + escapeHtml(service.label)
                 + '</option>';

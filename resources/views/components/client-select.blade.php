@@ -21,6 +21,9 @@
                 value="{{ $option['id'] }}"
                 data-keywords="{{ $option['keywords'] }}"
                 data-type="{{ $option['type'] ?? '' }}"
+                data-status="{{ $option['status'] ?? '' }}"
+                data-status-class="{{ $option['status_class'] ?? '' }}"
+                data-tax-id="{{ $option['tax_id'] ?? '' }}"
                 data-responsible="{{ $option['responsible'] ?? '' }}"
                 data-contacts='@json($option['contacts'])'
                 {{ (string) $selected === (string) $option['id'] ? 'selected' : '' }}
@@ -98,19 +101,43 @@
 
             var $el = $(data.element);
             var type = $el.data('type');
+            var status = String($el.attr('data-status') || '');
+            var statusClasses = {
+                'bg-label-secondary': true,
+                'bg-label-success': true,
+                'bg-label-warning': true,
+                'bg-label-danger': true,
+                'bg-label-info': true,
+                'bg-label-primary': true
+            };
+            var statusClass = statusClasses[$el.attr('data-status-class')]
+                ? $el.attr('data-status-class')
+                : 'bg-label-secondary';
+            var taxId = String($el.attr('data-tax-id') || '');
             var secondary = isSelection ? '' : resolveSecondaryLabel($el, currentSearchTerm());
-            var $root = $('<span class="d-block"></span>');
-            var $title = $('<span></span>').append(document.createTextNode(data.text));
+            var $root = $('<span class="d-flex align-items-center justify-content-between gap-2"></span>');
+            var $left = $('<span class="d-block min-w-0"></span>');
+            var $title = $('<span class="d-block text-truncate"></span>').append(document.createTextNode(data.text));
 
             if (type) {
                 $title.append($('<span class="text-muted ms-1"></span>').text('· ' + type));
             }
 
-            $root.append($title);
+            $left.append($title);
 
-            if (secondary) {
+            if (! isSelection && (secondary || taxId)) {
+                var detail = secondary;
+                if (taxId) {
+                    detail = detail ? detail + ' · ' + taxId : taxId;
+                }
+                $left.append($('<span class="d-block text-muted small text-truncate"></span>').text(detail));
+            }
+
+            $root.append($left);
+
+            if (status) {
                 $root.append(
-                    $('<span class="d-block text-muted small"></span>').text(secondary)
+                    $('<span class="badge rounded-pill flex-shrink-0"></span>').addClass(statusClass).text(status)
                 );
             }
 

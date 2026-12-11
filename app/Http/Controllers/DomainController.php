@@ -313,12 +313,16 @@ class DomainController extends Controller
             'services' => $services->map(function (Service $service) use ($domain): array
             {
                 $linked = $service->relationLoaded('domains') ? $service->domains : collect();
+                $status = $service->statusBadge();
 
                 return [
                     'id' => (int) $service->id,
                     'enterprise_id' => (int) $service->enterprise_id,
                     'subscription_id' => $service->subscription_id ? (int) $service->subscription_id : null,
                     'label' => (string) ($service->description ?: ($service->category?->name ?? 'Servicio')),
+                    'category' => (string) ($service->category?->name ?? ''),
+                    'status_label' => $status['label'],
+                    'status_class' => $status['class'],
                     'linked' => $linked
                         ->filter(fn ($row) => (int) $row->id !== (int) $domain->id)
                         ->pluck('domain')

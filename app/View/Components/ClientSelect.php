@@ -13,6 +13,9 @@ class ClientSelect extends Component
      *     id: int,
      *     name: string,
      *     type: string|null,
+     *     status: string|null,
+     *     status_class: string|null,
+     *     tax_id: string|null,
      *     responsible: string|null,
      *     contacts: list<array{label: string, search: string}>,
      *     keywords: string
@@ -42,6 +45,9 @@ class ClientSelect extends Component
      *     id: int,
      *     name: string,
      *     type: string|null,
+     *     status: string|null,
+     *     status_class: string|null,
+     *     tax_id: string|null,
      *     responsible: string|null,
      *     contacts: list<array{label: string, search: string}>,
      *     keywords: string
@@ -52,7 +58,9 @@ class ClientSelect extends Component
         return Enterprise::query()
             ->with([
                 'type:id,name',
+                'status:id,name,label_class',
                 'responsible:id,name,email',
+                'enterpriseBillingAddresses:id,enterprise_id,identification_number,status',
                 'contacts' => function ($query): void
                 {
                     $query->select('contacts.id', 'contacts.name', 'contacts.surname', 'contacts.email');
@@ -60,7 +68,7 @@ class ClientSelect extends Component
             ])
             ->where('team_id', auth()->user()->currentTeam->id)
             ->orderBy('name')
-            ->get(['id', 'name', 'type_id', 'responsible_id'])
+            ->get(['id', 'name', 'type_id', 'status_id', 'responsible_id'])
             ->map(function (Enterprise $enterprise): array
             {
                 // Prefer quoteContact() first so budget/outreach recipient stays the default secondary line.
@@ -97,6 +105,11 @@ class ClientSelect extends Component
                     ->all();
 
                 $typeName = $enterprise->type?->name;
+                $taxId = trim((string) ($enterprise->enterpriseBillingAddresses
+                    ->where('status', 1)
+                    ->sortByDesc('id')
+                    ->first()
+                    ?->identification_number ?? ''));
                 $responsibleLabel = $this->formatPersonLabel(
                     $enterprise->responsible?->name,
                     $enterprise->responsible?->email,
@@ -105,6 +118,8 @@ class ClientSelect extends Component
                 $keywordParts = array_filter([
                     collect($contacts)->pluck('search')->implode(' '),
                     $typeName,
+                    $enterprise->status?->name,
+                    $taxId,
                     $responsibleLabel,
                 ]);
 
@@ -112,6 +127,9 @@ class ClientSelect extends Component
                     'id' => (int) $enterprise->id,
                     'name' => (string) $enterprise->name,
                     'type' => $typeName,
+                    'status' => $enterprise->status?->name,
+                    'status_class' => $enterprise->status?->label_class,
+                    'tax_id' => $taxId !== '' ? $taxId : null,
                     'responsible' => $responsibleLabel,
                     'contacts' => $contacts,
                     'keywords' => trim(implode(' ', $keywordParts)),

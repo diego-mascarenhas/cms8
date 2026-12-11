@@ -612,6 +612,10 @@ class HostingModuleTest extends TestCase
             ->assertSee('select2-client-enterprise', false)
             ->assertSee('Tester INC', false)
             ->assertSee('Hosting solosquesoyungenio.com', false)
+            ->assertSee('"status_label":"Activo"', false)
+            ->assertSee('"category":"Web Hosting"', false)
+            ->assertSee('data-category=', false)
+            ->assertSee('data-status=', false)
             ->assertSee('Ya asociado a ', false)
             ->assertSee('solosquesoyungenio.com', false);
     }
@@ -744,6 +748,10 @@ class HostingModuleTest extends TestCase
             ->assertSee('name="subscription_id"', false)
             ->assertSee('Academia Lizama', false)
             ->assertSee('Hosting academializama.cl', false)
+            ->assertSee('"status_label":"Activo"', false)
+            ->assertSee('"category":"Web Hosting"', false)
+            ->assertSee('data-category=', false)
+            ->assertSee('data-status=', false)
             ->assertSee('Plan Lizama', false)
             ->assertSee('data-linked="otro.cl"', false)
             ->assertSee('Ya asociado a ', false);
