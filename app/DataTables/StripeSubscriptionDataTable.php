@@ -269,7 +269,8 @@ class StripeSubscriptionDataTable extends DataTable
             ->pageLength(25)
             ->orderBy(1, 'asc')
             ->responsive(true)
-            ->processing(false)
+            ->processing(true)
+            ->serverSide(true)
             ->language(['url' => '/js/datatables/'.strtolower(substr((string) session()->get('locale', app()->getLocale()), 0, 2)).'.json'])
             ->parameters([
                 'select' => false,

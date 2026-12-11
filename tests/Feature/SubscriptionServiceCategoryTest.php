@@ -230,7 +230,8 @@ class SubscriptionServiceCategoryTest extends TestCase
             ->get(route('subscription.index'))
             ->assertOk()
             ->assertSee('lineCategoryModal', false)
-            ->assertSee('"pageLength":25', false);
+            ->assertSee('"pageLength":25', false)
+            ->assertSee('"processing":true', false);
     }
 
     private function subscriptionAction(User $user, string $search): string
