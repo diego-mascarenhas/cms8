@@ -24,6 +24,8 @@ use App\Models\TeamSnapshot;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Services\InboxReplyTargetService;
+use App\Services\PaidAds\PaidAdVideoGenerationService;
+use App\Services\PaidAds\PaidAdVideoScriptService;
 use App\Services\UserResolverService;
 use App\Support\WhatsAppDriver;
 use Database\Seeders\ContactStatusSeeder;
@@ -601,6 +603,150 @@ class GrowhitGameApiTest extends TestCase
             ->assertJsonPath('runs.0.result', 'Propuesta para comercios.');
         EnterpriseOrganization::query()->where('responsible_id', $peer->id)->update(['responsible_id' => $other->id]);
         $this->getJson($url.'?'.http_build_query($scope))->assertOk()->assertJsonCount(0, 'runs');
+    }
+
+    private function storyboard(string $title): array
+    {
+        return [
+            'headline' => $title,
+            'body' => 'Conocé la propuesta.',
+            'scenes' => array_map(fn (int $i): array => [
+                'caption' => 'Escena '.$i, 'visual' => 'Oficina con luz natural', 'spoken' => 'Descubrí el producto.',
+            ], [1, 2, 3]),
+        ];
+    }
+
+    public function test_marketing_waits_for_the_author_to_approve_the_exact_storyboard_before_rendering_once(): void
+    {
+        config(['queue.default' => 'database']);
+        Queue::fake();
+        $owner = $this->manager();
+        $teamId = $owner->current_team_id;
+        $area = EnterpriseDepartment::query()->create(['name' => 'Marketing digital', 'color' => '#123456']);
+        $url = '/api/growhit-game/agents';
+        $scope = ['teamId' => $teamId, 'userId' => $owner->id];
+        $base = $scope + ['departmentId' => $area->id, 'confirmed' => true];
+        $brief = 'Prepará un vídeo publicitario para comercios.';
+        $board = $this->storyboard('Comercios');
+        $this->mock(PaidAdVideoScriptService::class)->shouldReceive('suggest')->once()
+            ->withArgs(fn ($team, $context): bool => $team->id === $teamId && $context['goal'] === $brief)
+            ->andReturn($board);
+        $videos = $this->mock(PaidAdVideoGenerationService::class);
+        $this->postJson($url, $base + ['action' => 'start', 'version' => 0, 'text' => $brief])
+            ->assertOk()->assertJsonPath('state', 'queued')->assertJsonPath('stage', 'storyboard')
+            ->assertJsonPath('avatarId', $owner->id);
+        Queue::pushed(RunGrowhitAgent::class)->first()->handle();
+        $this->getJson($url.'?'.http_build_query($scope))->assertOk()
+            ->assertJsonPath('runs.0.state', 'waiting')->assertJsonPath('runs.0.stage', 'review')
+            ->assertJsonPath('runs.0.peerId', $owner->id)->assertJsonPath('runs.0.storyboard', $board)
+            ->assertJsonPath('runs.0.question', fn (string $question): bool => str_contains($question, 'Escena 3') && str_contains($question, 'APROBAR VIDEO'));
+        $reply = $base + ['action' => 'answer', 'version' => 1];
+        $this->postJson($url, $reply + ['text' => 'Me gusta'])->assertUnprocessable();
+        $this->postJson($url, ['confirmed' => false, 'text' => 'APROBAR VIDEO'] + $reply)->assertUnprocessable();
+        Queue::assertPushed(RunGrowhitAgent::class, 1);
+        $this->postJson($url, $reply + ['text' => 'APROBAR VIDEO'])->assertOk()
+            ->assertJsonPath('state', 'queued')->assertJsonPath('stage', 'production');
+        $jobs = Queue::pushed(RunGrowhitAgent::class);
+        $this->assertCount(2, $jobs);
+        $this->assertSame('database-meetings', $jobs->last()->connection);
+        $this->assertGreaterThan($jobs->last()->timeout, config('queue.connections.database-meetings.retry_after'));
+        $this->postJson($url, $reply + ['text' => 'APROBAR VIDEO'])->assertConflict();
+        $asset = ['url' => 'https://example.test/approved.mp4', 'media' => 'video'];
+        $videos->shouldReceive('render')->once()->withArgs(function ($id, $videoId, $payload) use ($teamId, $board): bool
+        {
+            $current = TeamSnapshot::query()->forTeam($teamId)->ofType(TeamSnapshot::TYPE_GROWHIT_AGENT)->firstOrFail()->payload;
+
+            return $id === $teamId && $current['videoId'] === $videoId && $payload === $board && $current['state'] === 'working';
+        });
+        $videos->shouldReceive('status')->once()->andReturn(['status' => 'ready', 'asset' => $asset]);
+        $jobs->last()->handle();
+        $jobs->last()->handle();
+        $this->getJson($url.'?'.http_build_query($scope))->assertOk()
+            ->assertJsonPath('runs.0.state', 'done')->assertJsonPath('runs.0.approvedBy', $owner->id)
+            ->assertJsonPath('runs.0.video.url', $asset['url']);
+    }
+
+    public function test_storyboard_feedback_is_opt_in_scoped_and_cannot_start_video_production(): void
+    {
+        config(['queue.default' => 'database']);
+        Queue::fake();
+        $owner = $this->manager();
+        $peer = $this->teammate($owner, 'collaborator');
+        $other = $this->teammate($owner, 'employee');
+        $area = EnterpriseDepartment::query()->create(['name' => 'Marketing', 'color' => '#123456']);
+        $url = '/api/growhit-game/agents';
+        $base = ['teamId' => $owner->current_team_id, 'departmentId' => $area->id, 'confirmed' => true];
+        $reply = $base + ['action' => 'answer'];
+        $as = function (User $user) use ($url, $base): string
+        {
+            Auth::forgetGuards();
+            $this->withToken($user->createToken('game-test')->plainTextToken);
+
+            return $url.'?'.http_build_query(['userId' => $user->id, 'teamId' => $base['teamId']]);
+        };
+        $this->mock(PaidAdVideoScriptService::class)->shouldReceive('suggest')->twice()
+            ->andReturn($this->storyboard('Primera'), $this->storyboard('Revisada'));
+        $this->mock(PaidAdVideoGenerationService::class)->shouldNotReceive('render');
+        $this->postJson($url, $base + ['userId' => $owner->id, 'action' => 'start', 'version' => 0, 'text' => 'Creá un reel publicitario.'])->assertOk();
+        Queue::pushed(RunGrowhitAgent::class)->first()->handle();
+        $this->getJson($as($peer))->assertJsonCount(0, 'runs');
+        $this->postJson($url, $reply + ['userId' => $peer->id, 'version' => 1, 'text' => 'A FAVOR'])->assertForbidden();
+        $as($owner);
+        $this->postJson($url, $reply + ['userId' => $owner->id, 'version' => 1, 'text' => 'PEDIR VOTOS'])
+            ->assertOk()->assertJsonPath('shared', true)->assertJsonPath('version', 2)->assertJsonPath('state', 'waiting');
+        $this->getJson($as($peer))->assertOk()->assertJsonPath('runs.0.peerId', $peer->id)
+            ->assertJsonPath('runs.0.avatarId', $owner->id)->assertJsonPath('runs.0.brief', 'Revisión de storyboard')
+            ->assertJsonPath('runs.0.bubble', fn (string $value): bool => str_contains($value, 'voto'));
+        $vote = $reply + ['userId' => $peer->id, 'version' => 2];
+        $this->postJson($url, $vote + ['text' => 'APROBAR VIDEO'])->assertForbidden();
+        $this->postJson($url, $vote + ['text' => 'EN CONTRA'])->assertOk();
+        $this->postJson($url, $vote + ['text' => 'A FAVOR'])->assertOk();
+        $this->postJson($url, $vote + ['text' => 'Mejoraría el cierre'])->assertJsonCount(1, 'feedback')
+            ->assertJsonPath('feedback.0.vote', 'yes')->assertJsonPath('feedback.0.comment', 'Mejoraría el cierre');
+        $this->getJson($as($other))->assertJsonCount(0, 'runs.0.feedback');
+        $this->postJson($url, $reply + ['userId' => $other->id, 'version' => 2, 'text' => 'EN CONTRA'])->assertOk();
+        $this->getJson($as($owner))->assertJsonCount(2, 'runs.0.feedback');
+        Queue::assertPushed(RunGrowhitAgent::class, 1);
+        $this->postJson($url, $reply + ['userId' => $owner->id, 'version' => 2, 'text' => 'CAMBIOS: Mejorá el cierre'])
+            ->assertOk()->assertJsonPath('stage', 'storyboard')->assertJsonPath('state', 'queued');
+        Queue::pushed(RunGrowhitAgent::class)->last()->handle();
+        $this->postJson($url, $reply + ['userId' => $owner->id, 'version' => 2, 'text' => 'APROBAR VIDEO'])->assertConflict();
+        $this->getJson($as($owner))->assertJsonPath('runs.0.storyboard.headline', 'Revisada')
+            ->assertJsonPath('runs.0.shared', false)->assertJsonCount(0, 'runs.0.feedback');
+        $this->getJson($as($peer))->assertJsonCount(0, 'runs');
+        Queue::assertPushed(RunGrowhitAgent::class, 2);
+    }
+
+    public function test_an_approved_video_can_be_cancelled_in_queue_and_missing_assets_never_count_as_done(): void
+    {
+        config(['queue.default' => 'redis']);
+        Queue::fake();
+        $owner = $this->manager();
+        $area = EnterpriseDepartment::query()->create(['name' => 'Marketing', 'color' => '#123456']);
+        $url = '/api/growhit-game/agents';
+        $scope = ['teamId' => $owner->current_team_id, 'userId' => $owner->id];
+        $base = $scope + ['departmentId' => $area->id, 'confirmed' => true];
+        $this->mock(PaidAdVideoScriptService::class)->shouldReceive('suggest')->twice()
+            ->andReturn($this->storyboard('Promoción'));
+        $videos = $this->mock(PaidAdVideoGenerationService::class);
+        $videos->shouldReceive('render')->once();
+        $videos->shouldReceive('status')->once()->andReturn(['status' => 'failed', 'asset' => null]);
+        foreach ([0, 3] as $version)
+        {
+            $this->postJson($url, $base + ['action' => 'start', 'version' => $version, 'text' => 'Prepará un spot publicitario'])->assertOk();
+            Queue::pushed(RunGrowhitAgent::class)->last()->handle();
+            $this->postJson($url, $base + ['action' => 'answer', 'version' => $version + 1, 'text' => 'APROBAR VIDEO'])->assertOk();
+            $job = Queue::pushed(RunGrowhitAgent::class)->last();
+            $this->assertSame('redis-meetings', $job->connection);
+            if ($version === 0)
+            {
+                $this->postJson($url, $base + ['action' => 'cancel', 'version' => 2])->assertOk();
+            }
+            $job->handle();
+            $this->getJson($url.'?'.http_build_query($scope))->assertOk()
+                ->assertJsonPath('runs.0.state', $version === 0 ? 'cancelled' : 'failed')
+                ->assertJsonMissingPath('runs.0.video')->assertJsonMissingPath('runs.0.result');
+        }
     }
 
     public function test_cancelled_department_agent_cannot_overwrite_a_later_brief(): void
