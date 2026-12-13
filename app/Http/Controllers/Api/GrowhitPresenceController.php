@@ -18,9 +18,14 @@ class GrowhitPresenceController extends Controller
     public function __invoke(GrowhitPresenceRequest $request): JsonResponse
     {
         $user = $request->user();
-        $team = EnsureGrowhitWorkspace::activeTeam($user);
+        $team = $user->currentTeam;
+        $reportOnly = $request->isMethod('PATCH') && ! $user->canManageTeam($team);
         abort_unless($request->integer('teamId') === (int) $team->id && $request->integer('userId') === (int) $user->id, 409);
-        $this->authorize('viewAny', CalendarEvent::class);
+        if (! $reportOnly)
+        {
+            EnsureGrowhitWorkspace::activeTeam($user);
+            $this->authorize('viewAny', CalendarEvent::class);
+        }
 
         $staff = AssignableTeamUsers::forTeam($team)->keyBy('id');
         $keys = $staff->map(fn (User $member): string => "growhit:presence:{$team->id}:{$member->id}");
@@ -34,6 +39,10 @@ class GrowhitPresenceController extends Controller
             } else
             {
                 Cache::put($keys[$user->id], $presence, 90);
+            }
+            if ($reportOnly)
+            {
+                return response()->json(['presence' => $presence])->header('Cache-Control', 'private, no-store');
             }
         }
 

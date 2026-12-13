@@ -35,7 +35,6 @@ class GrowhitGameController extends Controller
     {
         $user = $request->user();
         $team = EnsureGrowhitWorkspace::activeTeam($user);
-        $team->loadMissing(['owner.roles', 'users.roles']);
         $staff = AssignableTeamUsers::forTeam($team);
         $processes = EnterpriseOrganization::query()
             ->where('team_id', $team->id)
@@ -73,7 +72,7 @@ class GrowhitGameController extends Controller
             'people' => $staff->map(fn (User $member): array => [
                 'id' => $member->id,
                 'name' => $member->name,
-                'canChat' => $member->id !== $user->id && $this->isPlayer($member, $team),
+                'canChat' => $member->id !== $user->id,
                 'role' => $member->id === $team->user_id ? 'owner' : $member->membership?->role,
             ]),
             'clients' => $clients->map(fn (Enterprise $client): array => $client->only(['id', 'name', 'responsible_id'])),
@@ -161,21 +160,42 @@ class GrowhitGameController extends Controller
         });
     }
 
-    private function isPlayer(User $member, Team $team): bool
+    public function member(Request $request): JsonResponse
     {
-        return $member->hasGlobalRole('root') || ($member->hasGlobalRole('admin')
-            && ($member->id === $team->user_id || $member->membership?->role === 'admin'));
+        $user = $request->user();
+        $team = $user->currentTeam;
+        abort_unless($team && AssignableTeamUsers::forTeam($team)->contains('id', $user->id), 403);
+        $projects = ProjectPolicy::getQueryFilter($user)(Project::query())->where('team_id', $team->id);
+        if ($user->roleOnTeam($team) === 'collaborator')
+        {
+            Project::constrainCollaboratorVisibility($projects, $user);
+        }
+        $boards = $projects->whereNotNull('board_id')->pluck('board_id');
+        $tasks = $this->visibleTasks($team, $boards->all())->where('responsible_id', $user->id)
+            ->with('status:id,name')->orderBy('due_date')->orderBy('id')
+            ->get(['id', 'title', 'status_id', 'due_date', 'estimated_hours']);
+        $positions = EnterpriseOrganization::query()->where('team_id', $team->id)->where('responsible_id', $user->id)
+            ->with('department:id,name')->orderBy('order')->get(['id', 'name', 'department_id']);
+
+        return response()->json([
+            'team' => $team->only('id', 'name'), 'userId' => $user->id,
+            'positions' => $positions->map(fn (EnterpriseOrganization $position): array => [
+                'id' => $position->id, 'name' => $position->name, 'department' => $position->department?->name,
+            ]),
+            'tasks' => $tasks->map(fn (Task $task): array => [
+                'id' => $task->id, 'title' => $task->title, 'status' => $task->status?->name,
+                'due' => $task->due_date?->toDateString(), 'hours' => (float) $task->estimated_hours,
+            ]),
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     public function chat(GrowhitChatRequest $request): JsonResponse
     {
         $user = $request->user();
-        $team = EnsureGrowhitWorkspace::activeTeam($user);
+        $team = $user->currentTeam;
         abort_unless($request->integer('teamId') === (int) $team->id && $request->integer('userId') === (int) $user->id, 409);
 
-        $team->loadMissing(['owner.roles', 'users.roles']);
-        $players = AssignableTeamUsers::forTeam($team)
-            ->filter(fn (User $member): bool => $this->isPlayer($member, $team))->keyBy('id');
+        $players = AssignableTeamUsers::forTeam($team)->keyBy('id');
         abort_unless($players->has($user->id), 403);
         $players->forget($user->id);
         $peerId = $request->integer('peerId');

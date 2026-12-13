@@ -431,13 +431,6 @@ class TicketController extends Controller
         return $team;
     }
 
-    private function visibleTickets(User $user, Team $team): Builder
-    {
-        return Ticket::query()
-            ->withoutGlobalScope('team')
-            ->where('team_id', $team->id);
-    }
-
     private function restrictToEmail(Builder $query, mixed $email): void
     {
         if (! is_string($email) || trim($email) === '')
@@ -454,12 +447,7 @@ class TicketController extends Controller
 
     private function ticketQuery(User $user, Team $team): Builder
     {
-        $query = $this->visibleTickets($user, $team);
-
-        if ($this->isPortalToken($user))
-        {
-            return $query->where('user_id', $user->id);
-        }
+        $query = Ticket::query()->withoutGlobalScope('team')->forApiViewer($team, $user);
 
         if (! $user->can('viewAny', Ticket::class))
         {
@@ -481,13 +469,7 @@ class TicketController extends Controller
             abort(401);
         }
 
-        $query = $this->visibleTickets($user, $team);
-        if ($this->isPortalToken($user))
-        {
-            $query->where('user_id', $user->id);
-        }
-
-        return $query
+        return Ticket::query()->withoutGlobalScope('team')->forApiViewer($team, $user)
             ->with(['user', 'assignedTo', 'team', 'rating.user', 'responses.user', 'media', 'responses.media'])
             ->withCount('responses')
             ->findOrFail($id);
@@ -625,13 +607,6 @@ class TicketController extends Controller
         }
 
         return null;
-    }
-
-    private function isPortalToken(User $user): bool
-    {
-        $token = $user->currentAccessToken();
-
-        return $token !== null && $token->name === 'Revision Alpha Portal';
     }
 
     private function canSeeInternalNotes(User $user): bool

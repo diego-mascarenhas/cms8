@@ -14,7 +14,8 @@ class GrowhitPresenceRequest extends FormRequest
     {
         $user = $this->user();
 
-        return $user && $user->currentTeam && $user->canManageTeam($user->currentTeam);
+        return $user && $user->currentTeam && ($user->canManageTeam($user->currentTeam)
+            || ($this->isMethod('PATCH') && $user->belongsToTeam($user->currentTeam) && ! $user->actsAsClientOnTeam($user->currentTeam)));
     }
 
     /**

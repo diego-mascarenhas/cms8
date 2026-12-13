@@ -204,9 +204,9 @@ class MailInboxService
         ];
     }
 
-    public function paginateFlat(Team $team, string $folder, string $search, int $page = 1): LengthAwarePaginator
+    public function paginateFlat(Team $team, string $folder, string $search, int $page = 1, ?User $viewer = null): LengthAwarePaginator
     {
-        $query = $this->baseQuery($team);
+        $query = $this->baseQuery($team, $viewer);
         $query = $this->applyFolderFilter($query, $folder);
         $query = $this->applySearch($query, $search);
 

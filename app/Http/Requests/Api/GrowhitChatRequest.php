@@ -11,7 +11,8 @@ class GrowhitChatRequest extends FormRequest
     {
         $user = $this->user();
 
-        return $user && $user->currentTeam && $user->canManageTeam($user->currentTeam);
+        return $user && $user->currentTeam && $user->belongsToTeam($user->currentTeam)
+            && ! $user->actsAsClientOnTeam($user->currentTeam);
     }
 
     /**
