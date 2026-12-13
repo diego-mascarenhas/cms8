@@ -3,10 +3,12 @@
 namespace App\Http\Middleware;
 
 use App\Helpers\MenuHelper;
+use App\Services\ReviewBoard;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\View;
 
 class ModifyMenuBasedOnRole
@@ -114,6 +116,13 @@ class ModifyMenuBasedOnRole
             });
 
             View::share('menuData', $menuData);
+            if ($request->isMethod('GET') && ! $request->expectsJson() && $user->can('use-reviews') && Schema::hasTable('review_items'))
+            {
+                View::share('reviewInbox', app(ReviewBoard::class)->inbox($user));
+            } else
+            {
+                View::share('reviewInbox', null);
+            }
         }
 
         return $next($request);

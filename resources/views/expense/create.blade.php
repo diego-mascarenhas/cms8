@@ -111,6 +111,7 @@
             </a>
         @endif
         @if (! empty($editingInvoice))
+            <x-review-pin :target="$editingInvoice" header />
             @can('delete', $editingInvoice)
                 <button type="button" class="btn btn-danger waves-effect" onclick="deleteExpenseInvoice({{ $editingInvoice->id }})">
                     <i class="ti ti-trash me-1"></i>{{ __('Delete Invoice') }}

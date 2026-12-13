@@ -68,7 +68,7 @@
         </div>
     @endforeach
 </div>
-@if(! empty($selectedStatus))
+@if(! empty($selectedStatus) || request()->integer('review_subscription'))
     <div class="mb-3">
         <a href="{{ route('subscription.index') }}" class="btn btn-sm btn-outline-secondary">
             <i class="ti ti-filter-off me-1"></i>{{ __('Quitar filtro') }}

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Helpers\LegacyTiendaPedidoEstadoHelper;
+use App\Traits\HasReviewPins;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -11,7 +12,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class Order extends Model
 {
     /** @use HasFactory<\Database\Factories\OrderFactory> */
-    use HasFactory, SoftDeletes;
+    use HasFactory, HasReviewPins, SoftDeletes;
 
     protected $fillable = [
         'order_number',

@@ -12,8 +12,10 @@ use App\Models\ScheduledMessage;
 use App\Models\UserDailyPerformanceInsight;
 use App\Services\PerformanceDigestHighlightSuggestionService;
 use App\Services\PerformanceDigestScheduleReplyService;
+use App\Services\ReviewBoard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 class NotificationController extends Controller
 {
@@ -400,10 +402,14 @@ class NotificationController extends Controller
             $notification->markAsRead();
         }
 
+        $reviewCount = auth()->user()->can('use-reviews') && Schema::hasTable('review_items')
+            ? app(ReviewBoard::class)->read(auth()->user())
+            : 0;
+
         return response()->json([
             'success' => true,
             'message' => __('app.navbar_notification_marked_all_read'),
-            'marked_count' => $notifications->count(),
+            'marked_count' => $notifications->count() + $reviewCount,
             'unread_count' => 0,
             'read_at_formatted' => now()->isoFormat('D MMM YYYY, HH:mm'),
         ]);

@@ -93,6 +93,7 @@ use App\Http\Controllers\ProspectSearchController;
 use App\Http\Controllers\PublicMeetingReportController;
 use App\Http\Controllers\PublicShopController;
 use App\Http\Controllers\RegistrationBillingController;
+use App\Http\Controllers\ReviewController;
 use App\Http\Controllers\ServerController;
 use App\Http\Controllers\ServiceController;
 use App\Http\Controllers\SLAController;
@@ -379,6 +380,16 @@ Route::middleware(['auth'])->group(function ()
     });
 
     Route::get('/activity', OperationsActivityController::class)->name('activity.index');
+
+    Route::middleware('can:use-reviews')->prefix('reviews')->name('reviews.')->group(function (): void
+    {
+        Route::get('/', [ReviewController::class, 'index'])->name('index');
+        Route::get('/pin/{type}/{id}', [ReviewController::class, 'create'])->whereNumber('id')->name('create');
+        Route::post('/pin/{type}/{id}', [ReviewController::class, 'store'])->whereNumber('id')->name('store');
+        Route::get('/{id}', [ReviewController::class, 'show'])->whereNumber('id')->name('show');
+        Route::patch('/{id}', [ReviewController::class, 'update'])->whereNumber('id')->name('update');
+        Route::patch('/{id}/read', [ReviewController::class, 'read'])->whereNumber('id')->name('read');
+    });
 
     Route::get('/profile/data', function (\Illuminate\Http\Request $request)
     {

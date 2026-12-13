@@ -8,7 +8,6 @@
     <link rel="stylesheet" href="{{ asset('assets/vendor/libs/datatables-buttons-bs5/buttons.bootstrap5.css') }}">
     <link rel="stylesheet" href="{{ asset('assets/vendor/libs/sweetalert2/sweetalert2.css') }}" />
     <link rel="stylesheet" href="{{ asset('assets/vendor/libs/toastr/toastr.css') }}" />
-    <link rel="stylesheet" href="{{ asset('assets/vendor/libs/select2/select2.css') }}" />
 @endsection
 
 @section('vendor-script')
@@ -16,7 +15,6 @@
     <script src="{{ asset('assets/vendor/libs/datatables-bs5/datatables-bootstrap5.js') }}"></script>
     <script src="{{ asset('assets/vendor/libs/sweetalert2/sweetalert2.js') }}"></script>
     <script src="{{ asset('assets/vendor/libs/toastr/toastr.js') }}"></script>
-    <script src="{{ asset('assets/vendor/libs/select2/select2.js') }}"></script>
 @endsection
 
 @section('page-script')
@@ -186,9 +184,9 @@
         </div>
     </div>
 
-    <div id="contact-archive-filter" class="btn-group btn-group-sm d-none" role="group" aria-label="Filtro de contactos">
-        <button type="button" class="btn btn-primary contact-archive-filter" data-archived="0">Activos</button>
-        <button type="button" class="btn btn-outline-primary contact-archive-filter" data-archived="1">Archivados</button>
+    <div id="contact-archive-filter-wrapper" class="w-px-150 text-start d-none">
+        <label for="contact-archive-filter" class="visually-hidden">Estado de los contactos</label>
+        <x-input-select id="contact-archive-filter" :options="['Activos', 'Archivados']" value="0" :allow-clear="false" />
     </div>
 
     <div class="card">
@@ -248,24 +246,6 @@
 @endsection
 
 @push('scripts')
-    <script>
-        window.contactListArchived = '0';
-        document.addEventListener('click', function (event) {
-            var button = event.target.closest('.contact-archive-filter');
-            if (!button) {
-                return;
-            }
-            window.contactListArchived = button.getAttribute('data-archived') || '0';
-            document.querySelectorAll('.contact-archive-filter').forEach(function (item) {
-                var active = item === button;
-                item.classList.toggle('btn-primary', active);
-                item.classList.toggle('btn-outline-primary', !active);
-            });
-            if (window.LaravelDataTables && window.LaravelDataTables['contact-table']) {
-                window.LaravelDataTables['contact-table'].draw();
-            }
-        });
-    </script>
     {{ $dataTable->scripts(attributes: ['type' => 'module']) }}
 
     <script>

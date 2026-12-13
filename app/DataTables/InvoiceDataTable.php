@@ -25,12 +25,9 @@ class InvoiceDataTable extends DataTable
     public function dataTable(QueryBuilder $query): EloquentDataTable
     {
         return (new EloquentDataTable($query))
-            ->addColumn('action', function (Invoice $data)
+            ->addColumn('action', function (Invoice $invoice): string
             {
-                return view('invoices.action', [
-                    'id' => $data->id,
-                    'enterprise' => $data->enterprise,
-                ])->render();
+                return view('invoices.action', compact('invoice'))->render();
             })
             ->setRowId('id')
             ->rawColumns(['status', 'action', 'enterprise_id', 'number_with_indicator', 'total_amount', 'balance'])
@@ -182,7 +179,7 @@ class InvoiceDataTable extends DataTable
 
     public function query(Invoice $model): QueryBuilder
     {
-        $query = $model->newQuery()->with(['enterprise', 'currency']);
+        $query = $model->newQuery()->with(['enterprise', 'currency'])->withReviewPin(auth()->user());
 
         $summaryService = app(InvoiceSummaryService::class);
         $summaryFilter = $summaryService->resolveListFilter(request()->input('summary_filter'));
@@ -342,7 +339,7 @@ class InvoiceDataTable extends DataTable
                 ->className('text-center')
                 ->exportable(false)
                 ->printable(false)
-                ->width(60),
+                ->width(96),
         ];
     }
 

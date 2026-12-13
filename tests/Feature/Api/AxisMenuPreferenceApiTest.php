@@ -26,13 +26,13 @@ class AxisMenuPreferenceApiTest extends TestCase
             ->assertJsonPath('data.hidden', []);
 
         $this->withHeader('Authorization', 'Bearer '.$token)
-            ->putJson('/api/app/menu', ['hidden' => ['/kanban', '/dashboard']])
+            ->putJson('/api/app/menu', ['hidden' => ['/kanban', '/reviews', '/dashboard']])
             ->assertOk()
-            ->assertJsonPath('data.hidden', ['/kanban']);
+            ->assertJsonPath('data.hidden', ['/kanban', '/reviews']);
 
         $this->withHeader('Authorization', 'Bearer '.$token)
             ->getJson('/api/app/menu')
             ->assertOk()
-            ->assertJsonPath('data.hidden.0', '/kanban');
+            ->assertJsonPath('data.hidden', ['/kanban', '/reviews']);
     }
 }

@@ -2,6 +2,14 @@
 
 @section('title', __('Service Details'))
 
+@section('vendor-style')
+    <link rel="stylesheet" href="{{ asset('assets/vendor/libs/flatpickr/flatpickr.css') }}">
+@endsection
+
+@section('vendor-script')
+    <script src="{{ asset('assets/vendor/libs/flatpickr/flatpickr.js') }}"></script>
+@endsection
+
 @section('content')
 @if (session('success'))
     <div class="alert alert-success mt-3">{{ session('success') }}</div>
@@ -24,6 +32,7 @@
         <p class="text-muted mb-0">{{ $service->client?->name }}</p>
     </div>
     <div class="d-flex align-content-center flex-wrap gap-2 mt-3 mt-md-0">
+        <x-review-pin :target="$service" header />
         @can('update', $service)
             @if (! $service->subscription_id)
                 <a href="{{ route('service.edit', $service->id) }}" class="btn btn-primary waves-effect waves-light">

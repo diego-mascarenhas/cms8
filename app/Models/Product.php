@@ -6,6 +6,7 @@ use App\Enums\ProductCatalogStatus;
 use App\Enums\ProductStockStatus;
 use App\Services\ProductImageService;
 use App\Support\ShopCatalogApiCache;
+use App\Traits\HasReviewPins;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -18,6 +19,7 @@ use Spatie\MediaLibrary\InteractsWithMedia;
 class Product extends Model implements HasMedia
 {
     use HasFactory;
+    use HasReviewPins;
     use InteractsWithMedia;
 
     protected $fillable = [

@@ -1,4 +1,8 @@
 @if(auth()->user()->currentTeam)
+@php
+    $reviewAlerts = $reviewInbox['alerts'] ?? 0;
+    $unreadCount += $reviewAlerts > 0 ? 1 : 0;
+@endphp
 @once
 @push('page-style')
 <style>
@@ -82,6 +86,17 @@
         </li>
         <li class="dropdown-notifications-list scrollable-container">
             <ul class="list-group list-group-flush">
+                @if($reviewAlerts)
+                    <li class="list-group-item list-group-item-action dropdown-notifications-item" data-notification-id="reviews">
+                        <a href="{{ route('reviews.index', ['view' => 'alerts']) }}" class="d-flex gap-3 align-items-center text-body">
+                            <span class="avatar flex-shrink-0"><span class="avatar-initial rounded-circle bg-label-primary"><i class="ti ti-pin"></i></span></span>
+                            <span>
+                                <strong>Revisiones · {{ $reviewAlerts }} {{ $reviewAlerts === 1 ? 'aviso' : 'avisos' }}</strong>
+                                <small class="text-muted d-block" data-notification-date>Asignaciones, recordatorios y resoluciones</small>
+                            </span>
+                        </a>
+                    </li>
+                @endif
                 @forelse($notifications as $notification)
                     <li class="list-group-item list-group-item-action dropdown-notifications-item {{ $notification->is_read ? 'marked-as-read' : '' }}"
                         data-notification-id="{{ $notification->id }}"
@@ -134,6 +149,7 @@
                         </div>
                     </li>
                 @empty
+                    @unless($reviewAlerts)
                     <li class="list-group-item list-group-item-action dropdown-notifications-item">
                         <div class="d-flex">
                             <div class="flex-grow-1 text-center py-3">
@@ -141,6 +157,7 @@
                             </div>
                         </div>
                     </li>
+                    @endunless
                 @endforelse
             </ul>
         </li>

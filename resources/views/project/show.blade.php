@@ -70,6 +70,7 @@
 			<p class="text-muted">{{ __('Created on :date', ['date' => \Carbon\Carbon::parse($project->created_at)->locale(app()->getLocale())->isoFormat('LL')]) }}</p>
 		</div>
 		<div class="d-flex flex-wrap justify-content-end align-content-center gap-3 ms-md-auto">
+			<x-review-pin :target="$project" header />
 			@can('update', $project)
 				<a href="{{ route('project.edit', $project->id) }}" class="btn btn-primary waves-effect waves-light">
 					<i class="ti ti-edit me-1"></i>{{ __('Edit') }}

@@ -3,10 +3,12 @@
 @section('title', $product->name)
 
 @section('vendor-style')
+<link rel="stylesheet" href="{{ asset('assets/vendor/libs/flatpickr/flatpickr.css') }}" />
 <link rel="stylesheet" href="{{ asset('assets/vendor/libs/sweetalert2/sweetalert2.css') }}" />
 @endsection
 
 @section('vendor-script')
+<script src="{{ asset('assets/vendor/libs/flatpickr/flatpickr.js') }}"></script>
 <script src="{{ asset('assets/vendor/libs/sweetalert2/sweetalert2.js') }}"></script>
 @endsection
 
@@ -17,6 +19,7 @@
 		<p class="text-muted">{{ __('Detalles del Producto') }}</p>
 	</div>
 	<div class="d-flex align-content-center flex-wrap gap-3">
+		<x-review-pin :target="$product" header />
 		@can('update', $product)
 		<a href="{{ route('product.edit', $product->id) }}" class="btn btn-primary waves-effect waves-light">
 			<i class="ti ti-edit me-1"></i>{{ __('Editar Producto') }}

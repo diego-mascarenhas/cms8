@@ -55,6 +55,7 @@ use App\Http\Controllers\Api\PublicPostController;
 use App\Http\Controllers\Api\PublicShopCatalogController;
 use App\Http\Controllers\Api\PublicShopCheckoutController;
 use App\Http\Controllers\Api\PublicSiteAssistantController;
+use App\Http\Controllers\Api\ReviewController;
 use App\Http\Controllers\Api\RolePermissionController;
 use App\Http\Controllers\Api\ServiceController;
 use App\Http\Controllers\Api\Shop\BrandController as ShopBrandController;
@@ -496,6 +497,17 @@ Route::middleware('auth.api')->group(function ()
     Route::get('communications/{id}/attachments/{media}', [CommunicationController::class, 'downloadAttachment'])->whereNumber('id')->whereNumber('media')->withoutMiddleware('auth.api')->middleware('auth.media')->name('api.communications.attachments.download');
     Route::get('communications/{id}/log', [CommunicationController::class, 'log'])->whereNumber('id');
     Route::post('communications/{id}/retry', [CommunicationController::class, 'retry'])->whereNumber('id');
+
+    Route::middleware('can:use-reviews')->prefix('reviews')->group(function (): void
+    {
+        Route::get('inbox', [ReviewController::class, 'inbox']);
+        Route::get('/', [ReviewController::class, 'index']);
+        Route::get('pin/{type}/{id}', [ReviewController::class, 'create'])->whereNumber('id');
+        Route::post('pin/{type}/{id}', [ReviewController::class, 'store'])->whereNumber('id');
+        Route::get('{id}', [ReviewController::class, 'show'])->whereNumber('id');
+        Route::patch('{id}', [ReviewController::class, 'update'])->whereNumber('id');
+        Route::patch('{id}/read', [ReviewController::class, 'read'])->whereNumber('id');
+    });
 
     // Tickets (idoneo-tickets SPA)
     Route::get('tickets/stats', [ApiTicketController::class, 'stats']);

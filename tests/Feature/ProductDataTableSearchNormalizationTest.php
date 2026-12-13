@@ -36,6 +36,44 @@ class ProductDataTableSearchNormalizationTest extends TestCase
         $this->user->assignRole($role);
     }
 
+    public function test_product_pin_is_shared_between_search_results_detail_edit_and_the_review_board(): void
+    {
+        [$product, $other] = $this->createSparkPlugAndOtherProduct();
+        $headers = ['X-Requested-With' => 'XMLHttpRequest'];
+        $list = $this->productDataTableUrl($product->code);
+        $pin = route('reviews.create', ['product', $product->id]);
+
+        $action = $this->actingAs($this->user)->getJson($list, $headers)->assertOk()->json('data.0.action');
+        $this->assertStringContainsString('btn btn-sm btn-icon btn-text-secondary', $action);
+        $this->assertStringContainsString('data-review-open="'.$pin.'"', $action);
+        $this->assertStringContainsString('aria-pressed="false"', $action);
+        $this->assertMatchesRegularExpression('/ti-eye.*ti-edit.*ti-pin.*ti-trash/s', $action);
+
+        $note = 'Verificar el precio de venta';
+        $id = $this->postJson($pin, ['note' => $note])->assertCreated()->json('id');
+        $action = $this->getJson($list, $headers)->assertOk()->json('data.0.action');
+        $this->assertStringContainsString('aria-pressed="true"', $action);
+        $this->assertStringNotContainsString($note, $action);
+        $otherAction = $this->getJson($this->productDataTableUrl($other->code), $headers)->assertOk()->json('data.0.action');
+        $this->assertStringContainsString('aria-pressed="false"', $otherAction);
+
+        $this->get(route('product.index'))->assertOk()
+            ->assertSeeInOrder(['flatpickr.css', 'flatpickr.js', 'id="review-editor"'], false);
+        foreach (['product.show', 'product.edit'] as $route)
+        {
+            $this->get(route($route, $product))->assertOk()
+                ->assertSeeInOrder(['btn btn-icon btn-label-primary', $pin, 'aria-pressed="true"', 'flatpickr.js', 'id="review-editor"'], false);
+        }
+        $this->get(route('product.create'))->assertOk()->assertDontSee('data-review-pin', false);
+        $this->get($pin)->assertOk()->assertSee($note);
+        $this->get(route('reviews.index'))->assertOk()->assertSee('value="product">Producto', false)
+            ->assertSee(route('product.show', $product), false)->assertSee($note);
+
+        $this->patchJson(route('reviews.update', $id), ['status' => 'resolved'])->assertOk();
+        $action = $this->getJson($list, $headers)->assertOk()->json('data.0.action');
+        $this->assertStringContainsString('aria-pressed="false"', $action);
+    }
+
     public function test_datatable_search_matches_product_name_when_query_has_spanish_accent(): void
     {
         [$matching] = $this->createSparkPlugAndOtherProduct();

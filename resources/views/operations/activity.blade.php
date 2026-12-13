@@ -64,12 +64,12 @@
 @push('scripts')
     {!! $dataTable->scripts() !!}
     <script>
-        document.querySelectorAll('#activity-channel-filter, #activity-funnel-filter').forEach(function (select) {
-            select.addEventListener('change', function () {
-                if (window.LaravelDataTables && window.LaravelDataTables['activity-table']) {
-                    window.LaravelDataTables['activity-table'].ajax.reload();
-                }
-            });
+        $(function () {
+            $('#activity-channel-filter, #activity-funnel-filter')
+                .select2({ width: '100%', minimumResultsForSearch: 8 })
+                .on('change', function () {
+                    window.LaravelDataTables?.['activity-table']?.ajax.reload();
+                });
         });
     </script>
 @endpush

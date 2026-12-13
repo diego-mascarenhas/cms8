@@ -1,0 +1,20 @@
+---
+description: Keep CMS8 selectors and calendars consistent with existing Vuexy controls in forms, filters and dialogs.
+alwaysApply: true
+---
+
+# CMS8 selectors and calendars
+
+- **Reuse the page's styled controls.** In CMS8 Blade views, use [x-input-select](mdc:resources/views/components/input-select.blade.php) or the existing specialized Select2 component, including for two-option DataTable filters. A native `<select class="form-select">` alone is not sufficient.
+- **Keep the full component together.** When relocating a filter beside a DataTable search box, move its wrapper, not just the original select. Bind `change` to the select. See [Contacts](mdc:resources/views/contact/index.blade.php) and [ContactDataTable](mdc:app/DataTables/ContactDataTable.php).
+- **Keep the arrow inside the field.** In a right-aligned `.dataTables_filter`, apply `text-start` to the Select2 wrapper so the arrow does not inherit the search area's alignment.
+- **Respect the active locale.** Use the shared [layout scripts](mdc:resources/views/layouts/sections/scripts.blade.php) for Select2 and its Spanish messages. Do not reload the library or initialize the same control twice. For dates, use [x-input-date](mdc:resources/views/components/input-date.blade.php) or the existing localized Flatpickr setup.
+- **Match adjacent fields** with existing Vuexy sizing and spacing classes. Keep an accessible label, the expected default and filter values. Verify both the rendered component and filter behavior in tests.
+
+```blade
+{{-- Use a styled, non-clearable selector for a mandatory choice. --}}
+<x-input-select id="contact-archive-filter" :options="['Activos', 'Archivados']" value="0" :allow-clear="false" />
+
+{{-- Avoid a native-only control. --}}
+<select class="form-select"><option>Activos</option></select>
+```
