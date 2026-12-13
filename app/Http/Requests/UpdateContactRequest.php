@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Models\Contact;
 use App\Models\Enterprise;
+use App\Models\EnterpriseDepartment;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -34,7 +35,7 @@ class UpdateContactRequest extends FormRequest
             'enterprise.email' => 'nullable|email:rfc|max:255',
             'enterprise.whatsapp' => 'nullable|string|max:20',
             'enterprise.status_id' => 'nullable|integer|exists:enterprise_statuses,id',
-            'enterprise.department_id' => 'nullable|integer|exists:enterprise_departments,id',
+            'enterprise.department_id' => ['nullable', 'integer', EnterpriseDepartment::visibleIdRule()],
             'enterprise.enterprise_id' => [
                 'nullable',
                 'integer',

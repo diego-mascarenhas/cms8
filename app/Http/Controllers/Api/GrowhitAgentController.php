@@ -6,10 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Http\Middleware\EnsureGrowhitWorkspace;
 use App\Http\Requests\Api\GrowhitAgentRequest;
 use App\Jobs\RunGrowhitAgent;
-use App\Models\EnterpriseDepartment;
 use App\Models\EnterpriseOrganization;
 use App\Models\Team;
 use App\Models\TeamSnapshot;
+use App\Services\GrowhitDepartmentService;
 use App\Services\GrowhitVideoService;
 use App\Services\TeamSnapshotService;
 use App\Support\AssignableTeamUsers;
@@ -17,6 +17,8 @@ use Illuminate\Http\JsonResponse;
 
 class GrowhitAgentController extends Controller
 {
+    public function __construct(private readonly GrowhitDepartmentService $departments) {}
+
     public function __invoke(GrowhitAgentRequest $request, TeamSnapshotService $snapshots, GrowhitVideoService $videos): JsonResponse
     {
         $user = $request->user();
@@ -47,12 +49,14 @@ class GrowhitAgentController extends Controller
 
         $action = $request->validated('action');
         abort_unless($manager || $action === 'answer', 403);
-        $department = EnterpriseDepartment::query()->findOrFail($request->integer('departmentId'));
-        $positions->where('department_id', $department->id);
-        $run = $team->getConnection()->transaction(function () use ($request, $team, $runs, $positions, $user, $department, $action, $staff, $snapshots, $manager, $videos): TeamSnapshot
+        $departmentId = $request->integer('departmentId');
+        $positions->where('department_id', $departmentId);
+        $run = $team->getConnection()->transaction(function () use ($request, $team, $runs, $positions, $user, $departmentId, $action, $staff, $snapshots, $manager, $videos): TeamSnapshot
         {
             Team::query()->whereKey($team->id)->lockForUpdate()->firstOrFail();
-            $row = $runs->withKey((string) $department->id)->lockForUpdate()->first();
+            $department = $this->departments->catalog($team, [$departmentId])->get($departmentId);
+            abort_unless($department, 404);
+            $row = $runs->withKey((string) $departmentId)->lockForUpdate()->first();
             $data = $row?->payload ?? ['version' => 0, 'state' => 'idle'];
             abort_unless($data['version'] === $request->integer('version'), 409);
             if ($action === 'answer' && $videos->isReview($data))
@@ -72,11 +76,11 @@ class GrowhitAgentController extends Controller
                     abort_unless($peer && $positions->where('responsible_id', $peer->id)->exists(), 403);
                 }
                 $data = [
-                    'departmentId' => $department->id, 'department' => $department->name,
+                    'departmentId' => $departmentId, 'department' => $department['name'],
                     'version' => $data['version'], 'brief' => $request->validated('text'),
                     'author' => $user->name, 'peerId' => $peer?->id, 'peer' => $peer?->name,
                 ];
-                if ($videos->requested($department->name, $data['brief']))
+                if ($videos->requested($department['name'], $data['brief']))
                 {
                     $data['stage'] = 'storyboard';
                     $data['authorId'] = $user->id;
@@ -98,7 +102,7 @@ class GrowhitAgentController extends Controller
             $data['version']++;
             if (! $row)
             {
-                return $snapshots->store($team->id, TeamSnapshot::TYPE_GROWHIT_AGENT, $data, (string) $department->id);
+                return $snapshots->store($team->id, TeamSnapshot::TYPE_GROWHIT_AGENT, $data, (string) $departmentId);
             }
             $row->update(['payload' => $data, 'captured_at' => now()]);
 

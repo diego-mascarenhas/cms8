@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\EnsureGrowhitWorkspace;
 use App\Http\Requests\Api\GrowhitChatRequest;
+use App\Http\Requests\Api\GrowhitDepartmentRequest;
 use App\Http\Requests\Api\SaveGrowhitSimulationRequest;
 use App\Http\Requests\Api\UpdateGrowhitTaskStatusRequest;
 use App\Models\Enterprise;
@@ -20,6 +21,7 @@ use App\Models\TeamSnapshot;
 use App\Models\User;
 use App\Policies\ClientPolicy;
 use App\Policies\ProjectPolicy;
+use App\Services\GrowhitDepartmentService;
 use App\Services\PaidAds\PaidAdCampaignApiService;
 use App\Services\TeamSnapshotService;
 use App\Support\AssignableTeamUsers;
@@ -29,7 +31,10 @@ use Illuminate\Http\Request;
 
 class GrowhitGameController extends Controller
 {
-    public function __construct(private readonly TeamSnapshotService $snapshots) {}
+    public function __construct(
+        private readonly TeamSnapshotService $snapshots,
+        private readonly GrowhitDepartmentService $departments,
+    ) {}
 
     public function show(Request $request): JsonResponse
     {
@@ -40,8 +45,7 @@ class GrowhitGameController extends Controller
             ->where('team_id', $team->id)
             ->orderBy('order')->orderBy('id')
             ->get(['id', 'department_id', 'name', 'responsible_id', 'time_allocation']);
-        $departments = EnterpriseDepartment::query()
-            ->orderBy('name')->get(['id', 'name', 'color']);
+        $departments = $this->departments->catalog($team)->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)->values();
 
         $clients = ClientPolicy::getQueryFilter($user)(Enterprise::query()->clients())
             ->orderBy('name')->get(['id', 'name', 'responsible_id']);
@@ -63,6 +67,7 @@ class GrowhitGameController extends Controller
             'role' => $user->id === $team->user_id ? 'owner' : $user->roleOnTeam($team),
             'permissions' => [
                 'departments' => $user->can('viewAny', EnterpriseDepartment::class),
+                'manageDepartments' => $user->can('create', EnterpriseDepartment::class) && $user->can('update', new EnterpriseDepartment),
                 'projects' => $user->can('viewAny', Project::class),
                 'roles' => $user->canManageTeam($team),
                 'finance' => $user->can('viewAny', Payment::class),
@@ -100,6 +105,32 @@ class GrowhitGameController extends Controller
             'saved' => $saved?->payload,
             'revision' => $saved?->id ?? 0,
         ])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function saveDepartment(GrowhitDepartmentRequest $request): JsonResponse
+    {
+        $user = $request->user();
+        $team = EnsureGrowhitWorkspace::activeTeam($user);
+        abort_unless($request->integer('teamId') === (int) $team->id && $request->integer('userId') === (int) $user->id, 409);
+
+        return $team->getConnection()->transaction(function () use ($request, $team): JsonResponse
+        {
+            Team::query()->whereKey($team->id)->lockForUpdate()->firstOrFail();
+            if ($request->filled('departmentId'))
+            {
+                $department = EnterpriseDepartment::query()->lockForUpdate()->findOrFail($request->integer('departmentId'));
+                $this->authorize('update', $department);
+            } else
+            {
+                $this->authorize('create', EnterpriseDepartment::class);
+                $department = new EnterpriseDepartment;
+            }
+
+            $this->departments->save($team, $department, $request->safe()->only(['name', 'color', 'icon']));
+            $snapshot = $this->show($request);
+
+            return $snapshot->setData(['departmentId' => $department->id] + $snapshot->getOriginalContent());
+        });
     }
 
     /** @param  list<int>  $projectBoardIds */
@@ -175,12 +206,13 @@ class GrowhitGameController extends Controller
             ->with('status:id,name')->orderBy('due_date')->orderBy('id')
             ->get(['id', 'title', 'status_id', 'due_date', 'estimated_hours']);
         $positions = EnterpriseOrganization::query()->where('team_id', $team->id)->where('responsible_id', $user->id)
-            ->with('department:id,name')->orderBy('order')->get(['id', 'name', 'department_id']);
+            ->orderBy('order')->get(['id', 'name', 'department_id']);
+        $departments = $this->departments->catalog($team, $positions->pluck('department_id')->unique()->values()->all());
 
         return response()->json([
             'team' => $team->only('id', 'name'), 'userId' => $user->id,
             'positions' => $positions->map(fn (EnterpriseOrganization $position): array => [
-                'id' => $position->id, 'name' => $position->name, 'department' => $position->department?->name,
+                'id' => $position->id, 'name' => $position->name, 'department' => $departments->get($position->department_id)['name'] ?? null,
             ]),
             'tasks' => $tasks->map(fn (Task $task): array => [
                 'id' => $task->id, 'title' => $task->title, 'status' => $task->status?->name,

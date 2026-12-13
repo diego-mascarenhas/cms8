@@ -758,7 +758,7 @@ class ClientController extends Controller
     {
         $validated = $request->validate([
             'contact_id' => 'required|integer',
-            'department_id' => 'nullable|integer|exists:enterprise_departments,id',
+            'department_id' => ['nullable', 'integer', EnterpriseDepartment::visibleIdRule()],
         ]);
 
         $enterprise = Enterprise::query()
@@ -821,7 +821,7 @@ class ClientController extends Controller
     {
         $validated = $request->validate([
             'contact_id' => 'required|integer',
-            'department_id' => 'nullable|integer|exists:enterprise_departments,id',
+            'department_id' => ['nullable', 'integer', EnterpriseDepartment::visibleIdRule()],
         ]);
 
         $enterprise = Enterprise::query()

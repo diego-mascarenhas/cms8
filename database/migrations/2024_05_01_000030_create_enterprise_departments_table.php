@@ -14,8 +14,10 @@ return new class extends Migration
         Schema::create('enterprise_departments', function (Blueprint $table)
         {
             $table->tinyIncrements('id');
+            $table->foreignId('team_id')->nullable()->index()->constrained()->cascadeOnDelete();
             $table->string('name');
             $table->string('color');
+            $table->string('icon', 32)->nullable();
         });
     }
 

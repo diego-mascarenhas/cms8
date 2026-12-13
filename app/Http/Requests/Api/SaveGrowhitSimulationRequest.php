@@ -98,11 +98,25 @@ class SaveGrowhitSimulationRequest extends FormRequest
 
             foreach ($links as $section => $references)
             {
-                foreach ($game[$section] ?? [] as $row)
+                foreach ($game[$section] ?? [] as $rowIndex => $row)
                 {
                     if (! is_string($row['name'] ?? null) || trim($row['name']) === '')
                     {
                         $validator->errors()->add('company.'.$section, __('Hay una fila sin nombre.'));
+
+                        return;
+                    }
+
+                    if ($section === 'areas' && array_key_exists('icon', $row) && ! in_array($row['icon'], GrowhitDepartmentRequest::ICONS, true))
+                    {
+                        $validator->errors()->add("company.areas.{$rowIndex}.icon", 'Choose a supported department icon.');
+
+                        return;
+                    }
+
+                    if ($section === 'people' && array_key_exists('avatar', $row))
+                    {
+                        $validator->errors()->add("company.people.{$rowIndex}.avatar", 'Save avatars separately from the simulation.');
 
                         return;
                     }
