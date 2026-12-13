@@ -59,6 +59,11 @@ class Task extends Model implements HasMedia
         return $this->belongsTo(TaskStatus::class);
     }
 
+    public function canChangeStatus(User $user): bool
+    {
+        return $this->responsible_id === $user->id || $user->hasRole('admin');
+    }
+
     public function board()
     {
         return $this->belongsTo(TaskBoard::class);

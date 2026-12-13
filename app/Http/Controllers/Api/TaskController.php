@@ -1190,7 +1190,7 @@ class TaskController extends Controller
         $task = Task::findOrFail($id);
 
         // Validar permisos
-        if ($task->responsible_id !== $request->user()->id && ! $request->user()->hasRole('admin'))
+        if (! $task->canChangeStatus($request->user()))
         {
             return response()->json([
                 'success' => false,

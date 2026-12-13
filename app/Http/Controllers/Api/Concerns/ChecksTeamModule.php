@@ -28,11 +28,12 @@ trait ChecksTeamModule
      *
      * Idoneo SPAs (Ads, Shop, Mailer, …) must keep working even when the
      * team flag is off or the catalog row is missing. Those flags only
-     * control which items appear in the cms8/Humano menu.
+     * control which items appear in the cms8/Humano menu. Growhit keeps
+     * that menu unchanged when reusing these controllers.
      */
     protected function ensureTeamModule(Team $team, string $moduleKey): ?JsonResponse
     {
-        if ($team->hasModule($moduleKey))
+        if (request()->attributes->get('preserve_module_visibility') || $team->hasModule($moduleKey))
         {
             return null;
         }
