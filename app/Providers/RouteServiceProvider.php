@@ -40,6 +40,14 @@ class RouteServiceProvider extends ServiceProvider
             return Limit::perMinute(6)->by((string) $request->ip());
         });
 
+        RateLimiter::for('growhit-live-meeting', function (Request $request): Limit
+        {
+            $player = $request->user('sanctum')?->getAuthIdentifier() ?? $request->ip();
+            $limit = $request->routeIs('api.growhit-game.meetings.live-turn') ? 60 : 12;
+
+            return Limit::perMinute($limit)->by($request->route()->getName().':'.$player);
+        });
+
         RateLimiter::for('payment-link-checkout', function (Request $request)
         {
             $perMinute = in_array(config('app.env'), ['local', 'testing'], true) ? 500 : 20;

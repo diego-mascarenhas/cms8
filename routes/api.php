@@ -896,6 +896,14 @@ Route::middleware('auth.api')->group(function ()
     Route::match(['get', 'post', 'patch'], 'growhit-game/chat', [\App\Http\Controllers\Api\GrowhitGameController::class, 'chat'])
         ->middleware('throttle:60,1')->name('api.growhit-game.chat');
 
+    Route::prefix('growhit-game/meetings')->withoutMiddleware('auth.api')->middleware(['auth:sanctum', 'throttle:growhit-live-meeting'])->group(function ()
+    {
+        Route::post('live-turn', [\App\Http\Controllers\Api\GrowhitLiveMeetingController::class, 'turn'])
+            ->name('api.growhit-game.meetings.live-turn');
+        Route::post('live-analysis', [\App\Http\Controllers\Api\GrowhitLiveMeetingController::class, 'analysis'])
+            ->name('api.growhit-game.meetings.live-analysis');
+    });
+
     Route::prefix('growhit-game/operations')->middleware(\App\Http\Middleware\EnsureGrowhitWorkspace::class.':staff')->group(function ()
     {
         Route::get('leads', [\App\Http\Controllers\Api\GrowhitGameController::class, 'leads']);
