@@ -359,7 +359,12 @@ class GrowhitGameApiTest extends TestCase
         $this->getJson('/api/growhit-game')->assertOk()
             ->assertJsonPath('revision', 0)->assertJsonPath('saved', null)
             ->assertJsonCount(1, 'processes')->assertJsonPath('processes.0.name', 'Planning '.$user->id)
-            ->assertJsonPath('people.0.id', $user->id)->assertJsonMissingPath('people.0.email');
+            ->assertJsonPath('people.0.id', $user->id)->assertJsonMissingPath('people.0.email')
+            ->assertJsonPath('metrics.leads', 0)
+            ->assertJsonPath('metrics.clients', 0)
+            ->assertJsonPath('metrics.opportunities', 0)
+            ->assertJsonPath('metrics.projects', 0)
+            ->assertJsonPath('metrics.orders', 0);
         $body = [
             'teamId' => $user->current_team_id, 'userId' => $user->id, 'revision' => 0,
             'company' => ['areas' => [['name' => 'Lab', 'color' => '#111111']], 'people' => [], 'clients' => [], 'positions' => []],

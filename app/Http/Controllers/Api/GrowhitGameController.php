@@ -8,9 +8,13 @@ use App\Http\Requests\Api\GrowhitChatRequest;
 use App\Http\Requests\Api\GrowhitDepartmentRequest;
 use App\Http\Requests\Api\SaveGrowhitSimulationRequest;
 use App\Http\Requests\Api\UpdateGrowhitTaskStatusRequest;
+use App\Models\Contact;
+use App\Models\ContactStatus;
 use App\Models\Enterprise;
 use App\Models\EnterpriseDepartment;
 use App\Models\EnterpriseOrganization;
+use App\Models\Opportunity;
+use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Project;
 use App\Models\Task;
@@ -60,6 +64,7 @@ class GrowhitGameController extends Controller
             ? $this->snapshots->latest($team->id, TeamSnapshot::TYPE_FINANCE_DASHBOARD, 'year:'.now()->year)
             : null;
         $saved = $this->savedGame($team, $user);
+        $leadStatusId = ContactStatus::query()->where('name', 'Lead')->value('id');
 
         return response()->json([
             'team' => ['id' => $team->id, 'name' => $team->name],
@@ -71,6 +76,19 @@ class GrowhitGameController extends Controller
                 'projects' => $user->can('viewAny', Project::class),
                 'roles' => $user->canManageTeam($team),
                 'finance' => $user->can('viewAny', Payment::class),
+            ],
+            'metrics' => [
+                'leads' => $user->can('viewAny', Contact::class) && $leadStatusId
+                    ? Contact::query()->where('status_id', $leadStatusId)->count()
+                    : 0,
+                'clients' => $clients->count(),
+                'opportunities' => $user->can('viewAny', Opportunity::class)
+                    ? Opportunity::query()->count()
+                    : 0,
+                'projects' => $projects->count(),
+                'orders' => $user->can('viewAny', Order::class)
+                    ? Order::query()->count()
+                    : 0,
             ],
             'departments' => $departments,
             'processes' => $processes,
