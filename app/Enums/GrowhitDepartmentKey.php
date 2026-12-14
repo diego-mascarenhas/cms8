@@ -21,7 +21,7 @@ enum GrowhitDepartmentKey: string
             self::Direction => 'Dirección',
             self::Commercial => 'Comercial',
             self::Marketing => 'Marketing',
-            self::Operations => 'Operaciones',
+            self::Operations => 'Producción',
             self::Administration => 'Administración',
             self::HumanResources => 'Recursos Humanos',
             self::Technology => 'Tecnología',
@@ -72,6 +72,7 @@ enum GrowhitDepartmentKey: string
         return match ($this)
         {
             self::Marketing => ['Publicidad'],
+            self::Operations => ['Operaciones'],
             self::Technology => ['Técnica'],
             default => [],
         };
@@ -93,6 +94,30 @@ enum GrowhitDepartmentKey: string
                 'icon' => $key->icon(),
             ],
             self::cases(),
+        );
+    }
+
+    /**
+     * Default shared catalog for new installs / seeder.
+     *
+     * @return list<array{key: self, name: string, color: string, icon: string}>
+     */
+    public static function defaults(): array
+    {
+        return array_map(
+            fn (self $key): array => [
+                'key' => $key,
+                'name' => $key->label(),
+                'color' => $key->color(),
+                'icon' => $key->icon(),
+            ],
+            [
+                self::Direction,
+                self::Administration,
+                self::Commercial,
+                self::Operations,
+                self::Marketing,
+            ],
         );
     }
 

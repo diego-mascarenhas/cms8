@@ -850,14 +850,10 @@ class GrowhitGameApiTest extends TestCase
         $catalog = collect($this->getJson($url)->assertOk()->json('departments'));
         $keys = [
             'Dirección' => 'direction',
-            'Comercial' => 'commercial',
-            'Marketing' => 'marketing',
-            'Operaciones' => 'operations',
             'Administración' => 'administration',
-            'Recursos Humanos' => 'human_resources',
-            'Tecnología' => 'technology',
-            'Desarrollo' => 'development',
-            'Atención al cliente' => 'customer_service',
+            'Comercial' => 'commercial',
+            'Producción' => 'operations',
+            'Marketing' => 'marketing',
         ];
         foreach ($keys as $name => $key)
         {

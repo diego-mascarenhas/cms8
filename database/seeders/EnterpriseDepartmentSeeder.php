@@ -13,7 +13,7 @@ class EnterpriseDepartmentSeeder extends Seeder
      */
     public function run(): void
     {
-        foreach (GrowhitDepartmentKey::standards() as $department)
+        foreach (GrowhitDepartmentKey::defaults() as $department)
         {
             $row = EnterpriseDepartment::query()->whereNull('team_id')->where('key', $department['key'])->first();
             if ($row)
@@ -60,26 +60,6 @@ class EnterpriseDepartmentSeeder extends Seeder
             }
 
             EnterpriseDepartment::query()->create(['team_id' => null] + $department);
-        }
-
-        foreach ([
-            ['name' => 'Técnica', 'color' => '#ffc988'],
-            ['name' => 'Desarrollo', 'color' => '#88e1ff'],
-            ['name' => 'Publicidad', 'color' => '#ffb3c6'],
-            ['name' => 'Medio', 'color' => '#d4b3ff'],
-            ['name' => 'Producto', 'color' => '#b3f0e0'],
-        ] as $department)
-        {
-            $standard = GrowhitDepartmentKey::tryFromName($department['name']);
-            if ($standard && EnterpriseDepartment::query()->whereNull('team_id')->where('key', $standard)->exists())
-            {
-                continue;
-            }
-
-            EnterpriseDepartment::query()->firstOrCreate(
-                ['team_id' => null, 'name' => $department['name']],
-                $department,
-            );
         }
     }
 }
