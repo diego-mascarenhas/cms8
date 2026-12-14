@@ -18,14 +18,8 @@ class GrowhitPresenceController extends Controller
     public function __invoke(GrowhitPresenceRequest $request): JsonResponse
     {
         $user = $request->user();
-        $team = $user->currentTeam;
-        $reportOnly = $request->isMethod('PATCH') && ! $user->canManageTeam($team);
+        $team = EnsureGrowhitWorkspace::playableTeam($user);
         abort_unless($request->integer('teamId') === (int) $team->id && $request->integer('userId') === (int) $user->id, 409);
-        if (! $reportOnly)
-        {
-            EnsureGrowhitWorkspace::activeTeam($user);
-            $this->authorize('viewAny', CalendarEvent::class);
-        }
 
         $staff = AssignableTeamUsers::forTeam($team)->keyBy('id');
         $keys = $staff->map(fn (User $member): string => "growhit:presence:{$team->id}:{$member->id}");
@@ -39,10 +33,6 @@ class GrowhitPresenceController extends Controller
             } else
             {
                 Cache::put($keys[$user->id], $presence, 90);
-            }
-            if ($reportOnly)
-            {
-                return response()->json(['presence' => $presence])->header('Cache-Control', 'private, no-store');
             }
         }
 
@@ -62,39 +52,43 @@ class GrowhitPresenceController extends Controller
             return ['id' => $member->id, 'presence' => $reported[$keys[$member->id]] ?? ($away ? 'away' : 'unknown')];
         });
 
-        $byEmail = $staff->filter(fn (User $member): bool => filled($member->email))
-            ->keyBy(fn (User $member): string => mb_strtolower(trim($member->email)));
-        $meetings = CalendarEvent::query()->where('team_id', $team->id)
-            ->where('all_day', false)->where('end', '>', $today->copy()->utc())
-            ->where('start', '<', $today->copy()->addDay()->startOfDay()->utc())
-            ->whereColumn('start', '<', 'end')
-            ->with(['guests' => fn ($query) => $query->where('contacts.team_id', $team->id)
-                ->select(['contacts.id', 'user_id', 'name', 'surname', 'email'])])
-            ->orderBy('start')->orderBy('id')->get(['id', 'title', 'start', 'end'])
-            ->filter(fn (CalendarEvent $event): bool => $event->guests->isNotEmpty())
-            ->map(function (CalendarEvent $event) use ($staff, $byEmail): array
-            {
-                $members = [];
-                $guests = [];
-                foreach ($event->guests as $guest)
+        $meetings = collect();
+        if ($user->can('viewAny', CalendarEvent::class))
+        {
+            $byEmail = $staff->filter(fn (User $member): bool => filled($member->email))
+                ->keyBy(fn (User $member): string => mb_strtolower(trim($member->email)));
+            $meetings = CalendarEvent::query()->where('team_id', $team->id)
+                ->where('all_day', false)->where('end', '>', $today->copy()->utc())
+                ->where('start', '<', $today->copy()->addDay()->startOfDay()->utc())
+                ->whereColumn('start', '<', 'end')
+                ->with(['guests' => fn ($query) => $query->where('contacts.team_id', $team->id)
+                    ->select(['contacts.id', 'user_id', 'name', 'surname', 'email'])])
+                ->orderBy('start')->orderBy('id')->get(['id', 'title', 'start', 'end'])
+                ->filter(fn (CalendarEvent $event): bool => $event->guests->isNotEmpty())
+                ->map(function (CalendarEvent $event) use ($staff, $byEmail): array
                 {
-                    $member = $guest->user_id
-                        ? $staff->get($guest->user_id)
-                        : $byEmail->get(mb_strtolower(trim((string) $guest->email)));
-                    if ($member)
+                    $members = [];
+                    $guests = [];
+                    foreach ($event->guests as $guest)
                     {
-                        $members[$member->id] = $member->id;
-                    } else
-                    {
-                        $guests[] = trim($guest->name.' '.$guest->surname) ?: 'Invitado';
+                        $member = $guest->user_id
+                            ? $staff->get($guest->user_id)
+                            : $byEmail->get(mb_strtolower(trim((string) $guest->email)));
+                        if ($member)
+                        {
+                            $members[$member->id] = $member->id;
+                        } else
+                        {
+                            $guests[] = trim($guest->name.' '.$guest->surname) ?: 'Invitado';
+                        }
                     }
-                }
 
-                return [
-                    'title' => $event->title, 'start' => $event->start->getTimestamp() * 1000,
-                    'end' => $event->end->getTimestamp() * 1000, 'members' => array_values($members), 'guests' => $guests,
-                ];
-            })->values();
+                    return [
+                        'title' => $event->title, 'start' => $event->start->getTimestamp() * 1000,
+                        'end' => $event->end->getTimestamp() * 1000, 'members' => array_values($members), 'guests' => $guests,
+                    ];
+                })->values();
+        }
 
         return response()->json([
             'now' => $today->getTimestamp() * 1000, 'zone' => $zone, 'people' => $people->values(), 'meetings' => $meetings,

@@ -23,7 +23,7 @@ class GrowhitAgentController extends Controller
     public function __invoke(GrowhitAgentRequest $request, TeamSnapshotService $snapshots, GrowhitVideoService $videos): JsonResponse
     {
         $user = $request->user();
-        $team = $user->currentTeam;
+        $team = EnsureGrowhitWorkspace::playableTeam($user);
         abort_unless($request->integer('teamId') === (int) $team->id && $request->integer('userId') === (int) $user->id, 409);
         $staff = AssignableTeamUsers::forTeam($team)->keyBy('id');
         abort_unless($staff->has($user->id), 403);

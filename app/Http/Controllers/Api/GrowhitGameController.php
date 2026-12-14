@@ -39,7 +39,7 @@ class GrowhitGameController extends Controller
     public function show(Request $request): JsonResponse
     {
         $user = $request->user();
-        $team = EnsureGrowhitWorkspace::activeTeam($user);
+        $team = EnsureGrowhitWorkspace::playableTeam($user);
         $staff = AssignableTeamUsers::forTeam($team);
         $processes = EnterpriseOrganization::query()
             ->where('team_id', $team->id)

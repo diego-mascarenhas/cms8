@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\InboxQuickReplyService;
 use App\Services\InboxReplyTargetService;
 use App\Services\UserResolverService;
+use App\Support\AssignableTeamUsers;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -19,10 +20,25 @@ use Symfony\Component\HttpFoundation\Response;
 
 class EnsureGrowhitWorkspace
 {
+    /**
+     * Any assignable staff member (collaborator, employee, …) may enter the office.
+     * Client portal memberships are excluded by AssignableTeamUsers.
+     */
+    public static function playableTeam(User $user): Team
+    {
+        $team = AssignableTeamUsers::playableTeamFor($user);
+        abort_unless($team instanceof Team, 403);
+
+        return $team;
+    }
+
+    /**
+     * Managers/admins only — operations, assignments, simulations, department edits.
+     */
     public static function activeTeam(User $user): Team
     {
-        $team = $user->currentTeam;
-        abort_unless($team && $user->canManageTeam($team) && $user->hasAnyRole(['admin', 'root']), 403);
+        $team = self::playableTeam($user);
+        abort_unless($user->canManageTeam($team) && $user->hasAnyRole(['admin', 'root']), 403);
         foreach ([EnterpriseDepartment::class, Enterprise::class, Project::class] as $model)
         {
             Gate::forUser($user)->authorize('viewAny', $model);
