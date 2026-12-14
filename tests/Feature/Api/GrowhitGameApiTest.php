@@ -832,6 +832,25 @@ class GrowhitGameApiTest extends TestCase
         $this->postJson($chat, ['userId' => $client->id, 'text' => 'Hello'] + $identity)->assertForbidden();
     }
 
+    public function test_collaborator_without_current_team_can_open_member_desk(): void
+    {
+        $owner = $this->manager();
+        $person = User::factory()->create(['current_team_id' => null]);
+        $person->assignRole(Role::firstOrCreate(['name' => 'collaborator', 'guard_name' => 'web']));
+        $owner->currentTeam->users()->attach($person->id, ['role' => 'collaborator']);
+
+        Auth::forgetGuards();
+        $this->withToken($person->createToken('game-test')->plainTextToken);
+
+        $this->getJson('/api/growhit-game')->assertForbidden();
+        $this->getJson('/api/growhit-game/member')
+            ->assertOk()
+            ->assertJsonPath('team.id', $owner->current_team_id)
+            ->assertJsonPath('userId', $person->id);
+
+        $this->assertSame($owner->current_team_id, $person->fresh()->current_team_id);
+    }
+
     public function test_department_agent_asks_only_the_linked_peer_and_finishes_after_their_reply(): void
     {
         AnonymousAgent::fake(['¿A qué público?', 'Propuesta para comercios.']);

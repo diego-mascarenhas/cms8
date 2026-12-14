@@ -116,6 +116,16 @@ class AuthController extends Controller
             }
 
             EnsureRegisteredUserRole::assignIfMissing($user);
+
+            if ($user->currentTeam === null)
+            {
+                $team = $user->allTeams()->first();
+                if ($team !== null)
+                {
+                    $user->switchTeam($team);
+                }
+            }
+
             $user->load(['currentTeam', 'roles']);
             $token = $user->createToken('IDONEO Access Token')->plainTextToken;
             $profile = $this->profilePayload($user);

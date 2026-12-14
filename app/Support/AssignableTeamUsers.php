@@ -63,4 +63,38 @@ class AssignableTeamUsers
     {
         return self::forTeam($team)->pluck('name', 'id');
     }
+
+    public static function includes(User $user, Team $team): bool
+    {
+        return self::forTeam($team)->contains(
+            fn (User $member): bool => (int) $member->id === (int) $user->id,
+        );
+    }
+
+    /**
+     * Prefer the user's current team when they are assignable staff there;
+     * otherwise switch to the first allTeams() membership that qualifies.
+     */
+    public static function playableTeamFor(User $user): ?Team
+    {
+        $current = $user->currentTeam;
+        if ($current instanceof Team && self::includes($user, $current))
+        {
+            return $current;
+        }
+
+        foreach ($user->allTeams() as $team)
+        {
+            if (! self::includes($user, $team))
+            {
+                continue;
+            }
+
+            $user->switchTeam($team);
+
+            return $team;
+        }
+
+        return null;
+    }
 }

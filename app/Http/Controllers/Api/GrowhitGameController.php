@@ -194,8 +194,8 @@ class GrowhitGameController extends Controller
     public function member(Request $request): JsonResponse
     {
         $user = $request->user();
-        $team = $user->currentTeam;
-        abort_unless($team && AssignableTeamUsers::forTeam($team)->contains('id', $user->id), 403);
+        $team = AssignableTeamUsers::playableTeamFor($user);
+        abort_unless($team instanceof Team, 403);
         $projects = ProjectPolicy::getQueryFilter($user)(Project::query())->where('team_id', $team->id);
         if ($user->roleOnTeam($team) === 'collaborator')
         {
@@ -224,7 +224,8 @@ class GrowhitGameController extends Controller
     public function chat(GrowhitChatRequest $request): JsonResponse
     {
         $user = $request->user();
-        $team = $user->currentTeam;
+        $team = AssignableTeamUsers::playableTeamFor($user);
+        abort_unless($team instanceof Team, 403);
         abort_unless($request->integer('teamId') === (int) $team->id && $request->integer('userId') === (int) $user->id, 409);
 
         $players = AssignableTeamUsers::forTeam($team)->keyBy('id');
