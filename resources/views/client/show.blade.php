@@ -18,7 +18,7 @@
     <div class="d-flex justify-content-between align-items-center gap-3 mb-3">
         <div class="d-flex flex-column justify-content-center min-w-0">
             <h4 class="mb-1 mt-3"><span class="text-muted fw-light">{{ __('Clients') }}/</span> {{ $client->name }}</h4>
-            <p class="text-muted mb-0">{{ __('Detailed client information') }}</p>
+            <p class="text-muted mb-0">Creado el {{ \Carbon\Carbon::parse($client->created_at)->format('d/m/Y H:i') }}</p>
         </div>
         <div class="d-flex align-items-center flex-shrink-0 gap-3">
             @if ($client->trashed())
@@ -36,15 +36,6 @@
                         <i class="ti ti-git-merge me-1"></i>Fusionar
                     </button>
                 @endcan
-                @can('delete', $client)
-                    <form method="POST" action="{{ route('client.destroy', $client->id) }}" onsubmit="return confirm('¿Archivar esta empresa? Deja de aparecer en el listado. Los proyectos y las facturas se conservan.');">
-                        @csrf
-                        @method('DELETE')
-                        <button type="submit" class="btn btn-label-danger waves-effect waves-light">
-                            <i class="ti ti-trash me-1"></i>Eliminar
-                        </button>
-                    </form>
-                @endcan
                 @can('edit', $client)
                     <a href="{{ route('client.edit', $client->id) }}" class="btn btn-primary waves-effect waves-light">
                         <i class="ti ti-edit me-1"></i>{{ __('Edit') }}
@@ -55,11 +46,16 @@
     </div>
 
     @if ($client->trashed())
-        <div class="alert alert-warning" role="alert">
-            Esta empresa está archivada.
-            @if ($mergedInto)
-                Se fusionó en <a href="{{ route('empresas.show', $mergedInto->id) }}">{{ $mergedInto->name }}</a>.
-            @endif
+        <div class="alert alert-warning d-flex align-items-center" role="alert">
+            <span class="alert-icon text-warning me-2">
+                <i class="ti ti-alert-triangle ti-xs"></i>
+            </span>
+            <span>
+                Esta empresa está archivada.
+                @if ($mergedInto)
+                    Se fusionó en <a href="{{ route('empresas.show', $mergedInto->id) }}">{{ $mergedInto->name }}</a>.
+                @endif
+            </span>
         </div>
     @endif
 
@@ -211,11 +207,14 @@
                                         <td class="fw-medium">
                                             {{ $contact->name }}{{ $contact->surname ? ' '.$contact->surname : '' }}
                                         </td>
-                                        <td>{{ $contact->email ?: '—' }}</td>
-                                        <td>{{ $contact->phone ?: '—' }}</td>
+                                        <td>{{ $contact->email }}</td>
+                                        @php
+                                            $contactPhone = \App\Helpers\PhoneHelper::formatForDisplayReadable($contact->phone);
+                                        @endphp
+                                        <td @if($contact->phone) data-filter="{{ trim((string) $contact->phone.' '.($contactPhone ?? '')) }}" @endif>{{ $contactPhone }}</td>
                                         <td>
-                                            <span class="client-contact-department-label {{ $contactDepartmentName ? '' : 'text-muted' }}">
-                                                {{ $contactDepartmentName ?: '—' }}
+                                            <span class="client-contact-department-label">
+                                                {{ $contactDepartmentName }}
                                             </span>
                                         </td>
                                         <td class="text-center text-nowrap">
@@ -433,100 +432,6 @@
             }
         @endphp
 
-        {{-- Suscripciones (Stripe). Los consumos van en una tarjeta aparte. --}}
-        <div class="card mb-4">
-            <div class="card-header d-flex flex-nowrap justify-content-between align-items-center gap-2 py-3">
-                <span class="d-inline-flex align-items-center gap-2 text-body fw-semibold user-select-none flex-shrink-0" role="button" tabindex="0" data-bs-toggle="collapse" data-bs-target="#clientSubscriptionsBlock" aria-expanded="{{ $hasSubscriptions ? 'true' : 'false' }}" aria-controls="clientSubscriptionsBlock" style="cursor: pointer;">
-                    <i class="ti {{ $hasSubscriptions ? 'ti-chevron-up' : 'ti-chevron-down' }} collapse-chevron"></i>
-                    <span>Suscripciones</span>
-                </span>
-                <div class="d-flex flex-nowrap align-items-center gap-2 ms-auto min-w-0" style="overflow-x: auto;">
-                    <span class="badge bg-label-primary">{{ $subscriptions->count() }} {{ $subscriptions->count() === 1 ? 'suscripción' : 'suscripciones' }}</span>
-                    @if($stripeCustomerUrl)
-                        <a href="{{ $stripeCustomerUrl }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary text-nowrap">
-                            <i class="ti ti-brand-stripe me-1"></i>Stripe
-                        </a>
-                    @endif
-                </div>
-            </div>
-            <div class="collapse {{ $hasSubscriptions ? 'show' : '' }}" id="clientSubscriptionsBlock">
-                <div class="card-body border-top">
-                    @php
-                        $subscriptionDiscountLabels = $subscriptions->map(
-                            fn ($subscription) => $subscription->clientDiscountLabel($servicesBySubscription->get($subscription->id))
-                        );
-                        $hasSubscriptionDiscount = $subscriptionDiscountLabels->contains(fn (string $label): bool => $label !== '');
-                    @endphp
-                    @if($hasSubscriptions)
-                        <div class="table-responsive mb-4">
-                            <table class="table table-hover mb-0" id="clientSubscriptionsTable">
-                                <thead>
-                                    <tr>
-                                        <th>Plan</th>
-                                        <th class="text-end">Importe</th>
-                                        @if($hasSubscriptionDiscount)
-                                            <th class="text-end">Descuento</th>
-                                        @endif
-                                        <th class="text-center">Frecuencia</th>
-                                        <th class="text-end">Próxima</th>
-                                        <th>Medio de pago</th>
-                                        <th class="text-center">Estado</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @foreach($subscriptions as $subscription)
-                                        @php
-                                            $linkedService = $servicesBySubscription->get($subscription->id);
-                                            $hosting = $hostingsBySubscription->get($subscription->id);
-                                            $discountLabel = $subscriptionDiscountLabels[$loop->index] ?? '';
-                                            $subscriptionHref = null;
-                                            if ($hosting && auth()->user()?->can('access-infrastructure-modules'))
-                                            {
-                                                $subscriptionHref = route('domain.show', $hosting->id);
-                                            }
-                                            elseif ($linkedService)
-                                            {
-                                                $subscriptionHref = route('service.show', $linkedService->id);
-                                            }
-                                        @endphp
-                                        <tr>
-                                            <td>
-                                                @if($subscriptionHref)
-                                                    <a href="{{ $subscriptionHref }}" class="text-decoration-none">{{ $subscription->clientFacingName() }}</a>
-                                                @else
-                                                    {{ $subscription->clientFacingName() }}
-                                                @endif
-                                            </td>
-                                            <td class="text-end text-nowrap">
-                                                @if($subscription->amount_total !== null)
-                                                    {{ number_format((float) $subscription->amount_total, 2) }} {{ strtoupper((string) $subscription->price_currency) }}
-                                                @endif
-                                            </td>
-                                            @if($hasSubscriptionDiscount)
-                                                <td class="text-end text-nowrap">{{ $discountLabel }}</td>
-                                            @endif
-                                            <td class="text-center">{{ $subscription->clientFrequencyLabel() }}</td>
-                                            <td class="text-end text-nowrap">
-                                                @if($subscription->current_period_end)
-                                                    {{ strtolower((string) $subscription->status) === 'not_started'
-                                                        ? $subscription->current_period_end->copy()->timezone('Europe/Madrid')->format('d/m/Y')
-                                                        : $subscription->current_period_end->format('d/m/Y') }}
-                                                @endif
-                                            </td>
-                                            <td>{{ $subscription->clientPaymentMethodLabel() }}</td>
-                                            <td class="text-center">{!! $subscription->status_badge !!}</td>
-                                        </tr>
-                                    @endforeach
-                                </tbody>
-                            </table>
-                        </div>
-                    @else
-                        <p class="text-muted mb-0">Sin suscripciones.</p>
-                    @endif
-                </div>
-            </div>
-        </div>
-
         <div class="card mb-4">
             <div class="card-header d-flex flex-nowrap justify-content-between align-items-center gap-2 py-3">
                 <span class="d-inline-flex align-items-center gap-2 text-body fw-semibold user-select-none flex-shrink-0" role="button" tabindex="0" data-bs-toggle="collapse" data-bs-target="#clientConsumptionsBlock" aria-expanded="{{ $hasConsumptions ? 'true' : 'false' }}" aria-controls="clientConsumptionsBlock" style="cursor: pointer;">
@@ -571,7 +476,7 @@
                                             </td>
                                             <td class="text-end text-nowrap">
                                                 @if($consumption->total !== null)
-                                                    {{ number_format((float) $consumption->total, 2) }} {{ strtoupper((string) $consumption->currency) }}
+                                                    {{ \App\Helpers\Helpers::formatDecimal((float) $consumption->total) }} {{ strtoupper((string) $consumption->currency) }}
                                                 @endif
                                             </td>
                                             <td class="text-center">{!! $consumption->status_badge !!}</td>
@@ -590,12 +495,132 @@
             </div>
         </div>
 
+        {{-- Suscripciones (Stripe). --}}
+        <div class="card mb-4">
+            <div class="card-header d-flex flex-nowrap justify-content-between align-items-center gap-2 py-3">
+                <span class="d-inline-flex align-items-center gap-2 text-body fw-semibold user-select-none flex-shrink-0" role="button" tabindex="0" data-bs-toggle="collapse" data-bs-target="#clientSubscriptionsBlock" aria-expanded="{{ $hasSubscriptions ? 'true' : 'false' }}" aria-controls="clientSubscriptionsBlock" style="cursor: pointer;">
+                    <i class="ti {{ $hasSubscriptions ? 'ti-chevron-up' : 'ti-chevron-down' }} collapse-chevron"></i>
+                    <span>Suscripciones</span>
+                </span>
+                <div class="d-flex flex-nowrap align-items-center gap-2 ms-auto min-w-0" style="overflow-x: auto;">
+                    <span class="badge bg-label-primary">{{ $subscriptions->count() }} {{ $subscriptions->count() === 1 ? 'suscripción' : 'suscripciones' }}</span>
+                    @if($stripeCustomerUrl)
+                        <a href="{{ $stripeCustomerUrl }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary text-nowrap">
+                            <i class="ti ti-brand-stripe me-1"></i>Stripe
+                        </a>
+                    @endif
+                </div>
+            </div>
+            <div class="collapse {{ $hasSubscriptions ? 'show' : '' }}" id="clientSubscriptionsBlock">
+                <div class="card-body border-top">
+                    @php
+                        $subscriptionDiscountLabels = $subscriptions->map(
+                            fn ($subscription) => $subscription->clientDiscountLabel($servicesBySubscription->get($subscription->id))
+                        );
+                        $hasSubscriptionDiscount = $subscriptionDiscountLabels->contains(fn (string $label): bool => $label !== '');
+                    @endphp
+                    @if($hasSubscriptions)
+                        <div class="table-responsive mb-4">
+                            <table class="table table-hover mb-0" id="clientSubscriptionsTable">
+                                <thead>
+                                    <tr>
+                                        <th>Plan</th>
+                                        <th class="text-end">Importe</th>
+                                        @if($hasSubscriptionDiscount)
+                                            <th class="text-end">Descuento</th>
+                                        @endif
+                                        <th class="text-end">Próxima</th>
+                                        <th>Medio</th>
+                                        <th class="text-center">Estado</th>
+                                        <th class="text-center"></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach($subscriptions as $subscription)
+                                        @php
+                                            $linkedService = $servicesBySubscription->get($subscription->id);
+                                            $hosting = $hostingsBySubscription->get($subscription->id);
+                                            $discountLabel = $subscriptionDiscountLabels[$loop->index] ?? '';
+                                            $subscriptionHref = null;
+                                            if ($hosting && auth()->user()?->can('access-infrastructure-modules'))
+                                            {
+                                                $subscriptionHref = route('domain.show', $hosting->id);
+                                            }
+                                            elseif ($linkedService)
+                                            {
+                                                $subscriptionHref = route('service.show', $linkedService->id);
+                                            }
+                                            $stripeSubscriptionId = trim((string) $subscription->stripe_id);
+                                            $stripeSubscriptionUrl = null;
+                                            if (str_starts_with($stripeSubscriptionId, 'sub_'))
+                                            {
+                                                $stripeSubscriptionUrl = (data_get($subscription->raw_payload, 'livemode') === false
+                                                    ? 'https://dashboard.stripe.com/test/subscriptions/'
+                                                    : 'https://dashboard.stripe.com/subscriptions/').$stripeSubscriptionId;
+                                            }
+                                        @endphp
+                                        <tr>
+                                            <td>
+                                                @if($subscriptionHref)
+                                                    <a href="{{ $subscriptionHref }}" class="text-decoration-none">{{ $subscription->clientFacingName() }}</a>
+                                                @else
+                                                    {{ $subscription->clientFacingName() }}
+                                                @endif
+                                            </td>
+                                            <td class="text-end text-nowrap">
+                                                @if($subscription->amount_total !== null)
+                                                    {{ \App\Helpers\Helpers::formatDecimal((float) $subscription->amount_total) }} {{ strtoupper((string) $subscription->price_currency) }}
+                                                @endif
+                                            </td>
+                                            @if($hasSubscriptionDiscount)
+                                                <td class="text-end text-nowrap">{{ $discountLabel }}</td>
+                                            @endif
+                                            @php
+                                                $nextDate = $subscription->current_period_end;
+                                                $nextDateLabel = null;
+                                                $nextDateOrder = '';
+                                                if ($nextDate)
+                                                {
+                                                    $shownDate = strtolower((string) $subscription->status) === 'not_started'
+                                                        ? $nextDate->copy()->timezone('Europe/Madrid')
+                                                        : $nextDate;
+                                                    $nextDateLabel = $shownDate->format('d/m/Y');
+                                                    $nextDateOrder = $shownDate->format('Y-m-d');
+                                                }
+                                            @endphp
+                                            <td class="text-end text-nowrap" @if($nextDateOrder !== '') data-order="{{ $nextDateOrder }}" @endif>
+                                                @if($nextDateLabel)
+                                                    <span class="d-block">{{ $nextDateLabel }}</span>
+                                                @endif
+                                                <span class="small text-muted">{{ $subscription->clientFrequencyLabel() }}</span>
+                                            </td>
+                                            <td>{{ $subscription->clientPaymentMethodLabel() }}</td>
+                                            <td class="text-center">{!! $subscription->status_badge !!}</td>
+                                            <td class="text-center">
+                                                @if($stripeSubscriptionUrl)
+                                                    <a href="{{ $stripeSubscriptionUrl }}" target="_blank" rel="noopener" class="text-body" title="{{ __('Abrir en Stripe') }}">
+                                                        <i class="ti ti-external-link"></i>
+                                                    </a>
+                                                @endif
+                                            </td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    @else
+                        <p class="text-muted mb-0">Sin suscripciones.</p>
+                    @endif
+                </div>
+            </div>
+        </div>
+
         {{-- Servicios --}}
         <div class="card mb-4">
             <div class="card-header d-flex flex-nowrap justify-content-between align-items-center gap-2 py-3">
                 <span class="d-inline-flex align-items-center gap-2 text-body fw-semibold user-select-none flex-shrink-0" role="button" tabindex="0" data-bs-toggle="collapse" data-bs-target="#clientServicesBlock" aria-expanded="{{ $hasServices ? 'true' : 'false' }}" aria-controls="clientServicesBlock" style="cursor: pointer;">
                     <i class="ti {{ $hasServices ? 'ti-chevron-up' : 'ti-chevron-down' }} collapse-chevron"></i>
-                    <span>Servicios (Legacy)</span>
+                    <span>Servicios</span>
                 </span>
                 <div class="d-flex flex-nowrap align-items-center gap-2 ms-auto min-w-0" style="overflow-x: auto;">
                     @if($services->count() > 0)
@@ -621,17 +646,24 @@
                             <thead>
                                 <tr>
                                     <th>Descripción</th>
-                                    <th>Plan / categoría</th>
-                                    <th>Valor</th>
-                                    <th>Frecuencia</th>
-                                    <th>Próxima</th>
+                                    <th>Categoría</th>
+                                    <th>Suscripción</th>
+                                    <th class="text-end">Valor</th>
+                                    <th class="text-center">Frecuencia</th>
+                                    <th class="text-end">Próxima</th>
                                     <th class="text-center">Estado</th>
+                                    <th class="text-center"></th>
                                 </tr>
                             </thead>
                             <tbody>
+                                @php
+                                    $linkedServiceCounts = $services->whereNotNull('subscription_id')->countBy('subscription_id');
+                                @endphp
                                 @foreach($services as $service)
                                     @php
                                         $freq = (int) ($service->frequency ?? 1);
+                                        $sharesSubscription = $service->subscription_id
+                                            && ($linkedServiceCounts[$service->subscription_id] ?? 0) > 1;
                                         $frequencyLabel = match ($freq) {
                                             1 => 'Mensual',
                                             3 => 'Trimestral',
@@ -639,7 +671,20 @@
                                             12 => 'Anual',
                                             default => $freq > 0 ? $freq.' mes(es)' : '—',
                                         };
-                                        $desc = $service->description ?: ($service->service_name ?? '—');
+                                        $desc = trim((string) $service->description);
+                                        if ($desc === '')
+                                        {
+                                            $desc = (string) ($service->domains->pluck('domain')->filter()->first()
+                                                ?: trim((string) ($service->domain ?? '')));
+                                        }
+                                        if ($desc === '' && $service->serviceSync)
+                                        {
+                                            $desc = $service->serviceSync->clientFacingName();
+                                        }
+                                        if ($desc === '')
+                                        {
+                                            $desc = '—';
+                                        }
                                         $plan = optional($service->category)->name ?? '—';
                                         $cur = $service->currency;
                                         $curCode = $cur->code ?? ($cur->symbol ?? '');
@@ -650,15 +695,40 @@
                                         </td>
                                         <td>{{ $plan }}</td>
                                         <td>
+                                            @if($service->serviceSync)
+                                                {{ $service->serviceSync->clientFacingName() }}
+                                            @else
+                                                <span class="text-muted">Sin suscripción</span>
+                                            @endif
+                                        </td>
+                                        <td class="text-end text-nowrap">
                                             @if($service->price !== null && (float) $service->price != 0.0)
-                                                {{ number_format((float) $service->price, 2) }} {{ $curCode }}
+                                                {{ \App\Helpers\Helpers::formatDecimal((float) $service->price) }} {{ $curCode }}
                                             @else
                                                 —
                                             @endif
                                         </td>
-                                        <td>{{ $frequencyLabel }}</td>
-                                        <td>{{ $service->next_billing ? $service->next_billing->format('d/m/Y') : '—' }}</td>
+                                        <td class="text-center">{{ $frequencyLabel }}</td>
+                                        <td class="text-end text-nowrap" @if($service->next_billing) data-order="{{ $service->next_billing->format('Y-m-d') }}" @endif>{{ $service->next_billing ? $service->next_billing->format('d/m/Y') : '—' }}</td>
                                         <td class="text-center">{!! $service->status_label !!}</td>
+                                        <td class="text-center">
+                                            @if (! $service->subscription_id || $sharesSubscription)
+                                                <div class="d-flex justify-content-center align-items-center">
+                                                    @if (! $service->subscription_id)
+                                                        @can('update', $service)
+                                                            <a href="{{ route('service.edit', $service->id) }}" class="text-body me-2" title="Editar">
+                                                                <i class="ti ti-edit ti-sm"></i>
+                                                            </a>
+                                                        @endcan
+                                                    @endif
+                                                    @can('delete', $service)
+                                                        <button type="button" class="btn btn-sm btn-icon btn-text-danger client-service-delete" data-service-id="{{ $service->id }}" @if($service->subscription_id) data-subscription-id="{{ $service->subscription_id }}" @endif title="Eliminar">
+                                                            <i class="ti ti-trash"></i>
+                                                        </button>
+                                                    @endcan
+                                                </div>
+                                            @endif
+                                        </td>
                                     </tr>
                                 @endforeach
                             </tbody>
@@ -690,7 +760,7 @@
                     <span>Facturas</span>
                 </span>
                 <div class="d-flex flex-nowrap align-items-center gap-2 ms-auto min-w-0" style="overflow-x: auto;">
-                    <span class="badge bg-label-secondary">Saldo pendiente: {{ number_format((float) $invoiceBalanceTotal, 2) }}</span>
+                    <span class="badge bg-label-secondary">Saldo pendiente: {{ \App\Helpers\Helpers::formatDecimal((float) $invoiceBalanceTotal) }}</span>
                     <span class="badge bg-label-primary">{{ $invoices->count() }} {{ $invoices->count() === 1 ? 'registro' : 'registros' }}</span>
                     @if($invoices->count() > 0)
                         <div class="input-group input-group-merge flex-shrink-1 min-w-0" style="max-width: 220px;">
@@ -750,8 +820,8 @@
                                             </td>
                                             <td data-order="{{ $invoice->date ? \Carbon\Carbon::parse($invoice->date)->format('Y-m-d') : '' }}">{{ $invoice->date ? \Carbon\Carbon::parse($invoice->date)->format('d/m/Y') : '—' }}</td>
                                             <td @if($invoice->due_date) data-order="{{ \Carbon\Carbon::parse($invoice->due_date)->format('Y-m-d') }}" @endif>{{ $invoice->due_date ? \Carbon\Carbon::parse($invoice->due_date)->format('d/m/Y') : '' }}</td>
-                                            <td class="text-end text-nowrap">{{ number_format((float) ($invoice->total_amount ?? 0), 2) }} <span class="text-muted">{{ $invoice->currency_code }}</span></td>
-                                            <td class="text-end text-nowrap">{{ number_format((float) ($invoice->balance ?? 0), 2) }} <span class="text-muted">{{ $invoice->currency_code }}</span></td>
+                                            <td class="text-end text-nowrap">{{ \App\Helpers\Helpers::formatDecimal((float) ($invoice->total_amount ?? 0)) }} <span class="text-muted">{{ $invoice->currency_code }}</span></td>
+                                            <td class="text-end text-nowrap">{{ \App\Helpers\Helpers::formatDecimal((float) ($invoice->balance ?? 0)) }} <span class="text-muted">{{ $invoice->currency_code }}</span></td>
                                             <td class="text-center" data-order="{{ $invoice->listStatusSortPriority() }}">{!! $invoice->status_badge !!}</td>
                                         </tr>
                                     @endforeach
@@ -821,16 +891,12 @@
                                                 @endphp
                                                 @if($elapsedFrom)
                                                     {{ $elapsedFrom->locale(app()->getLocale())->diffForHumans(\Carbon\Carbon::now(), true) }}
-                                                @else
-                                                    —
                                                 @endif
                                             </td>
-                                            <td>{{ optional($project->responsible)->name ?? '—' }}</td>
+                                            <td>{{ optional($project->responsible)->name }}</td>
                                             <td class="text-center">
                                                 @if($project->status)
                                                     <span class="badge bg-label-success rounded-pill">{{ $project->status->translated_name }}</span>
-                                                @else
-                                                    —
                                                 @endif
                                             </td>
                                         </tr>
@@ -875,17 +941,13 @@
                                                 @endphp
                                                 @if($pastFrom && $pastTo)
                                                     {{ $pastFrom->locale(app()->getLocale())->diffForHumans($pastTo, true) }}
-                                                @else
-                                                    —
                                                 @endif
                                             </td>
-                                            <td>{{ optional($project->responsible)->name ?? '—' }}</td>
-                                            <td>{{ $project->date_end ? Carbon\Carbon::parse($project->date_end)->format('d/m/Y') : '—' }}</td>
+                                            <td>{{ optional($project->responsible)->name }}</td>
+                                            <td>{{ $project->date_end ? Carbon\Carbon::parse($project->date_end)->format('d/m/Y') : '' }}</td>
                                             <td class="text-center">
                                                 @if($project->status)
                                                     <span class="badge bg-label-secondary rounded-pill">{{ $project->status->translated_name }}</span>
-                                                @else
-                                                    —
                                                 @endif
                                             </td>
                                         </tr>
@@ -1143,8 +1205,7 @@ document.addEventListener('DOMContentLoaded', function () {
                             var row = activeDepartmentBtn.closest('tr');
                             var labelEl = row ? row.querySelector('.client-contact-department-label') : null;
                             if (labelEl) {
-                                labelEl.textContent = newName || '—';
-                                labelEl.classList.toggle('text-muted', !newName);
+                                labelEl.textContent = newName;
                             }
                             activeDepartmentBtn.setAttribute('data-department-id', newId);
                             activeDepartmentBtn.setAttribute('title', newName ? 'Cambiar área' : 'Asignar área');
@@ -1183,7 +1244,10 @@ document.addEventListener('DOMContentLoaded', function () {
             ordering: true,
             responsive: true,
             columnDefs: [
-                { targets: -1, className: 'text-center' },
+                { targets: 4, className: 'text-center' },
+                { targets: 'text-end', className: 'text-end' },
+                { targets: -1, orderable: false, className: 'text-center' },
+                { targets: -2, className: 'text-center' },
             ],
         });
         var servicesSearchInput = document.getElementById('clientServicesTableSearch');
@@ -1192,6 +1256,104 @@ document.addEventListener('DOMContentLoaded', function () {
                 clientServicesDt.search(this.value).draw();
             });
         }
+
+        document.getElementById('clientServicesTable').addEventListener('click', function (event) {
+            var button = event.target.closest('.client-service-delete');
+            if (! button) {
+                return;
+            }
+
+            event.preventDefault();
+            event.stopPropagation();
+
+            var rowElement = button.closest('tr');
+            if (rowElement && rowElement.classList.contains('child')) {
+                rowElement = rowElement.previousElementSibling;
+                if (rowElement && ! button.getAttribute('data-service-id')) {
+                    var originalButton = rowElement.querySelector('.client-service-delete');
+                    if (originalButton) {
+                        button = originalButton;
+                    }
+                }
+            }
+
+            var serviceId = button.getAttribute('data-service-id');
+            if (! serviceId || ! rowElement || rowElement.classList.contains('child')) {
+                return;
+            }
+
+            var confirmDelete = function () {
+                fetch(@json(route('service.destroy', ['id' => '__ID__'])).replace('__ID__', serviceId), {
+                    method: 'DELETE',
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': @json(csrf_token()),
+                        'X-Requested-With': 'XMLHttpRequest'
+                    }
+                }).then(function (response) {
+                    if (! response.ok) {
+                        throw new Error('No se pudo eliminar');
+                    }
+
+                    return response.json();
+                }).then(function () {
+                    var subscriptionId = button.getAttribute('data-subscription-id');
+                    clientServicesDt.row(rowElement).remove().draw(false);
+                    if (! subscriptionId) {
+                        return;
+                    }
+
+                    var remaining = document.querySelectorAll('#clientServicesTable .client-service-delete[data-subscription-id="' + subscriptionId + '"]');
+                    if (remaining.length > 1) {
+                        return;
+                    }
+
+                    remaining.forEach(function (other) {
+                        var group = other.parentElement;
+                        other.remove();
+                        if (group && ! group.querySelector('a, button')) {
+                            group.remove();
+                        }
+                    });
+                }).catch(function () {
+                    if (typeof Swal !== 'undefined') {
+                        Swal.fire({
+                            icon: 'error',
+                            title: 'No se pudo eliminar el servicio',
+                            confirmButtonText: 'OK',
+                            buttonsStyling: false,
+                            customClass: { confirmButton: 'btn btn-primary' }
+                        });
+                    }
+                });
+            };
+
+            if (typeof Swal === 'undefined') {
+                if (window.confirm('¿Eliminar este servicio?')) {
+                    confirmDelete();
+                }
+
+                return;
+            }
+
+            Swal.fire({
+                title: '¿Eliminar este servicio?',
+                text: 'Esta acción no se puede deshacer.',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonText: 'Eliminar',
+                cancelButtonText: 'Cancelar',
+                buttonsStyling: false,
+                customClass: {
+                    confirmButton: 'btn btn-danger me-2',
+                    cancelButton: 'btn btn-label-secondary'
+                }
+            }).then(function (result) {
+                if (result.isConfirmed) {
+                    confirmDelete();
+                }
+            });
+        });
     }
 
     if (document.getElementById('clientSubscriptionsTable')) {
@@ -1206,6 +1368,7 @@ document.addEventListener('DOMContentLoaded', function () {
             columnDefs: [
                 { targets: 'text-end', className: 'text-end' },
                 { targets: 'text-center', className: 'text-center' },
+                { targets: -1, orderable: false },
             ],
         });
     }
@@ -1232,7 +1395,7 @@ document.addEventListener('DOMContentLoaded', function () {
             lengthChange: false,
             dom: 'rtip',
             ordering: true,
-            order: [[6, 'asc'], [1, 'desc']],
+            order: [[6, 'asc'], [2, 'desc']],
             responsive: true,
             columnDefs: [
                 { targets: 0, visible: false, searchable: false },

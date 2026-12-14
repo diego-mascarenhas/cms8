@@ -113,3 +113,52 @@ a:hover { color: var(--humano-primary-hover); }
 .text-violet { color: #5c5470 !important; }
 .bg-violet { background-color: #5c5470 !important; color: #fff !important; }
 .bg-label-violet { background-color: #eeedf2 !important; color: #5c5470 !important; }
+
+table.dataTable.dtr-inline.collapsed > tbody > tr > td.dtr-control:before,
+table.dataTable.dtr-inline.collapsed > tbody > tr > th.dtr-control:before,
+table.dataTable td.dt-control:before {
+  background-color: var(--bs-primary);
+  color: var(--humano-primary-text);
+}
+
+div.dataTables_processing {
+  color: var(--bs-primary);
+}
+
+div.dataTables_processing > div:last-child > div {
+  background: var(--bs-primary);
+}
+
+.alert .alert-icon {
+  background-color: transparent;
+  padding: 0;
+  border-radius: 0;
+}
+
+/* Alerts without their own icon get the Tabler mark for that tone. */
+.alert:not(:has(.alert-icon)):not(:has(.ti)):not(:has(svg)):not(.alert-banner)::before {
+  font-family: tabler-icons !important;
+  font-size: 1.125rem;
+  font-style: normal;
+  font-weight: 400;
+  line-height: 1;
+  margin-right: 0.5rem;
+  vertical-align: -0.125em;
+  speak: none;
+  -webkit-font-smoothing: antialiased;
+  content: "\ea06";
+}
+
+.alert-success:not(:has(.alert-icon)):not(:has(.ti)):not(:has(svg)):not(.alert-banner)::before {
+  content: "\ea5e";
+}
+
+.alert-danger:not(:has(.alert-icon)):not(:has(.ti)):not(:has(svg)):not(.alert-banner)::before,
+.alert-error:not(:has(.alert-icon)):not(:has(.ti)):not(:has(svg)):not(.alert-banner)::before {
+  content: "\ea2e";
+}
+
+.alert-info:not(:has(.alert-icon)):not(:has(.ti)):not(:has(svg)):not(.alert-banner)::before,
+.alert-primary:not(:has(.alert-icon)):not(:has(.ti)):not(:has(svg)):not(.alert-banner)::before {
+  content: "\eac5";
+}

@@ -17,6 +17,13 @@ return [
     'stripe' => [
         'key' => env('STRIPE_KEY'),
         'secret' => env('STRIPE_SECRET'),
+        'growhit_credits' => [
+            'webhook_secret' => env('GROWHIT_CREDITS_WEBHOOK_SECRET'),
+            'game_url' => env('GROWHIT_GAME_URL'),
+            'packs' => [500, 1000, 2500, 5000],
+            // Free monthly bonus floor in credits (100 credits = 1 USD). Per-team values can only raise it.
+            'monthly_free' => (int) env('AI_WALLET_MONTHLY_FREE', 500),
+        ],
         'webhook' => [
             'secret' => env('STRIPE_WEBHOOK_SECRET'),
             'tolerance' => env('STRIPE_WEBHOOK_TOLERANCE', 300),

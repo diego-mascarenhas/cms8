@@ -74,7 +74,7 @@ class BusinessProfileService
         $insights = $config['_insights'] ?? null;
         $requestedAt = $config['_insights_requested_at'] ?? null;
 
-        return array_merge($fields, [
+        $payload = array_merge($fields, [
             'configured' => trim((string) ($config['business_name'] ?? '')) !== '',
             'summary' => isset($config['_summary']) && is_string($config['_summary']) ? $config['_summary'] : null,
             'insights' => is_array($insights) ? $insights : null,
@@ -86,6 +86,87 @@ class BusinessProfileService
             'logo' => $this->formatAsset($config['_logo'] ?? null),
             'images' => $this->formatAssets($config['_brand_images'] ?? []),
         ]);
+        $payload['completeness'] = $this->completeness($payload);
+
+        return $payload;
+    }
+
+    /**
+     * @param  array<string, mixed>  $profile
+     * @return array{total: int, done: int, percent: int, steps: list<array{id: string, label: string, done: bool, missing: list<string>}>}
+     */
+    public function completeness(array $profile): array
+    {
+        $filled = static fn (mixed $value): bool => is_string($value) && trim($value) !== '';
+        $social = ['twitter', 'facebook', 'instagram', 'linkedin', 'youtube', 'tiktok', 'whatsapp_url', 'telegram', 'pinterest', 'threads'];
+        $steps = [
+            [
+                'id' => 'business',
+                'label' => 'Datos del negocio',
+                'missing' => array_values(array_filter([
+                    $filled($profile['business_name'] ?? null) ? null : 'Nombre',
+                    $filled($profile['business_industry'] ?? null) ? null : 'Sector',
+                    $filled($profile['business_description'] ?? null) ? null : 'Descripción',
+                    $filled($profile['business_tagline'] ?? null) ? null : 'Propuesta de valor',
+                ])),
+            ],
+            [
+                'id' => 'personal',
+                'label' => 'Información personal',
+                'missing' => (
+                    $filled($profile['first_name'] ?? null)
+                    || $filled($profile['last_name'] ?? null)
+                    || $filled($profile['contact_email'] ?? null)
+                    || $filled($profile['business_whatsapp'] ?? null)
+                ) ? [] : ['Nombre, email o WhatsApp'],
+            ],
+            [
+                'id' => 'address',
+                'label' => 'Dirección',
+                'missing' => (
+                    $filled($profile['address'] ?? null)
+                    || $filled($profile['city'] ?? null)
+                    || $filled($profile['business_location'] ?? null)
+                    || $filled($profile['pincode'] ?? null)
+                ) ? [] : ['Ciudad o dirección'],
+            ],
+            [
+                'id' => 'social',
+                'label' => 'Redes sociales',
+                'missing' => collect($social)->contains(fn (string $key): bool => $filled($profile[$key] ?? null))
+                    ? []
+                    : ['Al menos una red'],
+            ],
+            [
+                'id' => 'challenge',
+                'label' => 'Desafío',
+                'missing' => $filled($profile['business_challenge'] ?? null) ? [] : ['Desafío del negocio'],
+            ],
+            [
+                'id' => 'review',
+                'label' => 'Marca e informe',
+                'missing' => array_values(array_filter([
+                    is_array($profile['logo'] ?? null) ? null : 'Logo',
+                    (is_array($profile['insights'] ?? null) || $filled($profile['summary'] ?? null)) ? null : 'Informe o resumen',
+                ])),
+            ],
+        ];
+
+        foreach ($steps as &$step)
+        {
+            $step['done'] = $step['missing'] === [];
+        }
+        unset($step);
+
+        $done = count(array_filter($steps, static fn (array $step): bool => $step['done']));
+        $total = count($steps);
+
+        return [
+            'total' => $total,
+            'done' => $done,
+            'percent' => $total === 0 ? 0 : (int) round(100 * $done / $total),
+            'steps' => $steps,
+        ];
     }
 
     /**

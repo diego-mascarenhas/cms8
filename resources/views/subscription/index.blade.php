@@ -86,6 +86,9 @@
 @if(session('error'))
     <div class="alert alert-danger alert-dismissible" role="alert">
         {{ session('error') }}
+        @if (session('linked_enterprise_id'))
+            <a href="{{ route('client.show', session('linked_enterprise_id')) }}" class="alert-link ms-1">{{ session('linked_enterprise_name') ?: __('stripe_subscription.open_client') }}</a>
+        @endif
         <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
     </div>
 @endif

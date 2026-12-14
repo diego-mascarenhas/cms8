@@ -131,15 +131,12 @@
                                 <label for="subscription_id" class="form-label mb-0">{{ __('Suscripción') }}</label>
                             </div>
                             <select id="subscription_id" name="subscription_id" class="form-select select2-subscription" data-allow-clear="true" data-placeholder="{{ __('Subscripción local') }}">
-                                <option value="" {{ old('subscription_id', isset($data) ? $data->subscription_id : '') === '' ? 'selected' : '' }}>{{ __('Subscripción local') }}</option>
-                                @php
-                                    $serviceSyncOptions = $serviceSyncs ?? $stripeSubscriptions ?? collect();
-                                @endphp
-                                @foreach($serviceSyncOptions as $serviceSync)
-                                        <option value="{{ $serviceSync->id }}" {{ old('subscription_id', isset($data) ? $data->subscription_id : '') == $serviceSync->id ? 'selected' : '' }}>
-                                            {{ $serviceSync->customer_name ?: $serviceSync->customer_email }} — {{ $serviceSync->plan_name ?: '—' }} ({{ $serviceSync->status ?? '—' }})
-                                        </option>
-                                    @endforeach
+                                <option value="" {{ old('subscription_id', isset($data) ? $data->subscription_id : '') === '' || old('subscription_id', isset($data) ? $data->subscription_id : '') === null ? 'selected' : '' }}>{{ __('Subscripción local') }}</option>
+                                @foreach (($subscriptionForm['visibleSubscriptionChoices'] ?? []) as $choice)
+                                    <option value="{{ $choice['id'] }}" {{ (string) old('subscription_id', isset($data) ? $data->subscription_id : '') === (string) $choice['id'] ? 'selected' : '' }}>
+                                        {{ $choice['label'] }}
+                                    </option>
+                                @endforeach
                             </select>
                             <small class="text-muted d-block mt-1">
                                 {{ __('Suscripciones de clientes en Stripe.') }}
@@ -310,14 +307,74 @@
         });
 
         var $subscriptionSelect = $('#subscription_id');
-        if ($subscriptionSelect.length && $.fn.select2 && ! $subscriptionSelect.hasClass('select2-hidden-accessible')) {
+        var subscriptionChoices = @json($subscriptionForm['subscriptionChoices'] ?? []);
+        var enterpriseCodes = @json($subscriptionForm['enterpriseCodes'] ?? []);
+        var subscriptionPlaceholder = @json(__('Subscripción local'));
+        var preferredSubscriptionId = @json((string) old('subscription_id', isset($data) ? $data->subscription_id : ''));
+        var lastEnterpriseId = String($('#enterprise_id').val() || '');
+
+        function escapeSubscriptionText(value) {
+            return $('<div>').text(value || '').html();
+        }
+
+        function subscriptionMatches(subscription, enterpriseId) {
+            if (String(subscription.id) === String(preferredSubscriptionId || '')) {
+                return true;
+            }
+
+            var code = String(enterpriseCodes[enterpriseId] || '');
+            if (code !== '' && String(subscription.customer_id || '') === code) {
+                return true;
+            }
+
+            return (subscription.enterprise_ids || []).map(String).indexOf(String(enterpriseId)) !== -1;
+        }
+
+        function renderSubscriptions() {
+            if (! $subscriptionSelect.length || ! $.fn.select2) {
+                return;
+            }
+
+            var enterpriseId = String($('#enterprise_id').val() || '');
+            var current = String(preferredSubscriptionId || '');
+            var html = '<option value="">' + escapeSubscriptionText(subscriptionPlaceholder) + '</option>';
+
+            subscriptionChoices.forEach(function (subscription) {
+                if (enterpriseId === '' || ! subscriptionMatches(subscription, enterpriseId)) {
+                    return;
+                }
+
+                var selected = String(subscription.id) === current ? ' selected' : '';
+                html += '<option value="' + subscription.id + '"' + selected + '>'
+                    + escapeSubscriptionText(subscription.label)
+                    + '</option>';
+            });
+
+            if ($subscriptionSelect.hasClass('select2-hidden-accessible')) {
+                $subscriptionSelect.select2('destroy');
+            }
+
+            $subscriptionSelect.html(html);
             $subscriptionSelect.select2({
-                placeholder: $subscriptionSelect.data('placeholder') || @json(__('Subscripción local')),
+                placeholder: subscriptionPlaceholder,
                 allowClear: true,
                 width: '100%',
                 dropdownParent: $(document.body),
             });
         }
+
+        $('#enterprise_id').on('change', function () {
+            var next = String($(this).val() || '');
+            if (next === lastEnterpriseId) {
+                return;
+            }
+
+            lastEnterpriseId = next;
+            preferredSubscriptionId = '';
+            renderSubscriptions();
+        });
+
+        renderSubscriptions();
 
         var $categorySelect = $('#category_id');
         if ($categorySelect.length && $.fn.select2) {

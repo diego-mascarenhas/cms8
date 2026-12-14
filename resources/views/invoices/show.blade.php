@@ -393,16 +393,10 @@
         </a>
         @endif
         @if ($canDiscardDraft ?? false)
-        <form method="POST" action="{{ route('invoice.discard-draft', $invoice) }}" class="mb-2" onsubmit="return confirm(@json(__('Delete this Stripe draft from Humano and Stripe? This cannot be undone.')));">
-          @csrf
-          @foreach ($invoiceListState ?? [] as $listKey => $listValue)
-          <input type="hidden" name="{{ $listKey }}" value="{{ $listValue }}">
-          @endforeach
-          <button type="submit" class="btn btn-danger d-grid w-100">
-            <i class="ti ti-trash ti-xs me-2"></i>
-            {{ __('Delete draft') }}
-          </button>
-        </form>
+        <button type="button" class="btn btn-danger d-grid w-100 mb-2" data-bs-toggle="modal" data-bs-target="#discardDraftModal">
+          <i class="ti ti-trash ti-xs me-2"></i>
+          {{ __('Delete draft') }}
+        </button>
         @endif
         @if ($originalInvoice)
         <a class="btn btn-label-primary d-grid w-100 mb-2" href="{{ route('invoice.show', $originalInvoice->id) }}">
@@ -645,6 +639,38 @@
   <!-- /Invoice Actions -->
 </div>
 
+@if ($canDiscardDraft ?? false)
+<div class="modal fade" id="discardDraftModal" tabindex="-1" aria-labelledby="discardDraftModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <form method="POST" action="{{ route('invoice.discard-draft', $invoice) }}">
+        @csrf
+        @foreach ($invoiceListState ?? [] as $listKey => $listValue)
+        <input type="hidden" name="{{ $listKey }}" value="{{ $listValue }}">
+        @endforeach
+        <div class="modal-header">
+          <h5 class="modal-title" id="discardDraftModalLabel">
+            <i class="ti ti-trash me-2"></i>{{ __('Delete draft') }}
+          </h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ __('Close') }}"></button>
+        </div>
+        <div class="modal-body">
+          <p class="mb-0">{{ __('Delete this Stripe draft from Humano and Stripe? This cannot be undone.') }}</p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">
+            {{ __('Cancel') }}
+          </button>
+          <button type="submit" class="btn btn-danger">
+            <i class="ti ti-trash me-1"></i>{{ __('Delete draft') }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+@endif
+
 @if ($canUpdatePaymentStatus)
 <div class="modal fade" id="paymentStatusModal" tabindex="-1" aria-labelledby="paymentStatusModalLabel" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
@@ -714,7 +740,8 @@
           <select
             id="credit_note_reason"
             name="reason"
-            class="form-select @error('reason') is-invalid @enderror"
+            class="form-control select2 @error('reason') is-invalid @enderror"
+            data-placeholder="{{ __('invoice_credit_note.reason') }}"
             @disabled(! $canIssueCreditNote)
             required
           >
@@ -926,6 +953,15 @@ document.addEventListener('DOMContentLoaded', function () {
 
     if (modalElement.parentElement !== document.body) {
         document.body.appendChild(modalElement);
+    }
+
+    const reasonSelect = document.getElementById('credit_note_reason');
+    if (reasonSelect && window.jQuery && jQuery.fn.select2 && ! jQuery(reasonSelect).hasClass('select2-hidden-accessible')) {
+        jQuery(reasonSelect).select2({
+            dropdownParent: jQuery(modalElement),
+            width: '100%',
+            minimumResultsForSearch: Infinity,
+        });
     }
 
     const modal = bootstrap.Modal.getOrCreateInstance(modalElement);

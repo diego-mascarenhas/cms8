@@ -90,6 +90,36 @@ class ClientShowInvoicesOrderTest extends TestCase
             'status' => 2,
         ]);
 
+        Invoice::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'enterprise_id' => $client->id,
+            'type_id' => 1,
+            'operation' => 'sell',
+            'number' => '0005-0001',
+            'date' => '2026-12-01',
+            'due_date' => null,
+            'gross_amount' => 40,
+            'discount' => 0,
+            'total_amount' => 40,
+            'balance' => 0,
+            'status' => 2,
+        ]);
+
+        Invoice::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'enterprise_id' => $client->id,
+            'type_id' => 1,
+            'operation' => 'sell',
+            'number' => '0005-0002',
+            'date' => '2020-01-01',
+            'due_date' => null,
+            'gross_amount' => 10,
+            'discount' => 0,
+            'total_amount' => 10,
+            'balance' => 0,
+            'status' => 9,
+        ]);
+
         $response = $this->actingAs($user)->get(route('client.show', $client->id));
 
         $response->assertOk();
@@ -102,10 +132,12 @@ class ClientShowInvoicesOrderTest extends TestCase
         $response->assertSee(route('invoice.create', ['enterprise_id' => $client->id]), false);
         $response->assertSee(route('expense.create', ['enterprise_id' => $client->id]), false);
         $response->assertSee('Ingresar factura', false);
-        $response->assertSee('order: [[6, \'asc\'], [1, \'desc\']]', false);
+        $response->assertSee('order: [[6, \'asc\'], [2, \'desc\']]', false);
         $response->assertSeeInOrder([
             '0005-0200',
             '0005-0100',
+            '0005-0002',
+            '0005-0001',
             '0005-0300',
         ]);
         $this->assertMatchesRegularExpression(

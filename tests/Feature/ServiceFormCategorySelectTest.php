@@ -8,6 +8,7 @@ use App\Models\Enterprise;
 use App\Models\Module;
 use App\Models\Server;
 use App\Models\Service;
+use App\Models\ServiceSync;
 use App\Models\User;
 use Database\Seeders\CurrencySeeder;
 use Database\Seeders\EnterpriseStatusSeeder;
@@ -312,5 +313,62 @@ class ServiceFormCategorySelectTest extends TestCase
             ->assertOk()
             ->assertSee('Hosting')
             ->assertSee(route('domain.show', $domain->id), false);
+    }
+
+    public function test_service_form_lists_only_subscriptions_linked_to_the_enterprise(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create();
+        $team = $user->ownedTeams()->first();
+        $user->forceFill(['current_team_id' => $team->id])->save();
+        $user->assignRole('admin');
+
+        $actibiz = Enterprise::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => 'Actibiz',
+            'code' => 'cus_actibiz',
+            'type_id' => 1,
+            'status_id' => 1,
+        ]);
+
+        ServiceSync::query()->create([
+            'stripe_id' => 'sub_actibiz',
+            'team_id' => $team->id,
+            'provider' => 'stripe',
+            'customer_id' => 'cus_actibiz',
+            'customer_name' => 'Actibiz',
+            'plan_name' => 'Hosting Explorer',
+            'status' => 'active',
+        ]);
+        $foreign = ServiceSync::query()->create([
+            'stripe_id' => 'sub_otra',
+            'team_id' => $team->id,
+            'provider' => 'stripe',
+            'customer_id' => 'cus_otra',
+            'customer_name' => 'Otra Empresa',
+            'plan_name' => 'Dominio',
+            'status' => 'canceled',
+        ]);
+
+        $html = $this->actingAs($user)
+            ->get(route('service.create', ['enterprise_id' => $actibiz->id]))
+            ->assertOk()
+            ->assertSee('subscriptionMatches', false)
+            ->getContent();
+
+        preg_match_all('/<option[^>]*>([^<]*)<\/option>/', $html, $options);
+        $labels = $options[1];
+
+        $this->assertTrue(collect($labels)->contains(fn (string $label): bool => str_contains($label, 'Actibiz — Hosting Explorer (active)')));
+        $this->assertFalse(collect($labels)->contains(fn (string $label): bool => str_contains($label, 'Otra Empresa')));
+
+        $this->actingAs($user)
+            ->from(route('service.create', ['enterprise_id' => $actibiz->id]))
+            ->post(route('service.store'), [
+                'enterprise_id' => $actibiz->id,
+                'subscription_id' => $foreign->id,
+                'operation' => 'sell',
+                'status' => 4,
+            ])
+            ->assertSessionHasErrors('subscription_id');
     }
 }

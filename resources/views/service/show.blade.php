@@ -25,9 +25,11 @@
     </div>
     <div class="d-flex align-content-center flex-wrap gap-2 mt-3 mt-md-0">
         @can('update', $service)
-            <a href="{{ route('service.edit', $service->id) }}" class="btn btn-primary waves-effect waves-light">
-                <i class="ti ti-edit me-1"></i>{{ __('Edit') }}
-            </a>
+            @if (! $service->subscription_id)
+                <a href="{{ route('service.edit', $service->id) }}" class="btn btn-primary waves-effect waves-light">
+                    <i class="ti ti-edit me-1"></i>{{ __('Edit') }}
+                </a>
+            @endif
             @if ($proformaIsOverdue)
                 <form method="POST" action="{{ route('service.proforma', $service->id) }}" class="d-inline">
                     @csrf

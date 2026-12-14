@@ -276,6 +276,8 @@ class ClientController extends Controller
             },
             'services.currency',
             'services.category',
+            'services.serviceSync',
+            'services.domains',
             'invoices.billingAddress',
             'invoices.currency',
         ])->findOrFail($id);
@@ -304,10 +306,7 @@ class ClientController extends Controller
             return in_array($project->status_id, $pastProjectStatuses);
         })->sortByDesc('id')->values();
 
-        // Subscription projections stay in the subscriptions block. The services
-        // table keeps only records that were not imported from a Stripe subscription.
         $services = $client->services
-            ->filter(fn (Service $service): bool => $service->subscription_id === null)
             ->sortBy('id')
             ->values();
 
@@ -374,7 +373,7 @@ class ClientController extends Controller
             ->orderBy('name')
             ->get(['id', 'name']);
 
-        // Same priority as the invoice list status column, then number descending.
+        // Open statuses first, then the newest invoice date.
         $invoices = $client->invoices->sort(function (Invoice $left, Invoice $right): int
         {
             $byPriority = $left->listStatusSortPriority() <=> $right->listStatusSortPriority();
@@ -383,10 +382,10 @@ class ClientController extends Controller
                 return $byPriority;
             }
 
-            $byNumber = strcmp((string) ($right->number ?? ''), (string) ($left->number ?? ''));
-            if ($byNumber !== 0)
+            $byDate = strcmp((string) ($right->date ?? ''), (string) ($left->date ?? ''));
+            if ($byDate !== 0)
             {
-                return $byNumber;
+                return $byDate;
             }
 
             return $right->id <=> $left->id;
@@ -450,8 +449,11 @@ class ClientController extends Controller
         );
         $enterpriseTypeOptions = $this->enterpriseTypeSelectOptions();
 
+        $client = $row;
+
         return view('client.form', compact(
             'data',
+            'client',
             'enterpriseStatuses',
             'referrerEnterpriseOptions',
             'referredBySelectValue',
@@ -756,7 +758,7 @@ class ClientController extends Controller
     {
         $validated = $request->validate([
             'contact_id' => 'required|integer',
-            'department_id' => 'nullable|integer|exists:enterprise_departments,id',
+            'department_id' => ['nullable', 'integer', EnterpriseDepartment::visibleIdRule()],
         ]);
 
         $enterprise = Enterprise::query()
@@ -819,7 +821,7 @@ class ClientController extends Controller
     {
         $validated = $request->validate([
             'contact_id' => 'required|integer',
-            'department_id' => 'nullable|integer|exists:enterprise_departments,id',
+            'department_id' => ['nullable', 'integer', EnterpriseDepartment::visibleIdRule()],
         ]);
 
         $enterprise = Enterprise::query()

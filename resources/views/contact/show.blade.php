@@ -102,11 +102,16 @@
     </div>
 
     @if ($data->trashed())
-        <div class="alert alert-warning" role="alert">
-            Este contacto está archivado.
-            @if ($mergedInto)
-                Se fusionó en <a href="{{ route('contact.show', $mergedInto->id) }}">{{ trim($mergedInto->name.' '.($mergedInto->surname ?? '')) }}</a>.
-            @endif
+        <div class="alert alert-warning d-flex align-items-center" role="alert">
+            <span class="alert-icon text-warning me-2">
+                <i class="ti ti-alert-triangle ti-xs"></i>
+            </span>
+            <span>
+                Este contacto está archivado.
+                @if ($mergedInto)
+                    Se fusionó en <a href="{{ route('contact.show', $mergedInto->id) }}">{{ trim($mergedInto->name.' '.($mergedInto->surname ?? '')) }}</a>.
+                @endif
+            </span>
         </div>
     @endif
 

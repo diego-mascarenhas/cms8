@@ -417,7 +417,8 @@
         <li class="nav-item dropdown me-3 me-xl-1" id="quick-timer"
             data-running-url="{{ route('attendance.running') }}"
             data-start-url="{{ route('attendance.start') }}"
-            data-stop-url="/attendance/:ID/stop">
+            data-stop-url="/attendance/:ID/stop"
+            data-idle-ms="{{ \App\Support\AttendanceIdle::thresholdMs() }}">
             <a class="nav-link dropdown-toggle hide-arrow ps-0" href="javascript:void(0);" data-bs-toggle="dropdown"
                aria-expanded="false" aria-label="{{ __('Attendance clock') }}">
                 <i class="ti ti-clock ti-md" id="quick-timer-icon"></i>
@@ -760,6 +761,10 @@ document.addEventListener('DOMContentLoaded', function() {
     let pausedSeconds = 0;
     let timerId = null;
     let timerInterval = null;
+    let autoPaused = false;
+    let idleBusy = false;
+    let lastActivityAt = Date.now();
+    const idleMs = Math.max(60000, parseInt(container.getAttribute('data-idle-ms') || '300000', 10) || 300000);
 
     function fmt(n){ return String(n).padStart(2,'0'); }
     function ts(input){
@@ -842,9 +847,10 @@ document.addEventListener('DOMContentLoaded', function() {
                     paused = !!data.attendance.paused_at;
                     pausedTs = paused ? Math.floor(new Date(data.attendance.paused_at).getTime() / 1000) : null;
                     pausedSeconds = parseInt(data.attendance.paused_seconds || 0, 10);
+                    if (!paused) autoPaused = false;
                     startTick();
                 } else {
-                    running = false; paused = false; timerId = null; startTs = null; pausedTs = null; pausedSeconds = 0; stopTick(); render();
+                    running = false; paused = false; autoPaused = false; timerId = null; startTs = null; pausedTs = null; pausedSeconds = 0; stopTick(); render();
                 }
                 setButton();
             })
@@ -885,10 +891,12 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (data && data.success && data.attendance) {
                     running = true;
                     paused = false;
+                    autoPaused = false;
                     timerId = data.attendance.id;
                     startTs = Math.floor(new Date(data.attendance.start_at).getTime() / 1000);
                     pausedTs = null;
                     pausedSeconds = 0;
+                    lastActivityAt = Date.now();
                     setButton();
                     startTick();
                 }
@@ -896,47 +904,62 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     });
 
+    function requestPause(fromIdle){
+        if (!running || !timerId || paused || idleBusy) return Promise.resolve(false);
+        idleBusy = true;
+        const pauseUrl = '{{ route('attendance.pause', [ 'id' => ':ID' ]) }}'.replace(':ID', timerId);
+        return fetch(pauseUrl, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': '{{ csrf_token() }}'
+            }
+        }).then(r => r.json()).then(data => {
+            if (data && data.success && data.attendance) {
+                paused = true;
+                autoPaused = !!fromIdle;
+                pausedTs = data.attendance.paused_at ? ts(data.attendance.paused_at) : Math.floor(Date.now()/1000);
+                setButton();
+                render();
+                return true;
+            }
+            return false;
+        }).catch(() => false).finally(() => { idleBusy = false; });
+    }
+
+    function requestResume(fromIdle){
+        if (!running || !timerId || !paused || idleBusy) return Promise.resolve(false);
+        if (fromIdle && !autoPaused) return Promise.resolve(false);
+        idleBusy = true;
+        const resumeUrl = '{{ route('attendance.resume', [ 'id' => ':ID' ]) }}'.replace(':ID', timerId);
+        return fetch(resumeUrl, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': '{{ csrf_token() }}'
+            }
+        }).then(r => r.json()).then(data => {
+            if (data && data.success && data.attendance) {
+                paused = false;
+                autoPaused = false;
+                pausedTs = null;
+                pausedSeconds = parseInt(data.attendance.paused_seconds || 0, 10);
+                lastActivityAt = Date.now();
+                setButton();
+                return true;
+            }
+            return false;
+        }).catch(() => false).finally(() => { idleBusy = false; });
+    }
+
     if (pauseEl) pauseEl.addEventListener('click', function(){
-        if (running && timerId) {
-            const pauseUrl = '{{ route('attendance.pause', [ 'id' => ':ID' ]) }}'.replace(':ID', timerId);
-            fetch(pauseUrl, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Accept': 'application/json',
-                    'X-CSRF-TOKEN': '{{ csrf_token() }}'
-                }
-            }).then(r => r.json()).then(data => {
-                if (data && data.success && data.attendance) {
-                    paused = true;
-                    pausedTs = data.attendance.paused_at ? ts(data.attendance.paused_at) : Math.floor(Date.now()/1000);
-                    // pausedSeconds remains the cumulative value before this pause
-                    setButton();
-                    render();
-                }
-            });
-        }
+        requestPause(false);
     });
 
     if (resumeEl) resumeEl.addEventListener('click', function(){
-        if (running && timerId) {
-            const resumeUrl = '{{ route('attendance.resume', [ 'id' => ':ID' ]) }}'.replace(':ID', timerId);
-            fetch(resumeUrl, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Accept': 'application/json',
-                    'X-CSRF-TOKEN': '{{ csrf_token() }}'
-                }
-            }).then(r => r.json()).then(data => {
-                if (data && data.success && data.attendance) {
-                    paused = false;
-                    pausedTs = null;
-                    pausedSeconds = parseInt(data.attendance.paused_seconds || 0, 10);
-                    setButton();
-                }
-            });
-        }
+        requestResume(false);
     });
 
     if (stopEl) stopEl.addEventListener('click', function(){
@@ -953,11 +976,32 @@ document.addEventListener('DOMContentLoaded', function() {
             .then(r => r.json())
             .then(data => {
                 if (data && data.success) {
-                    running = false; paused = false; timerId = null; startTs = null; pausedTs = null; pausedSeconds = 0; stopTick(); render(); setButton();
+                    running = false; paused = false; autoPaused = false; timerId = null; startTs = null; pausedTs = null; pausedSeconds = 0; stopTick(); render(); setButton();
                 }
             });
         }
     });
+
+    function markActivity(){
+        lastActivityAt = Date.now();
+        if (running && paused && autoPaused) {
+            requestResume(true);
+        }
+    }
+
+    ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'visibilitychange'].forEach((eventName) => {
+        document.addEventListener(eventName, function(){
+            if (eventName === 'visibilitychange' && document.hidden) return;
+            markActivity();
+        }, { passive: true });
+    });
+
+    setInterval(function(){
+        if (!running || paused || idleBusy) return;
+        if ((Date.now() - lastActivityAt) >= idleMs) {
+            requestPause(true);
+        }
+    }, 15000);
 
     // Defer loading by 1 second to avoid blocking initial page load
     setTimeout(fetchRunning, 1000);

@@ -6,6 +6,7 @@ use App\Models\InvoiceSync;
 use App\Models\ServiceSync;
 use App\Models\SubscriptionChange;
 use App\Models\Team;
+use App\Services\Billing\ServiceSyncImporter;
 use App\Services\Stripe\StripeSubscriptionService;
 use App\Support\DatabaseSequence;
 use Illuminate\Support\Arr;
@@ -73,6 +74,8 @@ class SyncStripeSubscriptions
 
                 $this->recordChange($subscription, array_keys($mapped), null, Arr::only($subscription->toArray(), array_keys($mapped)));
             }
+
+            app(ServiceSyncImporter::class)->syncLinkedServices($subscription);
 
             $this->syncLatestInvoiceFromSubscription(
                 $payload,

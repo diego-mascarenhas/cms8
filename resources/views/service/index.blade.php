@@ -74,37 +74,39 @@
 @endif
 
 <div class="row g-4 mb-4">
-    <div class="col-sm-6 col-xl-3">
-        <div class="card">
+    <div class="col-sm-6 col-xl-3 d-flex">
+        <div class="card h-100 w-100">
             <div class="card-body">
-             <div class="d-flex align-items-start justify-content-between">
-                <div class="content-left">
-                    <span>{{ __('Sales') }}</span>
-                    <div class="d-flex align-items-end mt-2">
-                        <h3 class="mb-0 me-2">{{ number_format($total_sell, 0, ',' ,'.') }}</h3>
-                        <small class="text-success">({{ number_format($percentage_sell, 0) }}%)</small>
+                <div class="d-flex align-items-start justify-content-between">
+                    <div class="content-left">
+                        <span>{{ __('Sales') }}</span>
+                        <div class="d-flex align-items-end flex-nowrap mt-2">
+                            <h3 class="mb-0 me-2 text-nowrap">{{ \App\Helpers\Helpers::formatDecimal($total_sell, 0) }}</h3>
+                            <small class="text-nowrap me-2">{{ $reportingCurrency }}</small>
+                            <small class="text-success text-nowrap">({{ number_format($percentage_sell, 0) }}%)</small>
+                        </div>
+                        <small>{{ __('Annual average') }}</small>
                     </div>
-                    <small>{{ __('Total Sales') }}</small>
+                    <span class="badge bg-label-success rounded p-2">
+                        <i class="fas fa-chart-line ti-sm"></i>
+                    </span>
                 </div>
-                <span class="badge bg-label-success rounded p-2">
-                    <i class="fas fa-chart-line ti-sm"></i>
-                </span>
             </div>
-        </div>
         </div>
     </div>
 
-    <div class="col-sm-6 col-xl-3">
-        <div class="card">
+    <div class="col-sm-6 col-xl-3 d-flex">
+        <div class="card h-100 w-100">
             <div class="card-body">
                 <div class="d-flex align-items-start justify-content-between">
                     <div class="content-left">
                         <span>{{ __('Purchases') }}</span>
-                        <div class="d-flex align-items-end mt-2">
-                            <h3 class="mb-0 me-2">{{ number_format($total_buy, 0, ',' ,'.') }}</h3>
-                            <small class="text-danger">({{ number_format($percentage_buy, 0) }}%)</small>
+                        <div class="d-flex align-items-end flex-nowrap mt-2">
+                            <h3 class="mb-0 me-2 text-nowrap">{{ \App\Helpers\Helpers::formatDecimal($total_buy, 0) }}</h3>
+                            <small class="text-nowrap me-2">{{ $reportingCurrency }}</small>
+                            <small class="text-danger text-nowrap">({{ number_format($percentage_buy, 0) }}%)</small>
                         </div>
-                        <small>{{ __('Total Purchases') }}</small>
+                        <small>{{ __('Annual average') }}</small>
                     </div>
                     <span class="badge bg-label-primary rounded p-2">
                         <i class="fas fa-shopping-cart ti-sm"></i>
@@ -114,17 +116,18 @@
         </div>
     </div>
 
-    <div class="col-sm-6 col-xl-3">
-        <div class="card">
+    <div class="col-sm-6 col-xl-3 d-flex">
+        <div class="card h-100 w-100">
             <div class="card-body">
                 <div class="d-flex align-items-start justify-content-between">
                     <div class="content-left">
                         <span>{{ __('Profit') }}</span>
-                        <div class="d-flex align-items-end mt-2">
-                            <h3 class="mb-0 me-2">{{ number_format($total_profit, 0, ',' ,'.') }}</h3>
-                            <small class="text-info">({{ number_format($percentage_profit, 0) }}%)</small>
+                        <div class="d-flex align-items-end flex-nowrap mt-2">
+                            <h3 class="mb-0 me-2 text-nowrap">{{ \App\Helpers\Helpers::formatDecimal($total_profit, 0) }}</h3>
+                            <small class="text-nowrap me-2">{{ $reportingCurrency }}</small>
+                            <small class="text-info text-nowrap">({{ number_format($percentage_profit, 0) }}%)</small>
                         </div>
-                        <small>{{ __('Recent analytics') }}</small>
+                        <small>{{ __('Annual average') }}</small>
                     </div>
                     <span class="badge bg-label-info rounded p-2">
                         <i class="ti ti-currency-dollar ti-sm"></i>
@@ -134,15 +137,16 @@
         </div>
     </div>
 
-    <div class="col-sm-6 col-xl-3">
-        <div class="card">
+    <div class="col-sm-6 col-xl-3 d-flex">
+        <div class="card h-100 w-100">
             <div class="card-body">
                 <div class="d-flex align-items-start justify-content-between">
                     <div class="content-left">
                         <span>{{ __('Pending Services') }}</span>
-                        <div class="d-flex align-items-end mt-2">
-                            <h3 class="mb-0 me-2">{{ $pending_services }}</h3>
-                            <small class="text-warning">({{ number_format($percentage_pending, 2) }}%)</small>
+                        <div class="d-flex align-items-end flex-nowrap mt-2">
+                            <h3 class="mb-0 me-2 text-nowrap">{{ \App\Helpers\Helpers::formatDecimal($pending_value, 0) }}</h3>
+                            <small class="text-nowrap me-2">{{ $reportingCurrency }}</small>
+                            <small class="text-warning text-nowrap">({{ $pending_services }})</small>
                         </div>
                         <small>{{ __('Activación y suspensión') }}</small>
                     </div>

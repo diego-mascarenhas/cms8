@@ -204,7 +204,16 @@ class StripeInvoiceDraftDiscardService
 
     private function isSubscriptionInvoiceDeletionBlocked(ApiErrorException $exception): bool
     {
-        return str_contains(strtolower($exception->getMessage()), 'invoices created by subscriptions');
+        $message = strtolower($exception->getMessage());
+
+        if (! str_contains($message, 'subscription'))
+        {
+            return false;
+        }
+
+        return str_contains($message, 'cannot be deleted')
+            || str_contains($message, "can't delete")
+            || str_contains($message, 'cannot delete');
     }
 
     private function isUsageDraft(string $stripeInvoiceId): bool

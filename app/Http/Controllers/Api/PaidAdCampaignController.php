@@ -17,6 +17,7 @@ use App\Jobs\SyncPaidAdMetricsJob;
 use App\Services\PaidAdMetricsAggregator;
 use App\Services\PaidAdPublishOrchestrator;
 use App\Services\PaidAds\ChatGptCampaignImporter;
+use App\Services\PaidAds\GrokImagineVideoService;
 use App\Services\PaidAds\PaidAdCampaignApiService;
 use App\Services\PaidAds\PaidAdCopySuggestionService;
 use App\Services\PaidAds\PaidAdImageGenerationService;
@@ -429,6 +430,7 @@ class PaidAdCampaignController extends Controller
         try
         {
             $data = $scripts->suggest($team, $request->validated());
+            $data['motion_available'] = GrokImagineVideoService::available();
         } catch (RuntimeException $exception)
         {
             return response()->json([

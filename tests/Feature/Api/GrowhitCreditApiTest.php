@@ -1,0 +1,145 @@
+<?php
+
+namespace Tests\Feature\Api;
+
+use App\Models\User;
+use App\Services\Billing\AiWallet;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Testing\TestResponse;
+use Mockery;
+use Stripe\Service\Checkout\SessionService;
+use Tests\TestCase;
+
+class GrowhitCreditApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const PATH = '/api/growhit-game/credits';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config([
+            'services.stripe.secret' => 'sk_test_example',
+            'services.stripe.growhit_credits.webhook_secret' => 'whsec_example',
+            'services.stripe.growhit_credits.game_url' => 'https://example.test/game',
+            'services.stripe.growhit_credits.monthly_free' => 0,
+        ]);
+        $sessions = Mockery::mock(SessionService::class);
+        $this->app->bind(SessionService::class, fn () => $sessions);
+    }
+
+    private function player(string $role): array
+    {
+        $owner = User::factory()->withPersonalTeam()->create();
+        $team = $owner->ownedTeams()->firstOrFail();
+        $player = $owner;
+        if ($role !== 'owner')
+        {
+            $player = User::factory()->create();
+            $team->users()->attach($player->id, ['role' => $role]);
+        }
+        $player->forceFill(['current_team_id' => $team->id])->save();
+        $this->withToken($player->createToken('credits')->plainTextToken);
+
+        return ['teamId' => $team->id, 'userId' => $player->id];
+    }
+
+    public function test_members_read_but_cannot_purchase_or_switch_identity(): void
+    {
+        $this->getJson(self::PATH)->assertUnauthorized();
+        $this->postJson(self::PATH)->assertUnauthorized();
+        $ids = $this->player('employee');
+        $summary = ['teamId' => $ids['teamId'], 'mode' => 'prepaid', 'balance' => 30, 'bonus' => 10, 'paid' => 20];
+        $this->mock(AiWallet::class)->shouldReceive('summary')->once()->with($ids['teamId'])->andReturn($summary);
+        $this->getJson(self::PATH.'?'.http_build_query($ids))->assertExactJson($summary + [
+            'canPurchase' => false, 'packs' => [500, 1000, 2500, 5000],
+        ]);
+        foreach (array_keys($ids) as $key)
+        {
+            $this->getJson(self::PATH.'?'.http_build_query([$key => 99999] + $ids))->assertConflict();
+        }
+        $this->postJson(self::PATH, $ids + ['credits' => 500])->assertForbidden();
+    }
+
+    public function test_owner_can_only_checkout_allowed_packs_for_current_team(): void
+    {
+        $ids = $this->player('owner');
+        $this->postJson(self::PATH, $ids)->assertUnprocessable();
+        $this->postJson(self::PATH, $ids + ['credits' => 499])->assertUnprocessable();
+        $this->postJson(self::PATH, ['teamId' => 99999, 'credits' => 500] + $ids)->assertConflict();
+        $this->assertCheckout($ids);
+    }
+
+    public function test_team_admin_can_purchase(): void
+    {
+        $this->assertCheckout($this->player('admin'));
+    }
+
+    private function assertCheckout(array $ids): void
+    {
+        $url = 'https://checkout.stripe.com/example';
+        app(SessionService::class)->shouldReceive('create')->once()->with(Mockery::on(function (array $params) use ($ids): bool
+        {
+            $this->assertSame('payment', $params['mode']);
+            $this->assertSame('hosted', $params['ui_mode']);
+            $this->assertSame('https://example.test/game?credits=success', $params['success_url']);
+            $this->assertSame('https://example.test/game?credits=cancelled', $params['cancel_url']);
+            $this->assertSame('usd', $params['line_items'][0]['price_data']['currency']);
+            $this->assertSame(500, $params['line_items'][0]['price_data']['unit_amount']);
+            $this->assertSame(1, $params['line_items'][0]['quantity']);
+            $this->assertEquals([
+                'purpose' => 'growhit_ai_credits', 'credits' => '500',
+                'team_id' => (string) $ids['teamId'], 'user_id' => (string) $ids['userId'],
+            ], $params['metadata']);
+
+            return true;
+        }))->andReturn((object) ['url' => $url]);
+        $this->postJson(self::PATH, $ids + ['credits' => 500])->assertExactJson(['url' => $url]);
+    }
+
+    public function test_signed_payments_use_session_id_for_wallet_idempotency(): void
+    {
+        $ids = $this->player('owner');
+        $session = ['metadata' => ['team_id' => (string) $ids['teamId'], 'user_id' => (string) $ids['userId']]];
+        $this->event($session)->assertNoContent();
+        $this->event($session, 'checkout.session.async_payment_succeeded')->assertNoContent();
+        $this->getJson(self::PATH.'?'.http_build_query($ids))->assertOk()
+            ->assertJsonPath('balance', 500)->assertJsonPath('paid', 500)->assertJsonPath('bonus', 0);
+        $this->assertDatabaseCount('token_wallet_entries', 1);
+    }
+
+    public function test_invalid_or_unrelated_events_never_purchase(): void
+    {
+        $this->mock(AiWallet::class)->shouldNotReceive('purchase');
+        $this->postJson(self::PATH.'/webhook', [])->assertBadRequest();
+        $this->event(secret: 'wrong')->assertBadRequest();
+        $this->event([], 'checkout.session.expired')->assertNoContent();
+        foreach ([
+            ['payment_status' => 'unpaid'], ['mode' => 'subscription'], ['currency' => 'eur'],
+            ['metadata' => ['purpose' => 'other']], ['livemode' => true],
+        ] as $changes)
+        {
+            $this->event($changes)->assertNoContent();
+        }
+        $this->event(['amount_total' => 1000])->assertBadRequest();
+        $this->event(['metadata' => ['team_id' => '12abc']])->assertBadRequest();
+        $this->event(['amount_total' => 499, 'metadata' => ['credits' => '499']])->assertBadRequest();
+        config(['services.stripe.secret' => 'sk_live_example']);
+        $this->event()->assertNoContent();
+    }
+
+    private function event(array $changes = [], string $type = 'checkout.session.completed', string $secret = 'whsec_example'): TestResponse
+    {
+        $session = array_replace_recursive([
+            'object' => 'checkout.session', 'id' => 'cs_test_example', 'livemode' => false,
+            'payment_status' => 'paid', 'mode' => 'payment', 'currency' => 'usd', 'amount_total' => 500,
+            'metadata' => ['purpose' => 'growhit_ai_credits', 'team_id' => '12', 'user_id' => '23', 'credits' => '500'],
+        ], $changes);
+        $event = ['object' => 'event', 'type' => $type, 'livemode' => false, 'data' => ['object' => $session]];
+        $time = time();
+        $signature = hash_hmac('sha256', $time.'.'.json_encode($event), $secret);
+
+        return $this->postJson(self::PATH.'/webhook', $event, ['Stripe-Signature' => "t={$time},v1={$signature}"]);
+    }
+}

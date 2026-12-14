@@ -4,12 +4,18 @@ namespace App\Http\Controllers;
 
 use App\DataTables\ServiceDataTable;
 use App\Models\Currency;
-use App\Models\Invoice;
+use App\Models\Enterprise;
+use App\Models\ExchangeRate;
 use App\Models\Service;
 use App\Models\ServiceSync;
+use App\Services\Finance\PaymentReportingCurrencyService;
 use App\Services\Finance\ServiceCategoryOptionsService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\Rule;
 use Log;
 
 class ServiceController extends Controller
@@ -33,49 +39,10 @@ class ServiceController extends Controller
         }
 
         $teamId = auth()->user()->currentTeam->id;
+        $reportingCurrency = app(PaymentReportingCurrencyService::class)->reportingCurrencyForTeam($teamId);
 
-        // Relevant dates
-        $threeMonthsAgo = Carbon::now()->subMonths(3);
-        $lastMonthStart = Carbon::now()->subMonth()->startOfMonth();
-        $lastMonthEnd = Carbon::now()->subMonth()->endOfMonth();
-
-        // Get the latest invoices of clients who have invoices in the last three months
-        $invoicesLastThreeMonths = Invoice::query()
-            ->join('enterprises', 'invoices.enterprise_id', '=', 'enterprises.id')
-            ->select('invoices.enterprise_id')
-            ->selectRaw('MAX(invoices.date) as last_invoice_date')
-            ->where('enterprises.team_id', $teamId)
-            ->where('invoices.date', '>=', $threeMonthsAgo)
-            ->groupBy('invoices.enterprise_id')
-            ->havingRaw('COUNT(invoices.enterprise_id) >= 3');
-
-        // Get the sum of the gross_amount of last month's invoices for those clients
-        $totalbuyLastMonth = Invoice::query()
-            ->join('enterprises', 'invoices.enterprise_id', '=', 'enterprises.id')
-            ->joinSub($invoicesLastThreeMonths, 'last_invoices', function ($join)
-            {
-                $join->on('invoices.enterprise_id', '=', 'last_invoices.enterprise_id');
-            })
-            ->where('enterprises.team_id', $teamId)
-            ->where('invoices.operation', 'buy')
-            ->whereBetween('invoices.date', [$lastMonthStart, $lastMonthEnd])
-            ->sum('invoices.gross_amount');
-
-        // Project the total monthly amount based on the previous month
-        $total_buy = $totalbuyLastMonth;
-
-        // Calculate sales from services (filtered by team)
-        $total_sell = Service::whereHas('enterprise', function ($query) use ($teamId)
-        {
-            $query->where('team_id', $teamId);
-        })
-            ->where('status', '>=', 4)
-            ->whereHas('category', function ($query)
-            {
-                $query->where('operation', 'sell');
-            })
-            ->get()
-            ->sum('calculated_price');
+        $total_buy = $this->projectedAnnualTotal($teamId, 'buy', $reportingCurrency);
+        $total_sell = $this->projectedAnnualTotal($teamId, 'sell', $reportingCurrency);
 
         // Calculate the total combined buy and sell amounts
         $total_combined = $total_buy + $total_sell;
@@ -89,10 +56,14 @@ class ServiceController extends Controller
         $percentage_profit = $total_combined > 0 ? ($total_profit / $total_combined) * 100 : 0;
 
         // Calculate pending and active services (filtered by team)
+        $pendingStatuses = [2, 3];
+        $pending_value = $this->projectedAnnualTotal($teamId, 'sell', $reportingCurrency, $pendingStatuses)
+            - $this->projectedAnnualTotal($teamId, 'buy', $reportingCurrency, $pendingStatuses);
+
         $pending_services = Service::whereHas('enterprise', function ($query) use ($teamId)
         {
             $query->where('team_id', $teamId);
-        })->whereIn('status', [2, 3])->count();
+        })->whereIn('status', $pendingStatuses)->count();
 
         $active_services = Service::whereHas('enterprise', function ($query) use ($teamId)
         {
@@ -110,8 +81,141 @@ class ServiceController extends Controller
             'total_profit',
             'percentage_profit',
             'pending_services',
+            'pending_value',
             'percentage_pending',
+            'reportingCurrency',
         ));
+    }
+
+    /**
+     * Annual run-rate in the team's reporting currency.
+     * Monthly prices count twelve times. Any other frequency is spread across the year.
+     */
+    private function projectedAnnualTotal(int $teamId, string $operation, string $reportingCurrency, array $statuses = []): float
+    {
+        return $this->convertToReportingCurrency(
+            $this->projectedAnnualTotalsByCurrency($teamId, $operation, $statuses),
+            $reportingCurrency,
+        );
+    }
+
+    /**
+     * @param  array<string, float>  $amountsByCurrency
+     */
+    private function convertToReportingCurrency(array $amountsByCurrency, string $reportingCurrency): float
+    {
+        $reportingCurrency = strtoupper(trim($reportingCurrency));
+        $total = 0.0;
+
+        foreach ($amountsByCurrency as $currency => $amount)
+        {
+            $currency = strtoupper(trim((string) $currency));
+            $amount = (float) $amount;
+
+            if ($currency === '' || $amount == 0.0)
+            {
+                continue;
+            }
+
+            if ($currency === $reportingCurrency)
+            {
+                $total += $amount;
+
+                continue;
+            }
+
+            $converted = ExchangeRate::convert($amount, $currency, $reportingCurrency);
+
+            if ($converted === null)
+            {
+                continue;
+            }
+
+            $total += $converted;
+        }
+
+        return round($total, 2);
+    }
+
+    /**
+     * Active services, net of discount, as a yearly average in each service currency.
+     * Services without a currency are left out. They are not assumed to be euros.
+     *
+     * @param  list<int>  $statuses
+     * @return array<string, float>
+     */
+    private function projectedAnnualTotalsByCurrency(int $teamId, string $operation, array $statuses = []): array
+    {
+        $driver = DB::getDriverName();
+        $categoryPrice = match ($driver)
+        {
+            'pgsql' => "CASE WHEN COALESCE(categories.data->>'price', '') ~ '^[0-9]+(\\.[0-9]+)?$' THEN (categories.data->>'price')::numeric ELSE 0 END",
+            'sqlite' => "COALESCE(CAST(json_extract(categories.data, '$.price') AS REAL), 0)",
+            default => "COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(categories.data, '$.price')) AS DECIMAL(12,2)), 0)",
+        };
+        $categoryDiscount = match ($driver)
+        {
+            'pgsql' => "CASE WHEN COALESCE(categories.data->>'discount', '') ~ '^[0-9]+(\\.[0-9]+)?$' THEN (categories.data->>'discount')::numeric ELSE 0 END",
+            'sqlite' => "COALESCE(CAST(json_extract(categories.data, '$.discount') AS REAL), 0)",
+            default => "COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(categories.data, '$.discount')) AS DECIMAL(12,2)), 0)",
+        };
+        $categoryFrequency = match ($driver)
+        {
+            'pgsql' => "CASE WHEN COALESCE(categories.data->>'frequency', '') ~ '^[0-9]+$' THEN (categories.data->>'frequency')::numeric ELSE 1 END",
+            'sqlite' => "COALESCE(CAST(json_extract(categories.data, '$.frequency') AS REAL), 1)",
+            default => "COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(categories.data, '$.frequency')) AS DECIMAL(12,2)), 1)",
+        };
+
+        $basePrice = "CASE WHEN services.price IS NOT NULL AND services.price <> 0 THEN services.price ELSE {$categoryPrice} END";
+        $discount = "CASE WHEN services.price IS NOT NULL AND services.price <> 0 THEN COALESCE(services.discount, 0) ELSE {$categoryDiscount} END";
+        $frequency = "CASE WHEN services.price IS NOT NULL AND services.price <> 0 THEN COALESCE(services.frequency, 1) ELSE {$categoryFrequency} END";
+        $safeFrequency = "CASE WHEN ({$frequency}) <= 0 THEN 1 ELSE ({$frequency}) END";
+        $annual = "(({$basePrice}) - (({$basePrice}) * ({$discount}) / 100.0)) * 12.0 / ({$safeFrequency})";
+
+        $query = Service::query()
+            ->leftJoin('categories', 'services.category_id', '=', 'categories.id')
+            ->leftJoin('currencies', 'services.currency_id', '=', 'currencies.id')
+            ->whereHas('enterprise', function ($builder) use ($teamId)
+            {
+                $builder->where('team_id', $teamId);
+            })
+            ->when($statuses === [], function ($builder)
+            {
+                $builder->where('services.status', '>=', 4);
+            }, function ($builder) use ($statuses)
+            {
+                $builder->whereIn('services.status', $statuses);
+            })
+            ->whereNotNull('currencies.code')
+            ->where(function ($builder)
+            {
+                $builder->whereNull('categories.id')
+                    ->orWhereNull('categories.deleted_at');
+            });
+
+        if (Schema::hasColumn('categories', 'operation'))
+        {
+            $query->where('categories.operation', $operation);
+        } else
+        {
+            $query->where('services.operation', $operation);
+        }
+
+        $totals = [];
+
+        foreach ($query->select('currencies.code')->selectRaw('SUM('.$annual.') as projected')->groupBy('currencies.code')->get() as $row)
+        {
+            $code = strtoupper(trim((string) $row->code));
+
+            if ($code === '')
+            {
+                continue;
+            }
+
+            $totals[$code] = (float) $row->projected;
+        }
+
+        return $totals;
     }
 
     /**
@@ -123,15 +227,16 @@ class ServiceController extends Controller
 
         $enterprise_id = $request->input('enterprise_id');
         $teamId = auth()->user()->currentTeam?->id;
-        $serviceSyncs = $teamId
-            ? ServiceSync::where('team_id', $teamId)->where('provider', 'stripe')->orderBy('customer_name')->orderBy('plan_name')->get()
-            : collect();
         $categoryOptions = $teamId
             ? app(ServiceCategoryOptionsService::class)->optionsForServiceForm((int) $teamId)
             : [];
         $currencies = Currency::query()->active()->orderBy('code')->get(['id', 'code', 'name']);
+        $subscriptionForm = $this->subscriptionFormData(
+            old('enterprise_id', $enterprise_id),
+            old('subscription_id'),
+        );
 
-        return view('service.form', compact('enterprise_id', 'serviceSyncs', 'categoryOptions', 'currencies'));
+        return view('service.form', compact('enterprise_id', 'categoryOptions', 'currencies', 'subscriptionForm'));
     }
 
     /**
@@ -259,6 +364,7 @@ class ServiceController extends Controller
     {
         $data = Service::with('category')->findOrFail($id);
         $this->authorize('update', $data);
+        $this->abortIfLinkedToSubscription($data);
 
         if (! $data)
         {
@@ -267,15 +373,16 @@ class ServiceController extends Controller
 
         $enterprise_id = $data->enterprise_id;
         $teamId = auth()->user()->currentTeam?->id;
-        $serviceSyncs = $teamId
-            ? ServiceSync::where('team_id', $teamId)->where('provider', 'stripe')->orderBy('customer_name')->orderBy('plan_name')->get()
-            : collect();
         $categoryOptions = $teamId
             ? app(ServiceCategoryOptionsService::class)->optionsForServiceForm((int) $teamId)
             : [];
         $currencies = Currency::query()->active()->orderBy('code')->get(['id', 'code', 'name']);
+        $subscriptionForm = $this->subscriptionFormData(
+            old('enterprise_id', $enterprise_id),
+            old('subscription_id', $data->subscription_id),
+        );
 
-        return view('service.form', compact('data', 'enterprise_id', 'serviceSyncs', 'categoryOptions', 'currencies'));
+        return view('service.form', compact('data', 'enterprise_id', 'categoryOptions', 'currencies', 'subscriptionForm'));
     }
 
     /**
@@ -285,6 +392,7 @@ class ServiceController extends Controller
     {
         $service = Service::findOrFail($id);
         $this->authorize('update', $service);
+        $this->abortIfLinkedToSubscription($service);
 
         $this->normalizeServiceDates($request);
         $request->validate($this->serviceRules());
@@ -322,10 +430,39 @@ class ServiceController extends Controller
     {
         $model = Service::findOrFail($id);
         $this->authorize('delete', $model);
+        $this->abortIfOnlyServiceOnSubscription($model);
 
         $model->delete();
 
         return response()->json(['success' => 'The record has been deleted.'], 200);
+    }
+
+    private function abortIfLinkedToSubscription(Service $service): void
+    {
+        if ($service->subscription_id)
+        {
+            abort(403, 'Este servicio está vinculado a una suscripción.');
+        }
+    }
+
+    private function abortIfOnlyServiceOnSubscription(Service $service): void
+    {
+        if (! $service->subscription_id)
+        {
+            return;
+        }
+
+        $siblings = Service::withoutGlobalScopes()
+            ->where('subscription_id', $service->subscription_id)
+            ->whereNull('deleted_at')
+            ->count();
+
+        if ($siblings > 1)
+        {
+            return;
+        }
+
+        abort(403, 'Este servicio está vinculado a una suscripción.');
     }
 
     /**
@@ -335,7 +472,36 @@ class ServiceController extends Controller
     {
         return [
             'enterprise_id' => 'required|exists:enterprises,id',
-            'subscription_id' => ['nullable', 'exists:service_syncs,id'],
+            'subscription_id' => [
+                'nullable',
+                Rule::exists('service_syncs', 'id')->where(function ($query): void
+                {
+                    $teamId = auth()->user()?->currentTeam?->id;
+                    if ($teamId)
+                    {
+                        $query->where('team_id', $teamId);
+                    }
+                }),
+                function (string $attribute, mixed $value, \Closure $fail): void
+                {
+                    if ($value === null || $value === '')
+                    {
+                        return;
+                    }
+
+                    $enterprise = Enterprise::query()->find(request()->input('enterprise_id'));
+                    $sync = ServiceSync::query()->with('services:id,enterprise_id,subscription_id')->find($value);
+                    if (! $enterprise instanceof Enterprise || ! $sync instanceof ServiceSync)
+                    {
+                        return;
+                    }
+
+                    if (! $this->subscriptionBelongsToEnterprise($sync, $enterprise))
+                    {
+                        $fail('La suscripción no pertenece a la empresa elegida.');
+                    }
+                },
+            ],
             'category_id' => ['nullable', 'required_if:operation,buy', 'exists:categories,id'],
             'operation' => 'required|in:buy,sell',
             'description' => 'nullable|string',
@@ -482,5 +648,89 @@ class ServiceController extends Controller
         Log::info('Proyección completada', ['projection_data' => $projectionData]);
 
         return view('service.projection', compact('projectionData', 'totalEarnings', 'totalExpenses'));
+    }
+
+    /**
+     * @return array{
+     *     subscriptionChoices: Collection<int, array{id: int, customer_id: string, enterprise_ids: array<int, int>, label: string}>,
+     *     enterpriseCodes: Collection<int|string, mixed>,
+     *     visibleSubscriptionChoices: Collection<int, array{id: int, customer_id: string, enterprise_ids: array<int, int>, label: string}>
+     * }
+     */
+    private function subscriptionFormData(mixed $enterpriseId, mixed $selectedSubscriptionId): array
+    {
+        $teamId = auth()->user()?->currentTeam?->id;
+        $syncs = $teamId
+            ? ServiceSync::query()
+                ->where('team_id', $teamId)
+                ->where('provider', 'stripe')
+                ->with('services:id,enterprise_id,subscription_id')
+                ->orderBy('customer_name')
+                ->orderBy('plan_name')
+                ->get()
+            : collect();
+
+        $choices = $syncs->map(function (ServiceSync $sync): array
+        {
+            return [
+                'id' => (int) $sync->id,
+                'customer_id' => (string) $sync->customer_id,
+                'enterprise_ids' => $sync->services
+                    ->pluck('enterprise_id')
+                    ->map(fn ($id) => (int) $id)
+                    ->unique()
+                    ->values()
+                    ->all(),
+                'label' => trim(($sync->customer_name ?: ($sync->customer_email ?: '—')).' — '.($sync->plan_name ?: '—').' ('.($sync->status ?? '—').')'),
+            ];
+        })->values();
+
+        $enterpriseId = is_numeric($enterpriseId) ? (int) $enterpriseId : null;
+        $codes = Enterprise::query()->pluck('code', 'id');
+        $visible = $choices
+            ->filter(fn (array $choice): bool => $this->subscriptionChoiceMatches($choice, $enterpriseId, $codes, $selectedSubscriptionId))
+            ->values();
+
+        return [
+            'subscriptionChoices' => $choices,
+            'enterpriseCodes' => $codes,
+            'visibleSubscriptionChoices' => $visible,
+        ];
+    }
+
+    /**
+     * @param  array{id: int, customer_id: string, enterprise_ids: array<int, int>, label: string}  $choice
+     * @param  Collection<int|string, mixed>  $codes
+     */
+    private function subscriptionChoiceMatches(array $choice, ?int $enterpriseId, Collection $codes, mixed $selectedSubscriptionId): bool
+    {
+        if ($selectedSubscriptionId !== null && $selectedSubscriptionId !== '' && (string) $choice['id'] === (string) $selectedSubscriptionId)
+        {
+            return true;
+        }
+
+        if ($enterpriseId === null)
+        {
+            return false;
+        }
+
+        $code = (string) ($codes[$enterpriseId] ?? '');
+        if ($code !== '' && $choice['customer_id'] === $code)
+        {
+            return true;
+        }
+
+        return in_array($enterpriseId, $choice['enterprise_ids'], true);
+    }
+
+    private function subscriptionBelongsToEnterprise(ServiceSync $sync, Enterprise $enterprise): bool
+    {
+        $code = (string) $enterprise->code;
+        if ($code !== '' && (string) $sync->customer_id === $code)
+        {
+            return true;
+        }
+
+        return $sync->services->contains(fn (Service $service): bool => (int) $service->enterprise_id === (int) $enterprise->id);
     }
 }

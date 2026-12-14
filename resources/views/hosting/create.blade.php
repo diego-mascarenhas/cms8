@@ -45,11 +45,15 @@
                         $currentHostingId = isset($hosting) ? (int) $hosting->id : 0;
                         $serviceChoices = collect($services ?? [])->map(function ($service) use ($currentHostingId) {
                             $linked = $service->relationLoaded('domains') ? $service->domains : collect();
+                            $status = $service->statusBadge();
 
                             return [
                                 'id' => (int) $service->id,
                                 'enterprise_id' => (int) $service->enterprise_id,
                                 'label' => (string) ($service->description ?: ($service->category?->name ?? 'Servicio')),
+                                'category' => (string) ($service->category?->name ?? ''),
+                                'status_label' => $status['label'],
+                                'status_class' => $status['class'],
                                 'linked' => $linked
                                     ->filter(fn ($domain) => (int) $domain->id !== $currentHostingId)
                                     ->pluck('domain')
@@ -114,7 +118,7 @@
                         </div>
                         <div class="col-md-6">
                             <label for="server_id" class="form-label">Servidor (*)</label>
-                            <select class="form-select @error('server_id') is-invalid @enderror" id="server_id" name="server_id">
+                            <select class="select2 form-select @error('server_id') is-invalid @enderror" id="server_id" name="server_id">
                                 @if($servers->count() !== 1)
                                     <option value="" disabled @selected(! old('server_id', isset($hosting) ? $hosting->server_id : ''))>Seleccionar servidor</option>
                                 @endif
@@ -154,7 +158,7 @@
                     <div class="row mb-3">
                         <div class="col-md-6">
                             <label for="site_type" class="form-label">Tipo de Sitio</label>
-                            <select class="form-select @error('site_type') is-invalid @enderror" id="site_type" name="site_type">
+                            <select class="select2 form-select @error('site_type') is-invalid @enderror" id="site_type" name="site_type">
                                 <option value="">Seleccionar Tipo</option>
                                 <option value="WordPress" {{ old('site_type', $hosting->site_type ?? '') == 'WordPress' ? 'selected' : '' }}>WordPress</option>
                                 <option value="Laravel" {{ old('site_type', $hosting->site_type ?? '') == 'Laravel' ? 'selected' : '' }}>Laravel</option>
@@ -168,7 +172,7 @@
                         
                         <div class="col-md-6">
                             <label for="php_version" class="form-label">Versión PHP</label>
-                            <select class="form-select @error('php_version') is-invalid @enderror" id="php_version" name="php_version">
+                            <select class="select2 form-select @error('php_version') is-invalid @enderror" id="php_version" name="php_version">
                                 <option value="">Seleccionar Versión</option>
                                 <option value="8.2" {{ old('php_version', $hosting->php_version ?? '') == '8.2' ? 'selected' : '' }}>PHP 8.2</option>
                                 <option value="8.1" {{ old('php_version', $hosting->php_version ?? '') == '8.1' ? 'selected' : '' }}>PHP 8.1</option>
@@ -291,28 +295,66 @@ document.addEventListener('DOMContentLoaded', function () {
             .replace(/"/g, '&quot;');
     }
 
-    function formatServiceOption(data) {
+    function formatServiceOption(data, compact) {
         if (! data.id || ! data.element) {
-            return data.text;
-        }
-
-        const linked = data.element.getAttribute('data-linked') || '';
-        if (! linked) {
             return data.text;
         }
 
         const row = document.createElement('span');
         row.className = 'd-flex align-items-center justify-content-between gap-2';
 
-        const name = document.createElement('span');
-        name.textContent = data.text;
-        row.appendChild(name);
+        const text = document.createElement('span');
+        text.className = 'd-block min-w-0';
 
-        const mark = document.createElement('i');
-        mark.className = 'ti ti-check text-warning flex-shrink-0';
-        mark.title = 'Ya asociado a ' + linked;
-        mark.setAttribute('aria-label', 'Ya asociado a ' + linked);
-        row.appendChild(mark);
+        const name = document.createElement('span');
+        name.className = 'd-block text-truncate';
+        name.textContent = data.text;
+        text.appendChild(name);
+
+        const category = data.element.getAttribute('data-category') || '';
+        if (! compact && category && category !== data.text) {
+            const subtitle = document.createElement('small');
+            subtitle.className = 'd-block text-muted text-truncate';
+            subtitle.textContent = category;
+            text.appendChild(subtitle);
+        }
+
+        row.appendChild(text);
+
+        const meta = document.createElement('span');
+        meta.className = 'd-inline-flex align-items-center gap-2 flex-shrink-0';
+
+        const status = data.element.getAttribute('data-status') || '';
+        const statusClasses = {
+            'bg-label-secondary': true,
+            'bg-label-success': true,
+            'bg-label-warning': true,
+            'bg-label-danger': true,
+            'bg-label-info': true
+        };
+        const statusClass = statusClasses[data.element.getAttribute('data-status-class')]
+            ? data.element.getAttribute('data-status-class')
+            : 'bg-label-secondary';
+
+        if (status) {
+            const badge = document.createElement('span');
+            badge.className = 'badge rounded-pill ' + statusClass;
+            badge.textContent = status;
+            meta.appendChild(badge);
+        }
+
+        const linked = data.element.getAttribute('data-linked') || '';
+        if (linked) {
+            const mark = document.createElement('i');
+            mark.className = 'ti ti-check text-warning';
+            mark.title = 'Ya asociado a ' + linked;
+            mark.setAttribute('aria-label', 'Ya asociado a ' + linked);
+            meta.appendChild(mark);
+        }
+
+        if (meta.childNodes.length) {
+            row.appendChild(meta);
+        }
 
         return row;
     }
@@ -336,6 +378,9 @@ document.addEventListener('DOMContentLoaded', function () {
             const selected = String(service.id) === current ? ' selected' : '';
             html += '<option value="' + service.id + '"'
                 + (linked ? ' data-linked="' + escapeHtml(linked) + '"' : '')
+                + ' data-category="' + escapeHtml(service.category || '') + '"'
+                + ' data-status="' + escapeHtml(service.status_label || '') + '"'
+                + ' data-status-class="' + escapeHtml(service.status_class || '') + '"'
                 + selected + '>'
                 + escapeHtml(service.label)
                 + '</option>';
@@ -352,9 +397,11 @@ document.addEventListener('DOMContentLoaded', function () {
             placeholder: enterpriseId === '' ? 'Elige una empresa primero' : emptyServiceLabel,
             allowClear: true,
             dropdownParent: jQuery(document.body),
-            templateResult: formatServiceOption,
+            templateResult: function (data) {
+                return formatServiceOption(data, false);
+            },
             templateSelection: function (data) {
-                return data.text;
+                return formatServiceOption(data, true);
             }
         });
     }
@@ -374,6 +421,27 @@ document.addEventListener('DOMContentLoaded', function () {
     if (! serverSelect || ! planSelect) {
         return;
     }
+
+    function styleSelect(select) {
+        if (! select || ! window.jQuery || ! jQuery.fn.select2) {
+            return;
+        }
+
+        const $select = jQuery(select);
+        if ($select.hasClass('select2-hidden-accessible')) {
+            $select.select2('destroy');
+        }
+
+        $select.select2({
+            width: '100%',
+            minimumResultsForSearch: 8,
+            dropdownParent: jQuery(document.body),
+        });
+    }
+
+    ['server_id', 'site_type', 'php_version'].forEach(function (id) {
+        styleSelect(document.getElementById(id));
+    });
 
     function setPlanHelp(message, show) {
         if (! planHelp) {
@@ -398,12 +466,14 @@ document.addEventListener('DOMContentLoaded', function () {
 
         planSelect.innerHTML = html;
         planSelect.disabled = false;
+        styleSelect(planSelect);
     }
 
     function loadPlans(serverId, currentPlan) {
         if (! serverId) {
             planSelect.innerHTML = '<option value="">Seleccionar servidor primero</option>';
             planSelect.disabled = true;
+            styleSelect(planSelect);
             setPlanHelp('', false);
 
             return;
@@ -411,6 +481,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         planSelect.disabled = true;
         planSelect.innerHTML = '<option value="">Cargando planes...</option>';
+        styleSelect(planSelect);
         setPlanHelp('', false);
 
         const url = plansUrlTemplate.replace('__SERVER__', serverId);
@@ -430,6 +501,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (! ok || ! data.success) {
                     planSelect.innerHTML = '<option value="">' + (data.message || 'No se pudieron cargar los planes') + '</option>';
                     planSelect.disabled = true;
+                    styleSelect(planSelect);
 
                     return;
                 }
@@ -443,6 +515,7 @@ document.addEventListener('DOMContentLoaded', function () {
             .catch(function () {
                 planSelect.innerHTML = '<option value="">Error al cargar planes</option>';
                 planSelect.disabled = true;
+                styleSelect(planSelect);
             });
     }
 

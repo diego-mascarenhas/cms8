@@ -94,6 +94,8 @@ class ClientSelectEnterpriseSearchTest extends TestCase
         $response->assertSee('select2-client-enterprise', false);
         $response->assertSee('data-type="Alianza"', false);
         $response->assertSee('data-type="Cliente"', false);
+        $response->assertSee('data-status="Activo"', false);
+        $response->assertSee('data-status-class="bg-label-success"', false);
         $response->assertSee('data-type="Proveedor"', false);
         $response->assertDontSee("$('#enterprise_id, #category_id, #status_id').select2", false);
 

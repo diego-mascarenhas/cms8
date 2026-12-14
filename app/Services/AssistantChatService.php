@@ -36,6 +36,11 @@ class AssistantChatService
      */
     public function run(string $userMessage, ?int $teamId = null, ?UploadedFile $image = null, ?UploadedFile $audio = null, bool $respondWithVoice = false, ?string $promptKey = null, ?array $history = null): array
     {
+        if ($teamId)
+        {
+            app(\App\Services\Billing\AiWallet::class)->assertCanSpend($teamId);
+        }
+
         $forcedPromptKey = ($promptKey !== null && trim($promptKey) !== '')
             ? trim($promptKey)
             : null;

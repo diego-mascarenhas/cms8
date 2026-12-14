@@ -120,6 +120,9 @@ Route::middleware('auth.api')->get('/user', function (Request $request)
     return $request->user();
 });
 
+Route::post('growhit-game/credits/webhook', [\App\Http\Controllers\Api\GrowhitCreditController::class, 'webhook'])
+    ->name('api.growhit-game.credits.webhook');
+
 Route::prefix('embed/demo')->middleware('throttle:60,1')->group(function ()
 {
     Route::get('calendar', [LandingEmbedDemoController::class, 'calendar']);
@@ -866,6 +869,70 @@ Route::middleware('auth.api')->group(function ()
     Route::post('assistant/conversations/activate', [ChatController::class, 'activateAssistantConversation'])->name('api.assistant.conversations.activate');
     Route::post('assistant/conversations/close', [ChatController::class, 'closeAssistantConversation'])->name('api.assistant.conversations.close');
     Route::post('assistant/reset-context', [ChatController::class, 'resetAssistantContext'])->name('api.assistant.reset-context');
+
+    Route::get('growhit-game', [\App\Http\Controllers\Api\GrowhitGameController::class, 'show'])
+        ->name('api.growhit-game.show');
+    Route::get('growhit-game/member', [\App\Http\Controllers\Api\GrowhitGameController::class, 'member'])
+        ->name('api.growhit-game.member');
+    Route::get('growhit-game/credits', [\App\Http\Controllers\Api\GrowhitCreditController::class, 'show'])
+        ->name('api.growhit-game.credits');
+    Route::post('growhit-game/credits', [\App\Http\Controllers\Api\GrowhitCreditController::class, 'checkout'])
+        ->middleware('throttle:12,1')->name('api.growhit-game.credits.checkout');
+    Route::match(['get', 'put'], 'growhit-game/avatars', \App\Http\Controllers\Api\GrowhitAvatarController::class)
+        ->middleware('throttle:60,1')->name('api.growhit-game.avatars');
+    Route::post('growhit-game/departments', [\App\Http\Controllers\Api\GrowhitGameController::class, 'saveDepartment'])
+        ->middleware('throttle:30,1')->name('api.growhit-game.departments');
+    Route::post('growhit-game/assignments', \App\Http\Controllers\Api\GrowhitAssignmentController::class)
+        ->middleware('throttle:30,1')->name('api.growhit-game.assignments');
+    Route::get('growhit-game/agents', \App\Http\Controllers\Api\GrowhitAgentController::class)
+        ->name('api.growhit-game.agents');
+    Route::post('growhit-game/agents', \App\Http\Controllers\Api\GrowhitAgentController::class)
+        ->middleware('throttle:12,1')->name('api.growhit-game.agents.update');
+    Route::match(['get', 'patch'], 'growhit-game/presence', \App\Http\Controllers\Api\GrowhitPresenceController::class)
+        ->middleware('throttle:30,1')->name('api.growhit-game.presence');
+    Route::match(['get', 'post'], 'growhit-game/cafe', \App\Http\Controllers\Api\GrowhitCafeController::class)
+        ->middleware('throttle:60,1')->name('api.growhit-game.cafe');
+    Route::patch('growhit-game/tasks/{id}/status', [\App\Http\Controllers\Api\GrowhitGameController::class, 'updateTaskStatus'])
+        ->whereNumber('id')->middleware('throttle:30,1')->name('api.growhit-game.tasks.status');
+    Route::put('growhit-game/simulation', [\App\Http\Controllers\Api\GrowhitGameController::class, 'update'])
+        ->middleware('throttle:30,1')->name('api.growhit-game.simulation.update');
+    Route::match(['get', 'post', 'patch'], 'growhit-game/chat', [\App\Http\Controllers\Api\GrowhitGameController::class, 'chat'])
+        ->middleware('throttle:60,1')->name('api.growhit-game.chat');
+
+    Route::prefix('growhit-game/operations')->middleware(\App\Http\Middleware\EnsureGrowhitWorkspace::class)->group(function ()
+    {
+        Route::get('sections/{key}', [\App\Http\Controllers\Api\SectionListController::class, 'show'])
+            ->whereIn('key', ['opportunities', 'meetings', 'campaigns', 'surveys', 'servers', 'funnels', 'automations', 'integrations', 'landing', 'posts', 'media', 'multimedia']);
+        Route::get('contacts', [ContactController::class, 'index']);
+        Route::get('projects', [\App\Http\Controllers\Api\GrowhitGameController::class, 'estimates']);
+        Route::get('services', [ServiceController::class, 'index']);
+        Route::get('invoices', [InvoiceController::class, 'index']);
+        Route::get('invoices/import', [\App\Http\Controllers\Api\GrowhitInvoiceImportController::class, 'show'])
+            ->name('api.growhit-game.invoices.import.show');
+        Route::post('invoices/import', [\App\Http\Controllers\Api\GrowhitInvoiceImportController::class, 'store'])
+            ->middleware('throttle:12,1')->name('api.growhit-game.invoices.import');
+        Route::get('payments', [ApiPaymentController::class, 'index']);
+        Route::get('orders', [ShopOrderController::class, 'index']);
+        Route::get('products', [ShopProductController::class, 'index']);
+        Route::get('warehouse/stock', [\App\Http\Controllers\Api\GrowhitWarehouseController::class, 'stock'])->name('api.growhit-game.stock');
+        Route::get('warehouse/orders', [\App\Http\Controllers\Api\GrowhitWarehouseController::class, 'orders'])->name('api.growhit-game.orders');
+        Route::post('warehouse/orders/{id}', [\App\Http\Controllers\Api\GrowhitWarehouseController::class, 'advance'])
+            ->whereNumber('id')->middleware('throttle:30,1')->name('api.growhit-game.orders.advance');
+        Route::get('hosting', [\App\Http\Controllers\Api\HostingController::class, 'index']);
+        Route::get('ads', [\App\Http\Controllers\Api\GrowhitGameController::class, 'ads']);
+        Route::get('mailer', [MessageController::class, 'index']);
+        Route::post('mailer', \App\Http\Controllers\Api\GrowhitMailerController::class)
+            ->middleware('throttle:12,1')->name('api.growhit-game.mailer');
+        Route::get('inbox', \App\Http\Controllers\Api\GrowhitInboxController::class);
+        Route::get('emails', [MailInboxController::class, 'index'])->name('api.growhit-game.emails');
+        Route::get('tickets', [ApiTicketController::class, 'index']);
+        Route::get('tickets/{id}', [ApiTicketController::class, 'show'])->whereNumber('id');
+        Route::post('tickets/{id}/response', [ApiTicketController::class, 'addResponse'])->whereNumber('id')->middleware('throttle:12,1');
+        Route::get('whatsapp', [ChatController::class, 'getChatList']);
+        Route::post('whatsapp/open/{phone}', [ChatController::class, 'getMessages'])->whereNumber('phone');
+        Route::post('whatsapp/send', [ChatController::class, 'sendMessage'])
+            ->middleware('throttle:12,1')->name('api.growhit-game.whatsapp.send');
+    });
 
     Route::get('sections/{key}', [\App\Http\Controllers\Api\SectionListController::class, 'show'])
         ->name('api.sections.show');

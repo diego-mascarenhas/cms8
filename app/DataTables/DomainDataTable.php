@@ -3,9 +3,13 @@
 namespace App\DataTables;
 
 use App\Models\Domain;
+use App\Models\Enterprise;
 use App\Models\Server;
+use App\Models\Service;
+use App\Models\ServiceSync;
 use App\Support\DataTableFormatter;
 use Illuminate\Database\Eloquent\Builder as QueryBuilder;
+use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\EloquentDataTable;
 use Yajra\DataTables\Html\Builder as HtmlBuilder;
 use Yajra\DataTables\Html\Column;
@@ -13,17 +17,28 @@ use Yajra\DataTables\Services\DataTable;
 
 class DomainDataTable extends DataTable
 {
+    /** @var array<string, Service>|null */
+    private ?array $servicesByHostingDomain = null;
+
     public function dataTable(QueryBuilder $query): EloquentDataTable
     {
         return (new EloquentDataTable($query))
             ->addColumn('action', function ($domain)
             {
-                if (request()->route()->getName() == 'hosting.index')
+                $enterprise = $this->enterpriseForList($domain);
+
+                $data = [
+                    'id' => $domain->id,
+                    'enterpriseId' => $enterprise?->id,
+                    'enterpriseName' => $enterprise?->name,
+                ];
+
+                if (request()->route()?->getName() === 'hosting.index')
                 {
-                    return view('hosting.action', ['id' => $domain->id])->render();
+                    return view('hosting.action', $data)->render();
                 }
 
-                return view('domain.action', ['id' => $domain->id])->render();
+                return view('domain.action', $data)->render();
             })
             ->setRowId('id')
             ->editColumn('domain', function ($domain)
@@ -32,13 +47,29 @@ class DomainDataTable extends DataTable
 
                 if ($user && ($user->can('domain.show') || $user->can('hosting.show')))
                 {
-                    return DataTableFormatter::link(
+                    $label = DataTableFormatter::link(
                         route('domain.show', $domain->id),
                         $domain->domain,
                     );
+                } else
+                {
+                    $label = '<span class="fw-medium text-body text-truncate">'.e($domain->domain).'</span>';
                 }
 
-                return '<span class="fw-medium text-body text-truncate">'.e($domain->domain).'</span>';
+                $username = trim((string) $domain->username);
+                $account = $username !== ''
+                    ? '<small class="text-muted text-truncate">'.e($username).'</small>'
+                    : '';
+
+                return '<div class="d-flex flex-column" style="max-width:16rem">'.$label.$account.'</div>';
+            })
+            ->filterColumn('domain', function ($query, $keyword)
+            {
+                $query->where(function (QueryBuilder $builder) use ($keyword)
+                {
+                    $builder->where('domain', 'like', '%'.$keyword.'%')
+                        ->orWhere('username', 'like', '%'.$keyword.'%');
+                });
             })
             ->editColumn('suspended', function ($domain)
             {
@@ -46,10 +77,6 @@ class DomainDataTable extends DataTable
                 $statusText = $domain->suspended ? 'Suspendido' : 'Activo';
 
                 return '<div class="text-center"><span class="badge bg-label-'.$statusClass.'">'.$statusText.'</span></div>';
-            })
-            ->editColumn('site_type', function ($domain)
-            {
-                return $domain->site_type ?? '';
             })
             ->editColumn('php_version', function ($domain)
             {
@@ -66,12 +93,45 @@ class DomainDataTable extends DataTable
                     $builder->where('name', 'like', '%'.$keyword.'%');
                 });
             })
-            ->rawColumns(['domain', 'suspended', 'action']);
+            ->addColumn('service', function ($domain)
+            {
+                return $this->formatServiceColumn($domain);
+            })
+            ->filterColumn('service', function ($query, $keyword)
+            {
+                $query->where(function (QueryBuilder $builder) use ($keyword)
+                {
+                    $builder->whereHas('service', function ($service) use ($keyword)
+                    {
+                        $service->where('description', 'like', '%'.$keyword.'%')
+                            ->orWhereHas('enterprise', function ($enterprise) use ($keyword)
+                            {
+                                $enterprise->where('name', 'like', '%'.$keyword.'%');
+                            });
+                    });
+
+                    if (str_contains(mb_strtolower($keyword), 'sin servicio'))
+                    {
+                        $builder->orWhere(function (QueryBuilder $unlinked)
+                        {
+                            $unlinked->whereDoesntHave('service');
+                            $this->excludeDomainsMatchedBySubscription($unlinked);
+                        });
+                    }
+
+                    $matchedDomains = $this->hostingDomainsMatchingServiceKeyword($keyword);
+                    if ($matchedDomains !== [])
+                    {
+                        $builder->orWhereIn(DB::raw('LOWER(domain)'), $matchedDomains);
+                    }
+                });
+            })
+            ->rawColumns(['domain', 'suspended', 'service', 'action']);
     }
 
     public function query(): QueryBuilder
     {
-        $query = Domain::with('server');
+        $query = Domain::with(['server', 'service.enterprise']);
 
         if (auth()->check() && auth()->user()->currentTeam)
         {
@@ -105,6 +165,20 @@ class DomainDataTable extends DataTable
         } elseif ($siteTypeFilter !== null && $siteTypeFilter !== '')
         {
             $query->where('site_type', $siteTypeFilter);
+        }
+
+        $serviceFilter = request()->input('service_filter');
+        if ($serviceFilter === 'linked')
+        {
+            $query->where(function (QueryBuilder $builder)
+            {
+                $builder->whereHas('service');
+                $this->includeDomainsMatchedBySubscription($builder);
+            });
+        } elseif ($serviceFilter === 'unlinked')
+        {
+            $query->whereDoesntHave('service');
+            $this->excludeDomainsMatchedBySubscription($query);
         }
 
         $phpVersionFilter = request()->input('php_version_filter');
@@ -189,6 +263,38 @@ class DomainDataTable extends DataTable
         return $options;
     }
 
+    private function enterpriseForList(Domain $domain): ?Enterprise
+    {
+        $service = $domain->service ?? $this->serviceMatchedBySubscription($domain);
+
+        return $service?->enterprise;
+    }
+
+    private function formatServiceColumn(Domain $domain): string
+    {
+        $service = $domain->service ?? $this->serviceMatchedBySubscription($domain);
+
+        if (! $service)
+        {
+            $editRoute = request()->route()?->getName() === 'hosting.index'
+                ? 'hosting.edit'
+                : 'domain.edit';
+
+            return '<a href="'.e(route($editRoute, $domain)).'" class="badge bg-label-warning">Sin servicio</a>';
+        }
+
+        $client = $service->enterprise;
+        $clientHtml = $client
+            ? DataTableFormatter::showLink($client, 'client.show', (string) $client->name)
+            : '<span class="text-muted">—</span>';
+        $serviceHtml = DataTableFormatter::showLink($service, 'service.show', (string) $service->description);
+
+        return '<div class="d-flex flex-column" style="max-width:18rem">'
+            .$serviceHtml
+            .'<small class="text-muted text-truncate">'.$clientHtml.'</small>'
+            .'</div>';
+    }
+
     private function normalizePhpVersionForSort(string $version): string
     {
         if (preg_match('/(\d+\.\d+)/', $version, $matches))
@@ -197,6 +303,108 @@ class DomainDataTable extends DataTable
         }
 
         return $version;
+    }
+
+    private function serviceMatchedBySubscription(Domain $domain): ?Service
+    {
+        $name = strtolower(trim((string) $domain->domain));
+
+        return $name === '' ? null : ($this->servicesByHostingDomain()[$name] ?? null);
+    }
+
+    /**
+     * @return array<string, Service>
+     */
+    private function servicesByHostingDomain(): array
+    {
+        if ($this->servicesByHostingDomain !== null)
+        {
+            return $this->servicesByHostingDomain;
+        }
+
+        $this->servicesByHostingDomain = [];
+        $teamId = auth()->user()?->currentTeam?->id;
+        if ($teamId === null)
+        {
+            return $this->servicesByHostingDomain;
+        }
+
+        $syncs = ServiceSync::query()
+            ->where('team_id', $teamId)
+            ->with(['services' => function ($query)
+            {
+                $query->with('enterprise')->orderBy('id');
+            }])
+            ->get()
+            ->sortBy(fn (ServiceSync $sync): int => strtolower((string) $sync->status) === 'active' ? 0 : 1);
+
+        foreach ($syncs as $sync)
+        {
+            if (! $sync->isClientHosting())
+            {
+                continue;
+            }
+
+            $domainName = $sync->hostingDomainCandidate();
+            $service = $sync->services->first();
+            if ($domainName === null || $domainName === '' || ! $service instanceof Service)
+            {
+                continue;
+            }
+
+            if (! isset($this->servicesByHostingDomain[$domainName]))
+            {
+                $this->servicesByHostingDomain[$domainName] = $service;
+            }
+        }
+
+        return $this->servicesByHostingDomain;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function hostingDomainsMatchingServiceKeyword(string $keyword): array
+    {
+        $needle = mb_strtolower(trim($keyword));
+        if ($needle === '')
+        {
+            return [];
+        }
+
+        $names = [];
+        foreach ($this->servicesByHostingDomain() as $domainName => $service)
+        {
+            $haystack = mb_strtolower(trim($service->description.' '.($service->enterprise->name ?? '')));
+            if (str_contains($haystack, $needle))
+            {
+                $names[] = $domainName;
+            }
+        }
+
+        return $names;
+    }
+
+    private function includeDomainsMatchedBySubscription(QueryBuilder $query): void
+    {
+        $names = array_keys($this->servicesByHostingDomain());
+        if ($names === [])
+        {
+            return;
+        }
+
+        $query->orWhereIn(DB::raw('LOWER(domain)'), $names);
+    }
+
+    private function excludeDomainsMatchedBySubscription(QueryBuilder $query): void
+    {
+        $names = array_keys($this->servicesByHostingDomain());
+        if ($names === [])
+        {
+            return;
+        }
+
+        $query->whereNotIn(DB::raw('LOWER(domain)'), $names);
     }
 
     public function html(): HtmlBuilder
@@ -221,35 +429,57 @@ class DomainDataTable extends DataTable
     var api = this.api();
     var f = jQuery('#domain-table_filter');
     if (! f.length) { return; }
-    f.addClass('d-flex flex-nowrap align-items-center gap-2');
+    f.addClass('d-flex flex-wrap align-items-center gap-2');
     if (! jQuery('#domain-filter-server').length) {
         f.prepend(
-            '<div id=\"domain-table-filters\" class=\"d-flex flex-nowrap align-items-center gap-2 flex-shrink-1\">' +
-            '<div class=\"d-inline-flex align-items-center flex-shrink-0\">' +
-            '<label for=\"domain-filter-server\" class=\"form-label mb-0 me-1 text-nowrap small\">Servidor</label>' +
-            '<select id=\"domain-filter-server\" class=\"form-select form-select-sm\" style=\"width:9rem;\">{$serverOptions}</select>' +
+            '<div id=\"domain-table-filters\" class=\"d-flex flex-wrap align-items-center gap-3 text-start\">' +
+            '<div class=\"d-inline-flex align-items-center gap-1\">' +
+            '<label for=\"domain-filter-server\" class=\"form-label mb-0 text-nowrap small\">Servidor</label>' +
+            '<div class=\"position-relative\" style=\"width:9.5rem\"><select id=\"domain-filter-server\" class=\"form-select form-select-sm\">{$serverOptions}</select></div>' +
             '</div>' +
-            '<div class=\"d-inline-flex align-items-center flex-shrink-0\">' +
-            '<label for=\"domain-filter-status\" class=\"form-label mb-0 me-1 text-nowrap small\">Estado</label>' +
-            '<select id=\"domain-filter-status\" class=\"form-select form-select-sm\" style=\"width:7.5rem;\">' +
+            '<div class=\"d-inline-flex align-items-center gap-1\">' +
+            '<label for=\"domain-filter-status\" class=\"form-label mb-0 text-nowrap small\">Estado</label>' +
+            '<div class=\"position-relative\" style=\"width:8.5rem\"><select id=\"domain-filter-status\" class=\"form-select form-select-sm\">' +
             '<option value=\"\">Todos</option>' +
             '<option value=\"active\">Activo</option>' +
             '<option value=\"suspended\">Suspendido</option>' +
-            '</select></div>' +
-            '<div class=\"d-inline-flex align-items-center flex-shrink-0\">' +
-            '<label for=\"domain-filter-site-type\" class=\"form-label mb-0 me-1 text-nowrap small\">Tipo</label>' +
-            '<select id=\"domain-filter-site-type\" class=\"form-select form-select-sm\" style=\"width:8rem;\">{$siteTypeOptions}</select>' +
+            '</select></div></div>' +
+            '<div class=\"d-inline-flex align-items-center gap-1\">' +
+            '<label for=\"domain-filter-site-type\" class=\"form-label mb-0 text-nowrap small\">Tipo</label>' +
+            '<div class=\"position-relative\" style=\"width:10rem\"><select id=\"domain-filter-site-type\" class=\"form-select form-select-sm\">{$siteTypeOptions}</select></div>' +
             '</div>' +
-            '<div class=\"d-inline-flex align-items-center flex-shrink-0\">' +
-            '<label for=\"domain-filter-php-version\" class=\"form-label mb-0 me-1 text-nowrap small\">PHP</label>' +
-            '<select id=\"domain-filter-php-version\" class=\"form-select form-select-sm\" style=\"width:6rem;\">{$phpVersionOptions}</select>' +
-            '</div></div>'
+            '<div class=\"d-inline-flex align-items-center gap-1\">' +
+            '<label for=\"domain-filter-php-version\" class=\"form-label mb-0 text-nowrap small\">PHP</label>' +
+            '<div class=\"position-relative\" style=\"width:7rem\"><select id=\"domain-filter-php-version\" class=\"form-select form-select-sm\">{$phpVersionOptions}</select></div>' +
+            '</div>' +
+            '<div class=\"d-inline-flex align-items-center gap-1\">' +
+            '<label for=\"domain-filter-service\" class=\"form-label mb-0 text-nowrap small\">Servicio</label>' +
+            '<div class=\"position-relative\" style=\"width:10rem\"><select id=\"domain-filter-service\" class=\"form-select form-select-sm\">' +
+            '<option value=\"\">Todos</option>' +
+            '<option value=\"linked\">Con servicio</option>' +
+            '<option value=\"unlinked\">Sin servicio</option>' +
+            '</select></div></div></div>'
         );
     }
     f.find('input[type=\"search\"]').closest('label').addClass('ms-auto mb-0 flex-shrink-0 text-nowrap');
-    jQuery('#domain-filter-server, #domain-filter-status, #domain-filter-site-type, #domain-filter-php-version').off('change.domainFilters').on('change.domainFilters', function () {
+    var domainFilters = jQuery('#domain-filter-server, #domain-filter-status, #domain-filter-site-type, #domain-filter-php-version, #domain-filter-service');
+    domainFilters.off('change.domainFilters').on('change.domainFilters', function () {
         api.ajax.reload();
     });
+    if (jQuery.fn.select2) {
+        domainFilters.each(function () {
+            var select = jQuery(this);
+            if (select.hasClass('select2-hidden-accessible')) {
+                return;
+            }
+            select.select2({
+                width: '100%',
+                minimumResultsForSearch: Infinity,
+                dropdownAutoWidth: true,
+                dropdownParent: select.parent()
+            });
+        });
+    }
 }";
 
         return $this->builder()
@@ -257,9 +487,10 @@ class DomainDataTable extends DataTable
             ->columns($this->getColumns())
             ->minifiedAjax(
                 '',
-                "data.server_filter = ($('#domain-filter-server').val() || ''); data.status_filter = ($('#domain-filter-status').val() || ''); data.site_type_filter = ($('#domain-filter-site-type').val() || ''); data.php_version_filter = ($('#domain-filter-php-version').val() || '');",
+                "data.server_filter = (jQuery('#domain-filter-server').val() || ''); data.status_filter = (jQuery('#domain-filter-status').val() || ''); data.site_type_filter = (jQuery('#domain-filter-site-type').val() || ''); data.php_version_filter = (jQuery('#domain-filter-php-version').val() || ''); data.service_filter = (jQuery('#domain-filter-service').val() || '');",
             )
             ->dom('frtip')
+            ->pageLength(25)
             ->orderBy(1, 'asc')
             ->responsive(true)
             ->processing(true)
@@ -268,7 +499,7 @@ class DomainDataTable extends DataTable
                 'initComplete' => $initComplete,
                 'drawCallback' => "function () {
                     var f = jQuery('#domain-table_filter');
-                    f.addClass('d-flex flex-nowrap align-items-center gap-2');
+                    f.addClass('d-flex flex-wrap align-items-center gap-2');
                     f.find('input[type=\"search\"]').closest('label').addClass('ms-auto mb-0 flex-shrink-0 text-nowrap');
                 }",
             ])
@@ -282,10 +513,11 @@ class DomainDataTable extends DataTable
         return [
             Column::make('id')->hidden(),
             Column::make('domain')->title('Dominio'),
-            Column::make('username')->title('Usuario'),
             Column::computed('server_name')->title('Servidor'),
-            Column::make('site_type')->title('Tipo'),
-            Column::make('php_version')->title('PHP'),
+            Column::computed('service')
+                ->title('Servicio')
+                ->searchable(true)
+                ->orderable(false),
             Column::make('suspended')->title('Estado')->addClass('text-center'),
             Column::computed('action')
                 ->title('Acciones')

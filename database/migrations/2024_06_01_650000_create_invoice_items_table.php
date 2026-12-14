@@ -19,6 +19,9 @@ return new class extends Migration
             $table->decimal('discount', 10, 2)->default(0);
             $table->decimal('tax_percentage', 5, 2)->default(0);
             $table->timestamps();
+
+            $table->index('invoice_id');
+            $table->index('category_id');
         });
     }
 

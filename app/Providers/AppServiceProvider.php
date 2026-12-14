@@ -21,6 +21,7 @@ use App\Observers\TaskWebDavOutboundObserver;
 use App\Observers\TeamDefaultPromptsObserver;
 use App\Observers\TicketResponseObserver;
 use App\Services\AssistantToolsService;
+use App\Services\Billing\AiWallet;
 use App\Services\Fiscal\Cuentica\CuenticaFiscalExportAdapter;
 use App\Services\Fiscal\FiscalExportRouter;
 use App\Services\Fiscal\NullFiscalExportAdapter;
@@ -33,8 +34,10 @@ use App\Services\WhatsApp\UnimplementedWhatsAppGateway;
 use App\Services\WhatsApp\WhatsAppMessageService;
 use App\Support\WhatsAppDriver;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Ai\Events as AiEvents;
 use Livewire\Livewire;
 use Stripe\StripeClient;
 use Yajra\DataTables\Html\Builder;
@@ -100,6 +103,23 @@ class AppServiceProvider extends ServiceProvider
     {
         Builder::useVite();
         JsonResource::withoutWrapping();
+
+        Event::listen([
+            AiEvents\PromptingAgent::class,
+            AiEvents\StreamingAgent::class,
+            AiEvents\GeneratingAudio::class,
+            AiEvents\GeneratingImage::class,
+            AiEvents\GeneratingTranscription::class,
+            AiEvents\GeneratingEmbeddings::class,
+            AiEvents\Reranking::class,
+        ], static function (): void
+        {
+            $teamId = auth()->user()?->current_team_id;
+            if ($teamId)
+            {
+                app(AiWallet::class)->assertCanSpend((int) $teamId);
+            }
+        });
 
         $this->app->resolving(Builder::class, function (Builder $builder): void
         {

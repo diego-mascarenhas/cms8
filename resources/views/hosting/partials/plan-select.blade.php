@@ -6,7 +6,7 @@
 
 <div class="col-md-6">
     <label for="plan" class="form-label">Plan @if($isRequired)(*)@endif</label>
-    <select class="form-select @error('plan') is-invalid @enderror"
+    <select class="select2 form-select @error('plan') is-invalid @enderror"
         id="plan"
         name="plan"
         @if(! $selectedServerId) disabled @endif>

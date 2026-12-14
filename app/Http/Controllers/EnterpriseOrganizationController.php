@@ -38,7 +38,7 @@ class EnterpriseOrganizationController extends Controller
         $request->validate([
             'name' => 'required|string|max:255',
             'description' => 'required|string',
-            'department_id' => 'required|exists:enterprise_departments,id',
+            'department_id' => ['required', 'integer', EnterpriseDepartment::visibleIdRule()],
             'responsible_id' => 'required|exists:users,id',
             'time_allocation' => 'required|string|max:255',
             'availability' => 'nullable|string|max:255',
@@ -91,7 +91,7 @@ class EnterpriseOrganizationController extends Controller
         $request->validate([
             'name' => 'required|string|max:255',
             'description' => 'required|string',
-            'department_id' => 'required|exists:enterprise_departments,id',
+            'department_id' => ['required', 'integer', EnterpriseDepartment::visibleIdRule()],
             'responsible_id' => 'required|exists:users,id',
             'time_allocation' => 'required|string|max:255',
             'availability' => 'nullable|string|max:255',

@@ -219,6 +219,10 @@ class DocumentAiOcrService
         $lastError = null;
         foreach ($attempts as $index => $attempt)
         {
+            if ($teamId)
+            {
+                app(\App\Services\Billing\AiWallet::class)->assertCanSpend($teamId);
+            }
             try
             {
                 $attachments = [];

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\DataTables\ProjectDataTable;
 use App\Models\Enterprise;
 use App\Models\Project;
+use App\Models\ProjectStatus;
 use App\Models\User;
 use Database\Seeders\EnterpriseStatusSeeder;
 use Database\Seeders\EnterpriseTypeSeeder;
@@ -75,11 +76,55 @@ class ProjectListOrderAndClientCreateButtonTest extends TestCase
         $response->assertOk();
         $response->assertSee(route('project.create').'?enterprise_id='.$client->id, false);
         $response->assertSee('Ingresar proyecto', false);
+        $response->assertSee(
+            'Creado el '.$client->created_at->format('d/m/Y H:i'),
+            false,
+        );
+        $response->assertDontSee('Detailed client information', false);
         $response->assertDontSee(__('Create').' '.__('Project'), false);
         $response->assertSeeInOrder([
             'Proyecto Nuevo',
             'Proyecto Antiguo',
         ]);
+    }
+
+    public function test_client_project_rows_leave_missing_values_blank(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create();
+        $user->assignRole('admin');
+        $team = $user->ownedTeams()->first();
+        $user->forceFill(['current_team_id' => $team->id])->save();
+
+        $client = Enterprise::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => 'Cliente Sin Datos',
+            'type_id' => 1,
+            'status_id' => 1,
+        ]);
+
+        $project = Project::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'enterprise_id' => $client->id,
+            'name' => 'Proyecto Sin Datos',
+            'responsible_id' => $user->id,
+            'status_id' => ProjectStatus::STATUS_FINISHED,
+        ]);
+        $project->forceFill([
+            'date_start' => null,
+            'date_end' => null,
+            'created_at' => null,
+            'updated_at' => null,
+        ])->save();
+
+        $html = $this->actingAs($user)
+            ->get(route('client.show', $client->id))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertMatchesRegularExpression(
+            '/Proyecto Sin Datos<\/a>\s*<\/td>\s*<td class="text-muted small">\s*<\/td>\s*<td>[^<]*<\/td>\s*<td>\s*<\/td>/s',
+            $html,
+        );
     }
 
     public function test_project_create_preselects_enterprise_from_query_string(): void

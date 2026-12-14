@@ -88,7 +88,7 @@ class ManualInvoiceDocumentService
                 'total_amount' => $invoiceTotal,
                 'balance' => $invoiceBalance,
                 'currency_id' => $currencyId,
-                'status' => $isCreditNote ? 4 : 2,
+                'status' => $isCreditNote ? 4 : ($isDraft ? 9 : 2),
                 'source_provider' => 'manual',
             ]);
 

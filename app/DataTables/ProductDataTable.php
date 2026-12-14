@@ -256,7 +256,7 @@ class ProductDataTable extends DataTable
                 ->searchable(true),
             Column::make('price')
                 ->title(__('Price'))
-                ->className('text-center')
+                ->className('text-end')
                 ->addClass('min-phone')
                 ->orderable(true),
             Column::computed('status')

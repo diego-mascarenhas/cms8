@@ -12,6 +12,18 @@ class TeamSnapshot extends Model
 
     public const TYPE_MAILER_STATS = 'mailer.stats';
 
+    public const TYPE_GROWHIT_SIMULATION = 'growhit.game.v1';
+
+    public const TYPE_GROWHIT_CHAT = 'growhit.chat.v1';
+
+    public const TYPE_GROWHIT_CAFE = 'growhit.cafe.v1';
+
+    public const TYPE_GROWHIT_AGENT = 'growhit.agent.v1';
+
+    public const TYPE_GROWHIT_DEPARTMENT = 'growhit.department.v1';
+
+    public const TYPE_GROWHIT_AVATAR = 'growhit.avatar.v1';
+
     protected $fillable = [
         'team_id',
         'type',

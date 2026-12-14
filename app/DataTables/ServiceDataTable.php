@@ -2,7 +2,9 @@
 
 namespace App\DataTables;
 
+use App\Models\Enterprise;
 use App\Models\Service;
+use App\Models\ServiceSync;
 use App\Support\DataTableFormatter;
 use Illuminate\Database\Eloquent\Builder as QueryBuilder;
 use Illuminate\Support\Facades\Auth;
@@ -14,6 +16,9 @@ use Yajra\DataTables\Services\DataTable;
 
 class ServiceDataTable extends DataTable
 {
+    /** @var array<string, Enterprise|null> */
+    private array $enterprisesByStripeCustomer = [];
+
     /**
      * Build the DataTable class.
      *
@@ -24,11 +29,23 @@ class ServiceDataTable extends DataTable
         $table = (new EloquentDataTable($query));
 
         // Add action column (blade view will handle policy-based permissions)
-        $table = $table->addColumn('action', 'service.action');
+        $table = $table->addColumn('action', function ($service)
+        {
+            $linkedEnterprise = $this->enterpriseAlreadyLinkedToSubscription($service);
+            $enterprise = $linkedEnterprise ?? $service->client;
+
+            return view('service.action', [
+                'id' => $service->id,
+                'subscription_id' => $service->subscription_id,
+                'enterpriseId' => $enterprise?->id,
+                'enterpriseName' => $enterprise?->name,
+                'subscriptionAlreadyLinked' => $linkedEnterprise !== null,
+            ])->render();
+        });
 
         return $table
             ->setRowId('id')
-            ->rawColumns(['name', 'action', 'status', 'operation_type', 'enterprise_id'])
+            ->rawColumns(['name', 'action', 'status', 'operation_type', 'enterprise_id', 'subscription'])
             ->addColumn('operation_type', function ($data)
             {
                 if ($data->operation == 'buy')
@@ -71,6 +88,42 @@ class ServiceDataTable extends DataTable
                 $query->whereHas('category', function ($q) use ($keyword)
                 {
                     $q->whereRaw('name LIKE ?', ["%{$keyword}%"]);
+                });
+            })
+            ->addColumn('subscription', function ($data)
+            {
+                $sync = $data->serviceSync;
+                if ($sync === null)
+                {
+                    return '<span class="text-muted">Sin suscripción</span>';
+                }
+
+                $name = e($sync->clientFacingName());
+
+                return '<span class="d-inline-block text-truncate" style="max-width:16rem" title="'.$name.'">'.$name.'</span>';
+            })
+            ->filterColumn('subscription', function ($query, $keyword)
+            {
+                $query->where(function ($builder) use ($keyword)
+                {
+                    if (str_contains(mb_strtolower($keyword), 'sin suscrip'))
+                    {
+                        $builder->orWhereNull('services.subscription_id');
+                    }
+
+                    $builder->orWhereHas('serviceSync', function ($sync) use ($keyword)
+                    {
+                        $like = '%'.$keyword.'%';
+                        if (DB::getDriverName() === 'pgsql')
+                        {
+                            $sync->where('plan_name', 'ilike', $like)
+                                ->orWhere('stripe_id', 'ilike', $like);
+                        } else
+                        {
+                            $sync->where('plan_name', 'like', $like)
+                                ->orWhere('stripe_id', 'like', $like);
+                        }
+                    });
                 });
             })
             ->orderColumn('category_id', function ($query, $direction)
@@ -158,6 +211,27 @@ class ServiceDataTable extends DataTable
             });
     }
 
+    private function enterpriseAlreadyLinkedToSubscription(Service $service): ?Enterprise
+    {
+        $sync = $service->serviceSync;
+        if (! $sync instanceof ServiceSync || ! filled($sync->customer_id) || $sync->team_id === null)
+        {
+            return null;
+        }
+
+        $key = $sync->team_id.'|'.$sync->customer_id;
+        if (! array_key_exists($key, $this->enterprisesByStripeCustomer))
+        {
+            $this->enterprisesByStripeCustomer[$key] = Enterprise::query()
+                ->where('team_id', $sync->team_id)
+                ->where('code', $sync->customer_id)
+                ->whereNull('deleted_at')
+                ->first();
+        }
+
+        return $this->enterprisesByStripeCustomer[$key];
+    }
+
     public function query(Service $model): QueryBuilder
     {
         $user = Auth::user();
@@ -183,6 +257,7 @@ class ServiceDataTable extends DataTable
                 'client',
                 'category',
                 'currency',
+                'serviceSync',
             ])
             ->whereHas('client', function ($query) use ($user)
             {
@@ -200,6 +275,15 @@ class ServiceDataTable extends DataTable
             $query->where('services.status', (int) $statusFilter);
         }
 
+        $subscriptionFilter = (string) request()->input('subscription_filter', '');
+        if ($subscriptionFilter === 'linked')
+        {
+            $query->whereNotNull('services.subscription_id');
+        } elseif ($subscriptionFilter === 'unlinked')
+        {
+            $query->whereNull('services.subscription_id');
+        }
+
         return $query;
     }
 
@@ -207,6 +291,7 @@ class ServiceDataTable extends DataTable
     {
         $statusLabel = e(__('Status'));
         $allLabel = e(__('All'));
+        $subscriptionLabel = e('Suscripción');
         $initComplete = "function () {
     var api = this.api();
     var f = jQuery('#service-table_filter');
@@ -214,9 +299,10 @@ class ServiceDataTable extends DataTable
     f.addClass('d-flex flex-wrap align-items-center justify-content-between column-gap-3 row-gap-2');
     if (! jQuery('#service-filter-status').length) {
         f.prepend(
-            '<div class=\"d-inline-flex align-items-center flex-shrink-0\">' +
-            '<label for=\"service-filter-status\" class=\"form-label mb-0 me-2 text-nowrap\">{$statusLabel}</label>' +
-            '<select id=\"service-filter-status\" class=\"form-select form-select-sm\" style=\"min-width:12rem;max-width:14rem;\">' +
+            '<div id=\"service-table-filters\" class=\"d-flex flex-wrap align-items-center gap-3 text-start\">' +
+            '<div class=\"d-inline-flex align-items-center gap-1\">' +
+            '<label for=\"service-filter-status\" class=\"form-label mb-0 text-nowrap small\">{$statusLabel}</label>' +
+            '<div class=\"position-relative\" style=\"width:11rem\"><select id=\"service-filter-status\" class=\"form-select form-select-sm\">' +
             '<option value=\"all\">{$allLabel}</option>' +
             '<option value=\"1\">Suspendido</option>' +
             '<option value=\"2\">Suspender</option>' +
@@ -226,13 +312,35 @@ class ServiceDataTable extends DataTable
             '<option value=\"6\">Migrando</option>' +
             '<option value=\"7\">Delegar</option>' +
             '<option value=\"8\">Analizar</option>' +
-            '</select></div>'
+            '</select></div></div>' +
+            '<div class=\"d-inline-flex align-items-center gap-1\">' +
+            '<label for=\"service-filter-subscription\" class=\"form-label mb-0 text-nowrap small\">{$subscriptionLabel}</label>' +
+            '<div class=\"position-relative\" style=\"width:12rem\"><select id=\"service-filter-subscription\" class=\"form-select form-select-sm\">' +
+            '<option value=\"\">Todas</option>' +
+            '<option value=\"linked\">Con suscripción</option>' +
+            '<option value=\"unlinked\">Sin suscripción</option>' +
+            '</select></div></div></div>'
         );
     }
-    f.find('label').addClass('ms-auto mb-0');
-    jQuery('#service-filter-status').off('change.serviceStatus').on('change.serviceStatus', function () {
+    f.find('input[type=\"search\"]').closest('label').addClass('ms-auto mb-0 flex-shrink-0 text-nowrap');
+    var serviceFilters = jQuery('#service-filter-status, #service-filter-subscription');
+    serviceFilters.off('change.serviceFilters').on('change.serviceFilters', function () {
         api.ajax.reload();
     });
+    if (jQuery.fn.select2) {
+        serviceFilters.each(function () {
+            var select = jQuery(this);
+            if (select.hasClass('select2-hidden-accessible')) {
+                return;
+            }
+            select.select2({
+                width: '100%',
+                minimumResultsForSearch: Infinity,
+                dropdownAutoWidth: true,
+                dropdownParent: select.parent()
+            });
+        });
+    }
 }";
 
         $columns = $this->getColumns();
@@ -249,7 +357,7 @@ class ServiceDataTable extends DataTable
             ->columns($columns)
             ->minifiedAjax(
                 '',
-                "data.status_filter = ($('#service-filter-status').val() || '4');",
+                "data.status_filter = (jQuery('#service-filter-status').val() || '4'); data.subscription_filter = (jQuery('#service-filter-subscription').val() || '');",
             )
             ->dom('frtip')
             ->responsive(true)
@@ -277,6 +385,10 @@ class ServiceDataTable extends DataTable
             Column::computed('operation_type')->title('')->width(5)->className('text-center'),
             Column::make('enterprise_id')->title(__('Client')),
             Column::make('category_id')->title(__('Category')),
+            Column::computed('subscription')
+                ->title('Suscripción')
+                ->searchable(true)
+                ->orderable(false),
             Column::computed('calculated_price')->title(__('Price'))->className('text-center')->searchable(false)->orderable(false),
             Column::make('next_billing')->title(__('Próxima'))->className('text-center'),
             Column::make('status')->title(__('Status'))->className('text-center'),

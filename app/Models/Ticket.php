@@ -45,6 +45,17 @@ class Ticket extends Model implements HasMedia
         });
     }
 
+    public function scopeForApiViewer(Builder $query, Team $team, User $user): Builder
+    {
+        $query->where('team_id', $team->id);
+        if ($user->currentAccessToken()?->name === 'Revision Alpha Portal')
+        {
+            $query->where('user_id', $user->id);
+        }
+
+        return $query;
+    }
+
     public function team()
     {
         return $this->belongsTo(Team::class);

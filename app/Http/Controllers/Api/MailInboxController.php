@@ -42,7 +42,8 @@ class MailInboxController extends Controller
         $page = (int) ($validated['page'] ?? 1);
         $perPage = (int) ($validated['per_page'] ?? MailInboxService::PER_PAGE);
 
-        $paginator = $this->mailInbox->paginateFlat($team, $folder, $search, $page);
+        $viewer = $request->routeIs('api.growhit-game.emails') ? $request->user() : null;
+        $paginator = $this->mailInbox->paginateFlat($team, $folder, $search, $page, $viewer);
         $paginator->setPath($request->url());
         $paginator->appends($request->query());
 
@@ -54,7 +55,7 @@ class MailInboxController extends Controller
         return response()->json([
             'success' => true,
             'data' => $items,
-            'folder_counts' => $this->mailInbox->folderCounts($team),
+            'folder_counts' => $this->mailInbox->folderCounts($team, $viewer),
             'pagination' => [
                 'current_page' => $paginator->currentPage(),
                 'last_page' => $paginator->lastPage(),

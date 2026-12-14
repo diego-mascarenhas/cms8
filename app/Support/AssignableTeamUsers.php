@@ -48,7 +48,11 @@ class AssignableTeamUsers
 
                 return is_string($pivotRole) && in_array($pivotRole, self::ROLES, true);
             })
-            ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
+            ->unique('id')
+            ->sortBy([
+                fn (User $teamUser): int => ($ownerId > 0 && (int) $teamUser->id === $ownerId) ? 0 : 1,
+                fn (User $teamUser): string => mb_strtolower($teamUser->name),
+            ])
             ->values();
     }
 

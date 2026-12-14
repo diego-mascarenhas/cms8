@@ -1992,6 +1992,7 @@
     "Total Income": "Ingresos Totales",
     "Total Purchases": "Compras Totales",
     "Total Sales": "Ventas Totales",
+    "Annual average": "Promedio anual",
     "Totals converted to :currency using team reporting currency.": "Totales convertidos a :currency según la moneda de informes del equipo.",
     "Totals could not be converted to :currency. Missing rates:": "No se pudieron convertir los totales a :currency. Faltan tasas:",
     "Total spend": "Gasto total",

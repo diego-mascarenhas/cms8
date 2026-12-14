@@ -13,7 +13,7 @@ class PaidAdVideoComposer
     public const HEIGHT = 1920;
 
     /**
-     * @param  array<int, array{image: string, audio: string, caption: string}>  $scenes
+     * @param  array<int, array{image: string, video?: string, audio: string, caption: string}>  $scenes
      */
     public function compose(array $scenes, string $outputPath): void
     {
@@ -64,26 +64,32 @@ class PaidAdVideoComposer
     }
 
     /**
-     * @param  array{image: string, audio: string, caption: string}  $scene
+     * @param  array{image: string, video?: string, audio: string, caption: string}  $scene
      * @return array<int, string>
      */
     public function segmentArguments(array $scene, string $captionPath, string $output): array
     {
+        $animated = isset($scene['video']);
+        $background = '[0:v]scale='.self::WIDTH.':'.self::HEIGHT.':force_original_aspect_ratio=increase,crop='.self::WIDTH.':'.self::HEIGHT.',setsar=1,fps=30';
+        if ($animated)
+        {
+            $background .= ',tpad=stop_mode=clone:stop=-1';
+        }
+
         return [
             $this->binary(),
             '-y',
-            '-framerate', '30',
-            '-loop', '1',
-            '-i', $scene['image'],
+            ...($animated ? [] : ['-framerate', '30', '-loop', '1']),
+            '-i', $scene['video'] ?? $scene['image'],
             '-i', $scene['audio'],
             '-framerate', '30',
             '-loop', '1',
             '-i', $captionPath,
-            '-filter_complex', '[0:v]scale='.self::WIDTH.':'.self::HEIGHT.':force_original_aspect_ratio=increase,crop='.self::WIDTH.':'.self::HEIGHT.',fps=30[bg];[bg][2:v]overlay=0:H-h:format=auto[v]',
+            '-filter_complex', $background.'[bg];[bg][2:v]overlay=0:H-h:format=auto[v]',
             '-map', '[v]',
             '-map', '1:a',
             '-c:v', 'libx264',
-            '-tune', 'stillimage',
+            ...($animated ? [] : ['-tune', 'stillimage']),
             '-pix_fmt', 'yuv420p',
             '-c:a', 'aac',
             '-b:a', '160k',

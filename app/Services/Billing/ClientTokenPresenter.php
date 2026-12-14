@@ -68,15 +68,17 @@ class ClientTokenPresenter
 
     public function costCents(int $promptTokens, int $completionTokens, ?string $model, DateTimeInterface|string|null $on = null): int
     {
-        $match = $this->catalog->find($this->billingModel($model));
-        $fx = TokenBillingRateService::usdToDisplay($on);
+        return (int) round($this->costUsd($promptTokens, $completionTokens, $model) * TokenBillingRateService::usdToDisplay($on) * 100);
+    }
 
+    public function costUsd(int $promptTokens, int $completionTokens, ?string $model): float
+    {
+        $match = $this->catalog->find($this->billingModel($model));
         $match ??= $this->catalog->find('claude-haiku-4.5');
         $promptRate = is_array($match) ? (float) ($match['prompt_per_million'] ?? 1) : 1.0;
         $completionRate = is_array($match) ? (float) ($match['completion_per_million'] ?? 5) : 5.0;
-        $usd = ($promptTokens / 1_000_000) * $promptRate
-            + ($completionTokens / 1_000_000) * $completionRate;
 
-        return (int) round($usd * $fx * 100);
+        return ($promptTokens / 1_000_000) * $promptRate
+            + ($completionTokens / 1_000_000) * $completionRate;
     }
 }

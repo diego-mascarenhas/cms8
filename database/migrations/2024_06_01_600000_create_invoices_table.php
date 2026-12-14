@@ -40,6 +40,8 @@ return new class extends Migration
             $table->index('source_provider');
             $table->index('source_reference_id');
             $table->unique(['source_provider', 'source_reference_id'], 'invoices_source_provider_reference_unique');
+            $table->index(['team_id', 'date']);
+            $table->index('enterprise_id');
         });
     }
 

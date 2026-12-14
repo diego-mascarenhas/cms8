@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Services\PaidAds\GrokImagineVideoService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -26,6 +27,7 @@ class GeneratePaidAdVideoRequest extends FormRequest
             'scenes.*.caption' => ['required', 'string', 'min:2', 'max:80'],
             'scenes.*.spoken' => ['required', 'string', 'min:8', 'max:240'],
             'scenes.*.visual' => ['required', 'string', 'min:10', 'max:400'],
+            'scenes.*.motion' => ['sometimes', 'boolean', Rule::when(! GrokImagineVideoService::available(), 'declined')],
         ];
     }
 
@@ -44,6 +46,8 @@ class GeneratePaidAdVideoRequest extends FormRequest
             'scenes.*.spoken.min' => __('La frase de la voz es demasiado corta.'),
             'scenes.*.visual.required' => __('Cada escena necesita una descripción del plano.'),
             'scenes.*.visual.min' => __('La descripción del plano es demasiado corta.'),
+            'scenes.*.motion.boolean' => __('Indicá si querés animar la escena.'),
+            'scenes.*.motion.declined' => __('Grok Imagine no está configurado. Desactivá el movimiento para continuar.'),
         ];
     }
 }

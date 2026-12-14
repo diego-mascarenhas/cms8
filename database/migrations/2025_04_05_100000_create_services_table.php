@@ -40,6 +40,12 @@ return new class extends Migration
             $table->foreign('enterprise_id')->references('id')->on('enterprises')
                 ->onUpdate('cascade')
                 ->onDelete('cascade');
+
+            $table->index('subscription_id');
+            $table->index('enterprise_id');
+            $table->index('category_id');
+            $table->index('status');
+            $table->index('next_billing');
         });
 
         Schema::table('domains', function (Blueprint $table)

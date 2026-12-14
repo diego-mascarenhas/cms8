@@ -45,6 +45,7 @@ class AiCompletionService
             throw new RuntimeException(__('El módulo de IA no es válido.'));
         }
 
+        app(\App\Services\Billing\AiWallet::class)->assertCanSpend($team->id);
         $serviceName = trim((string) $service);
         if ($serviceName === '')
         {

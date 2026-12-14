@@ -7,6 +7,7 @@ use App\Helpers\Helpers;
 use App\Models\Team;
 use App\Models\TeamBillingRate;
 use App\Models\TeamUsageInvoiceAdjustment;
+use App\Services\Billing\AiWallet;
 use App\Services\Billing\ClientTokenPresenter;
 use App\Support\TeamUsageInvoiceFrequency;
 use Carbon\Carbon;
@@ -543,6 +544,8 @@ final class TeamBillingUsageSummaryService
         $tokenBilledCents = array_key_exists('totalBilledAmountCents', $stats)
             ? (int) $stats['totalBilledAmountCents']
             : $this->tokens->costCents($billedTokens, 0, null, $asOf);
+        $covered = app(AiWallet::class)->covered($team->id, $from, $to, $asOf);
+        $tokenBilledCents = max(0, $tokenBilledCents - ($covered['tokens'] ?? 0));
         $tokenMarkupCents = max(0, $tokenBilledCents - $tokenCostCents);
         $tokensByModule = $this->tokensByModule($stats['byModule'] ?? [], $realTokens, $billedTokens, $asOf);
 
@@ -562,7 +565,11 @@ final class TeamBillingUsageSummaryService
         $transcriptionCents = TokenBillingRateService::toDisplayCents((int) $transcription['our_amount_cents'], (string) ($transcription['currency'] ?? $currency), $asOf);
         $recognitionCents = TokenBillingRateService::toDisplayCents((int) $recognition['our_amount_cents'], (string) ($recognition['currency'] ?? $currency), $asOf);
         $voiceCents = TokenBillingRateService::toDisplayCents((int) $paidAds['voice_amount_cents'], (string) ($paidAds['currency'] ?? $currency), $asOf);
-        $videoCents = TokenBillingRateService::toDisplayCents((int) $paidAds['video_amount_cents'], (string) ($paidAds['currency'] ?? $currency), $asOf);
+        $videoCents = TokenBillingRateService::toDisplayCents((int) $paidAds['video_amount_cents'], (string) config('humano_pricing.paid_ad_video_billing.currency', 'USD'), $asOf);
+        $transcriptionCents = max(0, $transcriptionCents - ($covered['transcription'] ?? 0));
+        $recognitionCents = max(0, $recognitionCents - ($covered['recognition'] ?? 0));
+        $voiceCents = max(0, $voiceCents - ($covered['voice'] ?? 0));
+        $videoCents = max(0, $videoCents - ($covered['video'] ?? 0));
 
         $costCents = $tokenCostCents;
         $billedCents = $tokenBilledCents

@@ -49,21 +49,21 @@ $configData = Helper::appClasses();
             </span>
             @enderror
           </div>
-          <div class="mb-3 form-password-toggle">
-            <div class="d-flex justify-content-between">
+          <div class="mb-3 form-password-toggle d-flex flex-column">
+            <div class="input-group input-group-merge order-2 @error('password') is-invalid @enderror">
+              <input type="password" id="login-password" class="form-control @error('password') is-invalid @enderror" name="password" placeholder="&#xb7;&#xb7;&#xb7;&#xb7;&#xb7;&#xb7;&#xb7;&#xb7;&#xb7;&#xb7;&#xb7;&#xb7;" aria-describedby="password" />
+              <span class="input-group-text cursor-pointer"><i class="ti ti-eye-off"></i></span>
+            </div>
+            <div class="d-flex justify-content-between order-1">
               <label class="form-label" for="login-password">{{ __('auth.login.password') }}</label>
               @if (Route::has('password.request'))
-              <a href="{{ route('password.request') }}">
+              <a href="{{ route('password.request') }}" tabindex="-1">
                 <small>{{ __('auth.login.forgot_password') }}</small>
               </a>
               @endif
             </div>
-            <div class="input-group input-group-merge @error('password') is-invalid @enderror">
-              <input type="password" id="login-password" class="form-control @error('password') is-invalid @enderror" name="password" placeholder="&#xb7;&#xb7;&#xb7;&#xb7;&#xb7;&#xb7;&#xb7;&#xb7;&#xb7;&#xb7;&#xb7;&#xb7;" aria-describedby="password" />
-              <span class="input-group-text cursor-pointer"><i class="ti ti-eye-off"></i></span>
-            </div>
             @error('password')
-            <span class="invalid-feedback" role="alert">
+            <span class="invalid-feedback order-3" role="alert">
               <span class="fw-medium">{{ $message }}</span>
             </span>
             @enderror
@@ -82,7 +82,7 @@ $configData = Helper::appClasses();
         @if (Route::has('register') && config('custom.custom.showRegister'))
         <p class="text-center">
           <span>{{ __('auth.login.new_platform') }}</span>
-          <a href="{{ Route::has('pricing') ? route('pricing') : route('register') }}">
+          <a href="{{ Route::has('pricing') ? route('pricing') : route('register') }}" tabindex="-1">
             <span>{{ __('auth.login.create_account') }}</span>
           </a>
         </p>

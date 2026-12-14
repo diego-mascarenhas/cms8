@@ -136,6 +136,7 @@ class ClientDataTableSearchNormalizationTest extends TestCase
             ->get(route('empresas.show', $archived->id))
             ->assertOk()
             ->assertSee('Esta empresa está archivada.')
+            ->assertSee('ti-alert-triangle', false)
             ->assertSee('DOA');
 
         $this->actingAs($this->user)
@@ -145,10 +146,15 @@ class ClientDataTableSearchNormalizationTest extends TestCase
         $this->actingAs($this->user)
             ->get(route('empresas.show', $keeper->id))
             ->assertOk()
-            ->assertSeeInOrder([
-                route('client.destroy', $keeper->id),
-                route('client.edit', $keeper->id),
-            ]);
+            ->assertDontSee('modalArchiveEnterprise', false)
+            ->assertSee(route('client.edit', $keeper->id), false);
+
+        $this->actingAs($this->user)
+            ->get(route('client.edit', $keeper->id))
+            ->assertOk()
+            ->assertSee('data-bs-target="#modalArchiveEnterprise"', false)
+            ->assertSee(route('client.destroy', $keeper->id), false)
+            ->assertSee('Deja de aparecer en el listado.', false);
 
         $this->actingAs($this->user)
             ->delete(route('client.destroy', $keeper->id), [], ['Accept' => 'text/html'])

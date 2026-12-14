@@ -47,6 +47,13 @@ Schedule::command('stripe:suspend-overdue')
     ->daily()
     ->at('03:00');
 
+Schedule::command('ai-wallet:grant-monthly')
+    ->dailyAt('00:10')
+    ->timezone('Europe/Madrid')
+    ->name('ai-wallet-monthly-free')
+    ->description('Top up team AI wallets to their free monthly credit floor')
+    ->withoutOverlapping();
+
 Schedule::command('billing:issue-usage-invoice-drafts')
     ->dailyAt('13:00')
     ->timezone('Europe/Madrid')
