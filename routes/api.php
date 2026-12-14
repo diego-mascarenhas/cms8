@@ -120,9 +120,6 @@ Route::middleware('auth.api')->get('/user', function (Request $request)
     return $request->user();
 });
 
-Route::post('growhit-game/credits/webhook', [\App\Http\Controllers\Api\GrowhitCreditController::class, 'webhook'])
-    ->name('api.growhit-game.credits.webhook');
-
 Route::prefix('embed/demo')->middleware('throttle:60,1')->group(function ()
 {
     Route::get('calendar', [LandingEmbedDemoController::class, 'calendar']);

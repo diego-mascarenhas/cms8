@@ -6,12 +6,29 @@ use App\Enums\EmailPlan;
 use App\Jobs\ProcessStripeInvoiceWebhookJob;
 use App\Models\Team;
 use App\Services\AffiliateCommissionRecorder;
+use App\Services\Billing\GrowhitAiCreditCheckout;
 use App\Services\Stripe\SlaAcceptanceFromStripeSubscriptionPersister;
 use Laravel\Cashier\Http\Controllers\WebhookController as CashierController;
 use Symfony\Component\HttpFoundation\Response;
 
 class StripeWebhookController extends CashierController
 {
+    /**
+     * Credit Growhit AI packs purchased via Checkout (one-time payment).
+     */
+    protected function handleCheckoutSessionCompleted(array $payload): Response
+    {
+        return $this->creditGrowhitCheckout($payload);
+    }
+
+    /**
+     * Credit Growhit AI packs when async checkout payment succeeds.
+     */
+    protected function handleCheckoutSessionAsyncPaymentSucceeded(array $payload): Response
+    {
+        return $this->creditGrowhitCheckout($payload);
+    }
+
     /**
      * Import new Stripe invoices as soon as they exist (before payment).
      */
@@ -235,5 +252,15 @@ class StripeWebhookController extends CashierController
         }
 
         ProcessStripeInvoiceWebhookJob::dispatch($invoice, $eventType);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function creditGrowhitCheckout(array $payload): Response
+    {
+        app(GrowhitAiCreditCheckout::class)->handle($payload);
+
+        return new Response('Webhook Handled', 200);
     }
 }

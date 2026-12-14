@@ -99,6 +99,8 @@ return [
                 'https://growhit.net',
                 'https://www.growhit.net',
                 'https://admin.growhit.net',
+                'https://play.growhit.net',
+                'http://localhost:3020',
             ],
         ],
     ],
