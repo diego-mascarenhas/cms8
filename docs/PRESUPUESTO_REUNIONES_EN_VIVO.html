@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Presupuesto — Reuniones en vivo con IA</title>
+<style>
+    @page { margin: 1.8cm 1.8cm; }
+    body {
+        font-family: -apple-system, "Helvetica Neue", Arial, sans-serif;
+        color: #1f2937;
+        font-size: 10.5px;
+        line-height: 1.55;
+        max-width: 720px;
+        margin: 0 auto;
+    }
+    .report-header {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 24px;
+        border-bottom: 3px solid #4361f7;
+        padding-bottom: 10px;
+    }
+    .report-header img { height: 34px; flex-shrink: 0; }
+    h1 { font-size: 18px; color: #111827; margin: 0; }
+    .subtitle { font-size: 13px; color: #4b5563; margin: 8px 0 12px; font-weight: 600; }
+    .meta { color: #4b5563; margin: 2px 0; }
+    .meta strong { color: #111827; }
+    hr { border: none; border-top: 1px solid #e5e7eb; margin: 14px 0; }
+    h2 { font-size: 12.5px; color: #111827; margin: 16px 0 6px; }
+    ul { margin: 6px 0 8px 18px; padding: 0; }
+    li { margin: 3px 0; }
+    table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 8px 0 12px;
+    }
+    th, td {
+        text-align: left;
+        padding: 5px 8px;
+        border-bottom: 1px solid #e5e7eb;
+        vertical-align: top;
+    }
+    th {
+        background: #f3f4f6;
+        color: #374151;
+        font-size: 9.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+    }
+    td.num, th.num { text-align: right; white-space: nowrap; }
+    tr.total td {
+        font-weight: 700;
+        color: #111827;
+        border-top: 2px solid #4361f7;
+        border-bottom: none;
+        background: #f8faff;
+    }
+    .highlight {
+        background: #f8faff;
+        border-left: 3px solid #4361f7;
+        padding: 8px 12px;
+        margin: 10px 0;
+    }
+    .footer {
+        margin-top: 20px;
+        padding-top: 8px;
+        border-top: 1px solid #e5e7eb;
+        color: #9ca3af;
+        font-size: 9px;
+    }
+</style>
+</head>
+<body>
+
+<div class="report-header">
+    <h1>Presupuesto — Reuniones en vivo con IA</h1>
+    <img src="idoneo-logo.svg" alt="IDONEO">
+</div>
+<p class="subtitle">Sala de videollamada propia con transcripción, resúmenes por tema y aportes externos</p>
+
+<p class="meta"><strong>Fecha:</strong> 14 de diciembre de 2026</p>
+<p class="meta"><strong>Cliente:</strong> [Nombre del cliente]</p>
+<p class="meta"><strong>Alcance:</strong> reuniones tipo Meet / Teams / Zoom integradas en la plataforma, con inteligencia sobre lo que se habla</p>
+
+<h2>Qué incluye</h2>
+<table>
+    <thead>
+        <tr><th>#</th><th>Funcionalidad</th><th>Cómo funciona</th></tr>
+    </thead>
+    <tbody>
+        <tr><td>1</td><td>Identificar quién habla</td><td>Cada participante envía su propio audio; la transcripción queda asociada a su usuario o nombre de invitado, sin adivinar por la voz</td></tr>
+        <tr><td>2</td><td>Transcripción y mini-resúmenes en vivo</td><td>Texto en tiempo real (~150 ms) y un resumen breve cada 2–3 minutos en el panel lateral</td></tr>
+        <tr><td>3</td><td>Chat de la reunión</td><td>Los mensajes del chat entran en la misma línea de tiempo y en los resúmenes</td></tr>
+        <tr><td>4</td><td>Separación por temas</td><td>La IA detecta cada tema de la charla y guarda su síntesis, opiniones y conclusiones por separado; las conclusiones pueden convertirse en tareas</td></tr>
+        <tr><td>5</td><td>Aportes externos</td><td>Mensajes y audios de WhatsApp y un formulario en la página de la reunión se suman a la síntesis del tema correspondiente</td></tr>
+    </tbody>
+</table>
+
+<h2>Cálculo</h2>
+<p>Dirección e ingeniería senior <strong>120 €/h</strong> · colaborador middle <strong>60 €/h</strong> · tokens <strong>11 €/M</strong> entrada · <strong>55 €/M</strong> salida (MCP/TOON). Horas = ejecución necesaria por etapa. Tokens = contexto e inferencia por etapa.</p>
+
+<h2>1. Ingeniería senior — 38,00 h · 4.560,00 €</h2>
+<table>
+    <thead>
+        <tr><th>Etapa</th><th class="num">Horas</th><th class="num">Importe</th></tr>
+    </thead>
+    <tbody>
+        <tr><td>1. Servidor de videollamadas (LiveKit propio)</td><td class="num">2,00</td><td class="num">240,00 €</td></tr>
+        <tr><td>2. Base en la plataforma (datos, accesos, chat en tiempo real)</td><td class="num">5,00</td><td class="num">600,00 €</td></tr>
+        <tr><td>3. Sala de reunión (usuarios, invitados, video, chat)</td><td class="num">6,00</td><td class="num">720,00 €</td></tr>
+        <tr><td>4. Transcripción en vivo por participante</td><td class="num">8,00</td><td class="num">960,00 €</td></tr>
+        <tr><td>5. Mini-resúmenes y temas en vivo</td><td class="num">6,00</td><td class="num">720,00 €</td></tr>
+        <tr><td>6. Resumen final por tema y tareas</td><td class="num">3,00</td><td class="num">360,00 €</td></tr>
+        <tr><td>7. Aportes externos (WhatsApp y formulario)</td><td class="num">4,00</td><td class="num">480,00 €</td></tr>
+        <tr><td>8. Pruebas reales y puesta en producción</td><td class="num">4,00</td><td class="num">480,00 €</td></tr>
+        <tr class="total"><td>Total ingeniería senior</td><td class="num">38,00</td><td class="num">4.560,00 €</td></tr>
+    </tbody>
+</table>
+
+<h2>2. Colaborador middle — 77,00 h · 4.620,00 €</h2>
+<table>
+    <thead>
+        <tr><th>Etapa</th><th class="num">Horas</th><th class="num">Importe</th></tr>
+    </thead>
+    <tbody>
+        <tr><td>1. Servidor de videollamadas</td><td class="num">8,00</td><td class="num">480,00 €</td></tr>
+        <tr><td>2. Base en la plataforma</td><td class="num">8,00</td><td class="num">480,00 €</td></tr>
+        <tr><td>3. Sala de reunión</td><td class="num">16,00</td><td class="num">960,00 €</td></tr>
+        <tr><td>4. Transcripción en vivo</td><td class="num">12,00</td><td class="num">720,00 €</td></tr>
+        <tr><td>5. Mini-resúmenes y temas</td><td class="num">6,00</td><td class="num">360,00 €</td></tr>
+        <tr><td>6. Resumen final por tema</td><td class="num">5,00</td><td class="num">300,00 €</td></tr>
+        <tr><td>7. Aportes externos</td><td class="num">8,00</td><td class="num">480,00 €</td></tr>
+        <tr><td>8. Pruebas reales y puesta en producción</td><td class="num">14,00</td><td class="num">840,00 €</td></tr>
+        <tr class="total"><td>Total colaborador middle</td><td class="num">77,00</td><td class="num">4.620,00 €</td></tr>
+    </tbody>
+</table>
+
+<h2>3. Consumo de IA en el desarrollo — 370 M tokens · 6.023,60 €</h2>
+<table>
+    <thead>
+        <tr><th>Etapa</th><th class="num">Entrada</th><th class="num">Salida</th><th class="num">Importe</th></tr>
+    </thead>
+    <tbody>
+        <tr><td>1. Servidor de videollamadas</td><td class="num">13,2 M</td><td class="num">1,8 M</td><td class="num">244,20 €</td></tr>
+        <tr><td>2. Base en la plataforma</td><td class="num">39,6 M</td><td class="num">5,4 M</td><td class="num">732,60 €</td></tr>
+        <tr><td>3. Sala de reunión</td><td class="num">70,4 M</td><td class="num">9,6 M</td><td class="num">1.302,40 €</td></tr>
+        <tr><td>4. Transcripción en vivo</td><td class="num">66,0 M</td><td class="num">9,0 M</td><td class="num">1.221,00 €</td></tr>
+        <tr><td>5. Mini-resúmenes y temas</td><td class="num">44,0 M</td><td class="num">6,0 M</td><td class="num">814,00 €</td></tr>
+        <tr><td>6. Resumen final por tema</td><td class="num">26,4 M</td><td class="num">3,6 M</td><td class="num">488,40 €</td></tr>
+        <tr><td>7. Aportes externos</td><td class="num">39,6 M</td><td class="num">5,4 M</td><td class="num">732,60 €</td></tr>
+        <tr><td>8. Pruebas reales y puesta en producción</td><td class="num">26,4 M</td><td class="num">3,6 M</td><td class="num">488,40 €</td></tr>
+        <tr class="total"><td>Total consumo IA</td><td class="num">325,6 M</td><td class="num">44,4 M</td><td class="num">6.023,60 €</td></tr>
+    </tbody>
+</table>
+<table>
+    <thead>
+        <tr><th>Concepto</th><th class="num">Tokens</th><th class="num">Tarifa</th><th class="num">Importe</th></tr>
+    </thead>
+    <tbody>
+        <tr><td>Tokens de entrada</td><td class="num">325,6 M</td><td class="num">11 €/M</td><td class="num">3.581,60 €</td></tr>
+        <tr><td>Tokens de salida</td><td class="num">44,4 M</td><td class="num">55 €/M</td><td class="num">2.442,00 €</td></tr>
+        <tr class="total"><td>Total consumo IA</td><td class="num">370,0 M</td><td class="num"></td><td class="num">6.023,60 €</td></tr>
+    </tbody>
+</table>
+<p>La sala de reunión y la transcripción en vivo concentran el consumo: son piezas nuevas con audio en tiempo real y varias integraciones.</p>
+
+<h2>4. Optimización MCP + TOON</h2>
+<table>
+    <thead>
+        <tr><th></th><th class="num">Tokens</th><th class="num">Coste est. IA</th></tr>
+    </thead>
+    <tbody>
+        <tr><td>Sin optimización</td><td class="num">~710 M</td><td class="num">~11.550 €</td></tr>
+        <tr><td>Con MCP propio + TOON</td><td class="num">370,0 M</td><td class="num">6.023,60 €</td></tr>
+        <tr class="total"><td>Ahorro trasladado al cliente</td><td class="num"></td><td class="num">~5.525 €</td></tr>
+    </tbody>
+</table>
+
+<h2>Resumen del desarrollo</h2>
+<table>
+    <thead>
+        <tr><th>Concepto</th><th class="num">Importe</th></tr>
+    </thead>
+    <tbody>
+        <tr><td>38,00 h ingeniería senior</td><td class="num">4.560,00 €</td></tr>
+        <tr><td>77,00 h colaborador middle</td><td class="num">4.620,00 €</td></tr>
+        <tr><td>Consumo IA (370,0 M tokens)</td><td class="num">6.023,60 €</td></tr>
+        <tr class="total"><td>Total proyecto completo</td><td class="num">15.203,60 €</td></tr>
+    </tbody>
+</table>
+
+<div class="highlight">
+    <strong>Opción por fases.</strong> Una primera versión usable (etapas 1 a 4 más un resumen final simple, sin separar por temas) se puede entregar antes: 23 h senior (2.760,00 €) + 50 h middle (3.000,00 €) + 230 M tokens (3.744,40 €) = <strong>9.504,40 €</strong>. Las etapas restantes se completan después.
+</div>
+
+<h2>5. Coste de uso por reunión</h2>
+<p>Se factura según el uso real, en US$ como el resto de servicios de IA de la plataforma. Referencia: reunión de 1 hora con 5 participantes.</p>
+<table>
+    <thead>
+        <tr><th>Concepto</th><th class="num">Tarifa</th><th class="num">Por reunión</th></tr>
+    </thead>
+    <tbody>
+        <tr><td>Transcripción en vivo (solo cuando alguien habla, ~60–70 min)</td><td class="num">0,096 US$/min</td><td class="num">5,76–6,72 US$</td></tr>
+        <tr><td>Mini-resúmenes, temas y resumen final</td><td class="num">según tokens</td><td class="num">1,30–2,86 US$</td></tr>
+        <tr><td>Aportes externos (referencia: 20 aportes)</td><td class="num">0,052 US$/aporte</td><td class="num">1,04 US$</td></tr>
+        <tr class="total"><td>Total por reunión de 1 hora</td><td class="num"></td><td class="num">8,10–10,62 US$</td></tr>
+    </tbody>
+</table>
+<p>Ejemplo: 20 reuniones de 1 hora al mes ≈ <strong>162–212 US$/mes</strong>.</p>
+
+<h2>6. Infraestructura mensual</h2>
+<table>
+    <thead>
+        <tr><th>Concepto</th><th class="num">Importe</th></tr>
+    </thead>
+    <tbody>
+        <tr><td>Servidor de videollamadas dedicado (LiveKit + transcripción) con mantenimiento</td><td class="num">178,00 €/mes</td></tr>
+    </tbody>
+</table>
+
+<h2>Fuera de presupuesto</h2>
+<ul>
+    <li>Grabación de video de las reuniones y su almacenamiento.</li>
+    <li>Separar a dos personas que hablan por el mismo micrófono (requiere una segunda transcripción de la grabación).</li>
+    <li>Apps móviles nativas (la sala funciona desde el navegador del móvil).</li>
+    <li>Integración con Google Meet, Teams o Zoom externos.</li>
+    <li>Iteraciones de diseño abiertas tras la entrega de cada etapa.</li>
+</ul>
+
+<h2>Entregables</h2>
+<ul>
+    <li>Servidor de videollamadas propio en producción.</li>
+    <li>Sala de reunión con video, chat, acceso de invitados y aviso de grabación (RGPD).</li>
+    <li>Transcripción en vivo identificando a cada participante.</li>
+    <li>Mini-resúmenes en vivo y resumen final separado por temas, con conclusiones y tareas.</li>
+    <li>Recepción de aportes por WhatsApp (texto y audio) y formulario, integrados en cada tema.</li>
+    <li>Registro del consumo de transcripción y tokens en la facturación del equipo.</li>
+</ul>
+
+<p class="footer">Presupuesto — Reuniones en vivo con IA · [Nombre del cliente] · 14 de diciembre de 2026 · 15.203,60 € + uso</p>
+
+</body>
+</html>
