@@ -26,6 +26,7 @@ class InvoiceImportService
         private readonly ExpenseSupplierService $suppliers,
         private readonly ManualInvoiceDocumentService $documents,
         private readonly TeamSnapshotService $snapshots,
+        private readonly GrowhitDepartmentService $departments,
     ) {}
 
     /**
@@ -39,7 +40,7 @@ class InvoiceImportService
         $import = InvoiceImport::query()->create([
             'team_id' => $team->id,
             'user_id' => $user->id,
-            'department_id' => $departmentId ?? $this->administrationDepartmentId($team),
+            'department_id' => $this->importDepartmentId($team, $departmentId),
             'status' => InvoiceImport::STATUS_QUEUED,
             'total' => count($files),
         ]);
@@ -300,25 +301,24 @@ class InvoiceImportService
         $this->snapshots->store($team->id, TeamSnapshot::TYPE_GROWHIT_AGENT, $payload, (string) $departmentId);
     }
 
-    private function administrationDepartmentId(Team $team): ?int
+    private function importDepartmentId(Team $team, ?int $departmentId): ?int
     {
-        $departments = EnterpriseDepartment::query()
-            ->where(function ($query) use ($team)
-            {
-                $query->where('team_id', $team->id)->orWhereNull('team_id');
-            })
-            ->orderByRaw('team_id is null')
-            ->orderBy('id')
-            ->get(['id', 'name']);
-
-        $match = $departments->first(function (EnterpriseDepartment $department): bool
+        $departments = $this->departments->catalog($team)->sortBy('shared');
+        if ($departmentId !== null)
         {
-            $name = Str::lower((string) $department->name);
+            abort_unless($departments->has($departmentId), 404);
+
+            return $departmentId;
+        }
+
+        $match = $departments->first(function (array $department): bool
+        {
+            $name = Str::lower($department['name']);
 
             return str_contains($name, 'administr') || str_contains($name, 'finanz') || str_contains($name, 'contab');
         });
 
-        return $match?->id ?? $departments->first()?->id;
+        return $match['id'] ?? null;
     }
 
     /**

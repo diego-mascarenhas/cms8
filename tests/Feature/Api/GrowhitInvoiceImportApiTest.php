@@ -96,6 +96,22 @@ class GrowhitInvoiceImportApiTest extends TestCase
             ->assertJsonPath('import.total', 2);
     }
 
+    public function test_invoice_import_does_not_route_to_a_disabled_department(): void
+    {
+        Queue::fake();
+        Storage::fake('local');
+        $user = $this->manager();
+        $department = EnterpriseDepartment::query()->create(['name' => 'Administración', 'color' => '#5ee7ba']);
+        EnterpriseDepartment::query()->create(['name' => 'Marketing', 'color' => '#ff8bb2']);
+        $scope = ['teamId' => $user->current_team_id, 'userId' => $user->id, 'confirmed' => true];
+        $this->postJson('/api/growhit-game/departments', $scope + ['departmentId' => $department->id, 'enabled' => false])->assertOk();
+        $url = '/api/growhit-game/operations/invoices/import?'.$this->scope($user);
+        $data = $scope + ['files' => [UploadedFile::fake()->create('invoice.pdf', 120, 'application/pdf')]];
+        $this->post($url, $data + ['departmentId' => $department->id], ['Accept' => 'application/json'])->assertNotFound();
+        $this->post($url, $data, ['Accept' => 'application/json'])->assertCreated();
+        $this->assertNull(InvoiceImport::query()->sole()->department_id);
+    }
+
     public function test_manual_draft_create_uses_status_nine(): void
     {
         $user = $this->manager();

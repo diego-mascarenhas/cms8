@@ -45,11 +45,16 @@ class GrowhitGameController extends Controller
         $user = $request->user();
         $team = EnsureGrowhitWorkspace::playableTeam($user);
         $staff = AssignableTeamUsers::forTeam($team);
+        $manageDepartments = $user->canManageTeam($team) && $user->hasAnyRole(['admin', 'root'])
+            && $user->can('create', EnterpriseDepartment::class) && $user->can('update', new EnterpriseDepartment);
+        $catalog = $this->departments->catalog($team, includeDisabled: $manageDepartments)
+            ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE);
+        $departments = $catalog->where('enabled', true);
         $processes = EnterpriseOrganization::query()
             ->where('team_id', $team->id)
+            ->whereIn('department_id', $departments->keys())
             ->orderBy('order')->orderBy('id')
             ->get(['id', 'department_id', 'name', 'responsible_id', 'time_allocation']);
-        $departments = $this->departments->catalog($team)->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)->values();
 
         $clients = ClientPolicy::getQueryFilter($user)(Enterprise::query()->clients())
             ->orderBy('name')->get(['id', 'name', 'responsible_id']);
@@ -72,7 +77,7 @@ class GrowhitGameController extends Controller
             'role' => $user->id === $team->user_id ? 'owner' : $user->roleOnTeam($team),
             'permissions' => [
                 'departments' => $user->can('viewAny', EnterpriseDepartment::class),
-                'manageDepartments' => $user->can('create', EnterpriseDepartment::class) && $user->can('update', new EnterpriseDepartment),
+                'manageDepartments' => $manageDepartments,
                 'projects' => true,
                 'roles' => $user->canManageTeam($team),
                 'finance' => $user->can('viewAny', Payment::class),
@@ -84,7 +89,8 @@ class GrowhitGameController extends Controller
                 'projects' => $projects->count(),
                 'orders' => Order::query()->where('team_id', $team->id)->count(),
             ],
-            'departments' => $departments,
+            'departments' => $departments->values(),
+            'disabledDepartments' => $catalog->where('enabled', false)->values(),
             'processes' => $processes,
             'people' => $staff->map(fn (User $member): array => [
                 'id' => $member->id,
@@ -138,7 +144,13 @@ class GrowhitGameController extends Controller
                 $department = new EnterpriseDepartment;
             }
 
-            $this->departments->save($team, $department, $request->safe()->only(['name', 'color', 'icon']));
+            if ($request->has('enabled'))
+            {
+                $this->departments->setEnabled($team, $department, $request->validated('enabled'));
+            } else
+            {
+                $this->departments->save($team, $department, $request->safe()->only(['name', 'color', 'icon']));
+            }
             $snapshot = $this->show($request);
 
             return $snapshot->setData(['departmentId' => $department->id] + $snapshot->getOriginalContent());
@@ -217,9 +229,10 @@ class GrowhitGameController extends Controller
         $tasks = $this->visibleTasks($team, $boards->all())->where('responsible_id', $user->id)
             ->with('status:id,name')->orderBy('due_date')->orderBy('id')
             ->get(['id', 'title', 'status_id', 'due_date', 'estimated_hours']);
+        $departments = $this->departments->catalog($team);
         $positions = EnterpriseOrganization::query()->where('team_id', $team->id)->where('responsible_id', $user->id)
+            ->whereIn('department_id', $departments->keys())
             ->orderBy('order')->get(['id', 'name', 'department_id']);
-        $departments = $this->departments->catalog($team, $positions->pluck('department_id')->unique()->values()->all());
 
         return response()->json([
             'team' => $team->only('id', 'name'), 'userId' => $user->id,

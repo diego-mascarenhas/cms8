@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\GrowhitDepartmentKey;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\PaidAds\GrokImagineVideoService;
@@ -14,11 +15,14 @@ use RuntimeException;
 
 class GrowhitVideoService
 {
-    public function requested(string $department, string $brief): bool
+    public function requested(string $department, string $brief, GrowhitDepartmentKey|string|null $key = null): bool
     {
         $brief = Str::lower(Str::ascii($brief));
+        $standard = $key instanceof GrowhitDepartmentKey ? $key : GrowhitDepartmentKey::tryFrom((string) $key);
+        $isMarketing = $standard === GrowhitDepartmentKey::Marketing
+            || preg_match('/\b(marketing|mercadotecnia|publicidad)\b/i', Str::ascii($department)) === 1;
 
-        return preg_match('/\b(marketing|mercadotecnia|publicidad)\b/i', Str::ascii($department)) === 1
+        return $isMarketing
             && preg_match('/\b(videos?|reels?|spots?|videoclips?)\b/', $brief) === 1
             && preg_match('/\b(publicitari[oa]s?|promocional(?:es)?|publicidad|anuncios?|pauta|campana|reels?|spots?|ads?)\b/', $brief) === 1;
     }

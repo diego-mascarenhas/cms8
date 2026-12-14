@@ -15,6 +15,7 @@ return new class extends Migration
         {
             $table->tinyIncrements('id');
             $table->foreignId('team_id')->nullable()->index()->constrained()->cascadeOnDelete();
+            $table->string('key', 40)->nullable()->unique();
             $table->string('name');
             $table->string('color');
             $table->string('icon', 32)->nullable();
