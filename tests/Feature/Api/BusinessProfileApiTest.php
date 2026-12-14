@@ -57,7 +57,9 @@ class BusinessProfileApiTest extends TestCase
             ->assertJsonPath('data.configured', false)
             ->assertJsonPath('data.business_name', null)
             ->assertJsonPath('data.logo', null)
-            ->assertJsonPath('data.images', []);
+            ->assertJsonPath('data.images', [])
+            ->assertJsonPath('data.completeness.percent', 0)
+            ->assertJsonPath('data.completeness.total', 6);
     }
 
     public function test_updates_public_fields_and_preserves_internal_keys(): void

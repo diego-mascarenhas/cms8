@@ -126,7 +126,7 @@ final class TeamApiUsageStatsService
             $tokens += BilledUsage::used($billed);
             $saved += $billed['tokens_saved'];
             $model = self::modelForLog($log, $billed);
-            $amount += $presenter->costCents($billed['prompt_tokens'], $billed['completion_tokens'], $model, $log->created_at);
+            $amount += $log->billed_usage['wallet_gross_cents'] ?? $presenter->costCents($billed['prompt_tokens'], $billed['completion_tokens'], $model, $log->created_at);
             $raw = $log->used_toon ? (int) $log->toon_tokens : (int) $log->json_tokens;
             if ($raw <= 0)
             {
@@ -146,7 +146,7 @@ final class TeamApiUsageStatsService
     /**
      * @return array{model: string|null, prompt_tokens: int, completion_tokens: int, tokens_saved: int}
      */
-    private static function billedUsageForLog(TokenUsageLog $log): array
+    public static function billedUsageForLog(TokenUsageLog $log): array
     {
         $stored = BilledUsage::read(is_array($log->billed_usage) ? $log->billed_usage : null);
         if ($stored !== null)
@@ -167,7 +167,7 @@ final class TeamApiUsageStatsService
     /**
      * @param  array{model: string|null, prompt_tokens: int, completion_tokens: int, tokens_saved: int}  $billed
      */
-    private static function modelForLog(TokenUsageLog $log, array $billed): ?string
+    public static function modelForLog(TokenUsageLog $log, array $billed): ?string
     {
         $model = trim((string) ($billed['model'] ?? ''));
         if ($model !== '')
@@ -340,7 +340,7 @@ final class TeamApiUsageStatsService
         {
             $billed = self::billedUsageForLog($log);
 
-            return $presenter->costCents(
+            return $log->billed_usage['wallet_gross_cents'] ?? $presenter->costCents(
                 $billed['prompt_tokens'],
                 $billed['completion_tokens'],
                 self::modelForLog($log, $billed),

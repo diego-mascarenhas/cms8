@@ -9,6 +9,7 @@ use App\Jobs\RunGrowhitAgent;
 use App\Models\EnterpriseOrganization;
 use App\Models\Team;
 use App\Models\TeamSnapshot;
+use App\Services\Billing\AiWallet;
 use App\Services\GrowhitDepartmentService;
 use App\Services\GrowhitVideoService;
 use App\Services\TeamSnapshotService;
@@ -62,6 +63,17 @@ class GrowhitAgentController extends Controller
             if ($action === 'answer' && $videos->isReview($data))
             {
                 $data = $videos->respond($data, $user, $manager, $request->validated('text'));
+                if ($data['state'] === 'queued')
+                {
+                    $wallet = app(AiWallet::class);
+                    if ($data['stage'] === 'production')
+                    {
+                        $wallet->assertVideo($team->id, $data['storyboard']);
+                    } else
+                    {
+                        $wallet->assertCanSpend($team->id);
+                    }
+                }
                 $row->update(['payload' => $data, 'captured_at' => now()]);
 
                 return $row;
@@ -99,6 +111,10 @@ class GrowhitAgentController extends Controller
                 abort_unless($active, 409);
             }
             $data['state'] = $action === 'cancel' ? 'cancelled' : 'queued';
+            if ($data['state'] === 'queued')
+            {
+                app(AiWallet::class)->assertCanSpend($team->id);
+            }
             $data['version']++;
             if (! $row)
             {

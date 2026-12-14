@@ -8,4 +8,9 @@
         {{ $primaryName }}
     </a>
     <small class="text-muted text-truncate" @if($subtitle !== '') title="{{ $subtitle }}" @endif>{!! $subtitle !== '' ? e($subtitle) : '&nbsp;' !!}</small>
+    @if(auth()->user()->canSeeCrossTeamUsageBilling())
+        <a class="small" href="{{ route('account.ai-wallet.edit', $account->id) }}">
+            <i class="ti ti-wallet ti-sm me-1"></i>Créditos IA
+        </a>
+    @endif
 </div>

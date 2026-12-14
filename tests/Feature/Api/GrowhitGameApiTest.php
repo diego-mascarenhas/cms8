@@ -13,6 +13,7 @@ use App\Models\Enterprise;
 use App\Models\EnterpriseDepartment;
 use App\Models\EnterpriseOrganization;
 use App\Models\Mailbox;
+use App\Models\Message;
 use App\Models\Module;
 use App\Models\Order;
 use App\Models\Product;
@@ -23,7 +24,9 @@ use App\Models\TaskStatus;
 use App\Models\TeamSnapshot;
 use App\Models\Ticket;
 use App\Models\User;
+use App\Services\GrowhitMailerService;
 use App\Services\InboxReplyTargetService;
+use App\Services\Mail\MailerNewsGenerationService;
 use App\Services\PaidAds\PaidAdVideoGenerationService;
 use App\Services\PaidAds\PaidAdVideoScriptService;
 use App\Services\UserResolverService;
@@ -166,6 +169,52 @@ class GrowhitGameApiTest extends TestCase
         $order->update(['payment_status' => 'cancelled']);
         $this->postJson($url, ['confirmed' => true, 'revision' => $updated['revision'], 'next' => 'packing'])->assertConflict();
         $this->getJson($base.$scope)->assertJsonCount(0, 'orders');
+    }
+
+    public function test_marketing_prepares_or_imports_a_mailer_draft_without_sending(): void
+    {
+        $user = $this->manager();
+        $team = $user->currentTeam;
+        $url = '/api/growhit-game/operations/mailer?gameUser='.$user->id.'&gameTeam='.$team->id;
+        $this->postJson($url, ['source' => 'import', 'url' => 'https://mailer.idoneo.dev/messages/9'])->assertUnprocessable();
+        $existing = Message::query()->create([
+            'name' => 'Novedades de abril', 'type_id' => 1, 'text' => 'Cuerpo', 'team_id' => $team->id, 'status_id' => 0,
+        ]);
+        $this->postJson($url, [
+            'confirmed' => true, 'source' => 'import', 'url' => 'https://mailer.idoneo.dev/messages/'.$existing->id.'/edit',
+        ])->assertOk()->assertJsonPath('id', $existing->id)
+            ->assertJsonPath('status', 'draft')
+            ->assertJsonPath('url', app(GrowhitMailerService::class)->editorUrl($existing->id));
+        $this->assertFalse($existing->refresh()->status_id);
+        $this->mock(MailerNewsGenerationService::class, function ($mock): void
+        {
+            $mock->shouldReceive('generate')->once()->andReturn([
+                'name' => 'Turnos de demo', 'text' => 'Agendá 20 minutos.', 'html' => '<p>Agendá</p>', 'css' => '',
+            ]);
+        });
+        $created = $this->postJson($url, [
+            'confirmed' => true, 'source' => 'create', 'goal_type' => 'newsletter', 'tone' => 'close',
+            'goal' => 'Conseguir turnos para una demo esta semana.',
+            'cta' => 'Agendar una demo',
+            'audience' => 'Dueños de pymes que anotan pedidos a mano.',
+            'offer' => 'Auditoría gratuita de 20 minutos para ordenar WhatsApp.',
+        ])->assertCreated()->json();
+        $this->assertSame('Turnos de demo', $created['name']);
+        $this->assertSame('draft', $created['status']);
+        $this->assertDatabaseHas('messages', [
+            'id' => $created['id'], 'team_id' => $team->id, 'status_id' => 0, 'name' => 'Turnos de demo',
+        ]);
+        $this->assertSame(0, Message::query()->where('id', $created['id'])->whereNotNull('started_at')->count());
+        $foreign = User::factory()->withPersonalTeam()->create();
+        $otherTeam = $foreign->ownedTeams()->firstOrFail();
+        $other = Message::withoutGlobalScope('team')->create([
+            'name' => 'Ajeno', 'type_id' => 1, 'text' => 'No', 'team_id' => $otherTeam->id, 'status_id' => 0,
+        ]);
+        $this->postJson($url, ['confirmed' => true, 'source' => 'import', 'url' => (string) $other->id])->assertNotFound();
+        $parser = app(GrowhitMailerService::class);
+        $this->assertSame(42, $parser->parseMessageId('https://simplemailer.online/messages/42'));
+        $this->assertSame(7, $parser->parseMessageId('7'));
+        $this->assertNull($parser->parseMessageId('https://play.growhit.net/ads/spots/foo'));
     }
 
     public function test_hidden_modules_remain_usable_without_changing_the_team_menu(): void
@@ -885,6 +934,38 @@ class GrowhitGameApiTest extends TestCase
             ->assertJsonPath('runs.0.video.url', $asset['url']);
     }
 
+    public function test_storyboard_author_can_explicitly_animate_selected_scenes_only(): void
+    {
+        config(['queue.default' => 'database', 'ai.providers.xai.key' => null]);
+        Queue::fake();
+        $owner = $this->manager();
+        $area = EnterpriseDepartment::query()->create(['name' => 'Marketing', 'color' => '#123456']);
+        $url = '/api/growhit-game/agents';
+        $scope = ['teamId' => $owner->current_team_id, 'userId' => $owner->id];
+        $base = $scope + ['departmentId' => $area->id, 'confirmed' => true];
+        $board = $this->storyboard('Producto');
+        $this->mock(PaidAdVideoScriptService::class)->shouldReceive('suggest')->once()->andReturn($board);
+        $this->postJson($url, $base + ['action' => 'start', 'version' => 0, 'text' => 'Prepará un spot publicitario'])->assertOk();
+        Queue::pushed(RunGrowhitAgent::class)->first()->handle();
+        $reply = $base + ['action' => 'answer', 'version' => 1];
+        $approval = 'APROBAR VIDEO CON MOVIMIENTO: 1,3';
+        $this->postJson($url, $reply + ['text' => $approval])->assertUnprocessable();
+
+        config(['ai.providers.xai.key' => 'test-key']);
+        $this->getJson($url.'?'.http_build_query($scope))->assertOk()
+            ->assertJsonPath('runs.0.question', fn (string $text): bool => str_contains($text, $approval));
+        foreach (['4', '1, 1', '1,', ''] as $selection)
+        {
+            $this->postJson($url, $reply + ['text' => 'APROBAR VIDEO CON MOVIMIENTO: '.$selection])->assertUnprocessable();
+        }
+        Queue::assertPushed(RunGrowhitAgent::class, 1);
+        $board['scenes'][0]['motion'] = true;
+        $board['scenes'][2]['motion'] = true;
+        $this->postJson($url, $reply + ['text' => $approval])->assertOk()
+            ->assertJsonPath('stage', 'production')->assertJsonPath('storyboard', $board);
+        Queue::assertPushed(RunGrowhitAgent::class, 2);
+    }
+
     public function test_storyboard_feedback_is_opt_in_scoped_and_cannot_start_video_production(): void
     {
         config(['queue.default' => 'database']);
@@ -918,6 +999,7 @@ class GrowhitGameApiTest extends TestCase
             ->assertJsonPath('runs.0.bubble', fn (string $value): bool => str_contains($value, 'voto'));
         $vote = $reply + ['userId' => $peer->id, 'version' => 2];
         $this->postJson($url, $vote + ['text' => 'APROBAR VIDEO'])->assertForbidden();
+        $this->postJson($url, $vote + ['text' => 'APROBAR VIDEO CON MOVIMIENTO: 1'])->assertForbidden();
         $this->postJson($url, $vote + ['text' => 'EN CONTRA'])->assertOk();
         $this->postJson($url, $vote + ['text' => 'A FAVOR'])->assertOk();
         $this->postJson($url, $vote + ['text' => 'Mejoraría el cierre'])->assertJsonCount(1, 'feedback')

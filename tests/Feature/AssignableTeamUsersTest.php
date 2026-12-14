@@ -31,7 +31,7 @@ class AssignableTeamUsersTest extends TestCase
             $this->markTestSkipped('Jetstream team features disabled.');
         }
 
-        $owner = User::factory()->withPersonalTeam()->create();
+        $owner = User::factory()->withPersonalTeam()->create(['name' => 'Zoe Owner']);
         $team = $owner->ownedTeams()->firstOrFail();
         $owner->forceFill(['current_team_id' => $team->id])->save();
         $owner->assignRole('admin');
@@ -49,9 +49,28 @@ class AssignableTeamUsersTest extends TestCase
         $this->assertTrue($assignable->contains('id', $owner->id));
         $this->assertTrue($assignable->contains('id', $staff->id));
         $this->assertFalse($assignable->contains('id', $foreignClient->id));
+        $this->assertSame($owner->id, $assignable->first()->id);
         $this->assertFalse(
             AssignableTeamUsers::optionsForTeam($team->fresh())->contains('AF Construcciones S.R.L.'),
         );
+    }
+
+    public function test_owner_counts_once_even_when_also_on_the_team_pivot(): void
+    {
+        if (! Features::hasTeamFeatures())
+        {
+            $this->markTestSkipped('Jetstream team features disabled.');
+        }
+
+        $owner = User::factory()->withPersonalTeam()->create(['name' => 'CEO Alone']);
+        $team = $owner->ownedTeams()->firstOrFail();
+        $owner->forceFill(['current_team_id' => $team->id])->save();
+        $team->users()->attach($owner->id, ['role' => 'admin']);
+
+        $assignable = AssignableTeamUsers::forTeam($team->fresh());
+
+        $this->assertCount(1, $assignable);
+        $this->assertSame($owner->id, $assignable->first()->id);
     }
 
     public function test_team_users_select_options_exclude_foreign_clients(): void

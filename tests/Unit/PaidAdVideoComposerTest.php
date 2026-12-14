@@ -31,6 +31,19 @@ class PaidAdVideoComposerTest extends TestCase
         $this->assertStringContainsString('scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920', $command);
         $this->assertStringContainsString('/tmp/caption.png', $command);
         $this->assertStringContainsString('libx264', $command);
+        $this->assertStringContainsString('-loop 1 -i /tmp/still.png', $command);
+        $this->assertStringNotContainsString('tpad', $command);
+
+        $motion = implode(' ', $composer->segmentArguments([
+            'image' => '/tmp/still.png',
+            'video' => '/tmp/clip.mp4',
+            'audio' => '/tmp/voice.mp3',
+            'caption' => '¿Cuánto ganaste?',
+        ], '/tmp/caption.png', '/tmp/out.mp4'));
+        $this->assertStringContainsString('-y -i /tmp/clip.mp4 -i /tmp/voice.mp3', $motion);
+        $this->assertStringContainsString('tpad=stop_mode=clone:stop=-1', $motion);
+        $this->assertStringContainsString('-map [v] -map 1:a', $motion);
+        $this->assertStringNotContainsString('stillimage', $motion);
     }
 
     public function test_caption_png_is_story_width(): void
@@ -51,7 +64,7 @@ class PaidAdVideoComposerTest extends TestCase
         $this->assertGreaterThan(200, $size[1]);
     }
 
-    public function test_compose_builds_an_mp4_from_stills_and_audio(): void
+    public function test_compose_combines_stills_and_short_clips_without_cutting_the_voice(): void
     {
         if (! function_exists('imagettftext') || ! function_exists('imagepng'))
         {
@@ -84,11 +97,13 @@ class PaidAdVideoComposerTest extends TestCase
         $audioA = $directory.'/a.wav';
         $audioB = $directory.'/b.wav';
         $this->silentWav($audioA, 0.4);
-        $this->silentWav($audioB, 0.4);
+        $this->silentWav($audioB, 1.2);
         $output = $directory.'/reel.mp4';
 
         try
         {
+            $clip = $directory.'/clip.mp4';
+            $composer->compose([['image' => $image, 'audio' => $audioA, 'caption' => 'Plano']], $clip);
             $composer->compose([
                 [
                     'image' => $image,
@@ -97,6 +112,7 @@ class PaidAdVideoComposerTest extends TestCase
                 ],
                 [
                     'image' => $image,
+                    'video' => $clip,
                     'audio' => $audioB,
                     'caption' => 'Lo vendiste',
                 ],
@@ -110,7 +126,7 @@ class PaidAdVideoComposerTest extends TestCase
             {
                 $process = new Process([$probe, '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', $output]);
                 $process->run();
-                $this->assertGreaterThan(0.5, (float) trim($process->getOutput()));
+                $this->assertEqualsWithDelta(1.6, (float) trim($process->getOutput()), 0.2);
             }
         } finally
         {

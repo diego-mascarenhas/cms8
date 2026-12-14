@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\Billing\BilledUsage;
+use App\Traits\SettlesAiUsage;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -11,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class TokenUsageLog extends Model
 {
     use HasFactory;
+    use SettlesAiUsage;
 
     protected $fillable = [
         'team_id',

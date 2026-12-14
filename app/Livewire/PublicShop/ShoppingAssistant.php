@@ -243,6 +243,10 @@ TXT;
                 messages: [],
                 tools: [],
             );
+            if ($this->teamId)
+            {
+                app(\App\Services\Billing\AiWallet::class)->assertCanSpend($this->teamId);
+            }
             $res = $ag->prompt($instructions, [], AiTasks::provider('shop'), AiTasks::model('shop'));
             $full = trim((string) ($res->text ?? ''));
         } catch (\Throwable $e)

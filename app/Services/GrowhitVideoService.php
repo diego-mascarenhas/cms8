@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Team;
 use App\Models\User;
+use App\Services\PaidAds\GrokImagineVideoService;
 use App\Services\PaidAds\PaidAdVideoGenerationService;
 use App\Services\PaidAds\PaidAdVideoScriptService;
 use Illuminate\Support\Arr;
@@ -53,7 +54,7 @@ class GrowhitVideoService
         if ($run['authorId'] !== $user->id)
         {
             abort_unless($run['shared'], 403);
-            abort_if(in_array($command, ['APROBAR VIDEO', 'PEDIR VOTOS'], true), 403);
+            abort_if(str_starts_with($command, 'APROBAR VIDEO') || $command === 'PEDIR VOTOS', 403);
             $feedback = collect($run['feedback'])->keyBy('userId');
             $previous = $feedback->get($user->id);
             $feedback->put($user->id, [
@@ -80,8 +81,24 @@ class GrowhitVideoService
 
             return $run;
         }
-        if ($command === 'APROBAR VIDEO')
+        if (preg_match('/^APROBAR VIDEO(?: CON MOVIMIENTO:\s*([1-3](?:\s*,\s*[1-3]){0,2}))?$/D', $command, $matches))
         {
+            if (isset($matches[1]))
+            {
+                if (! GrokImagineVideoService::available())
+                {
+                    throw ValidationException::withMessages(['text' => 'Grok Imagine no está configurado. Usá APROBAR VIDEO para mantener los planos fijos.']);
+                }
+                $numbers = array_map('intval', explode(',', $matches[1]));
+                if (count(array_unique($numbers)) !== count($numbers))
+                {
+                    throw ValidationException::withMessages(['text' => 'Indicá cada escena una sola vez. Ejemplo: APROBAR VIDEO CON MOVIMIENTO: 1,3.']);
+                }
+                foreach ($numbers as $number)
+                {
+                    $run['storyboard']['scenes'][$number - 1]['motion'] = true;
+                }
+            }
             $run['approvedBy'] = $user->id;
             $run['approvedAt'] = now()->toIso8601String();
             $run['stage'] = 'production';
@@ -181,7 +198,11 @@ class GrowhitVideoService
             {
                 $lines[] = 'PEDIR VOTOS comparte el storyboard con el equipo para que vote o comente.';
             }
-            $lines[] = 'Respondé CAMBIOS: seguido de tus indicaciones para revisar el guion. Solo APROBAR VIDEO inicia la producción con consumo de IA. No se publica el anuncio.';
+            $lines[] = 'Respondé CAMBIOS: seguido de tus indicaciones para revisar el guion. APROBAR VIDEO produce el vídeo con planos fijos y consumo de IA. No se publica el anuncio.';
+            if (GrokImagineVideoService::available())
+            {
+                $lines[] = 'Para producirlo con movimiento, indicá las escenas que querés animar. Ejemplo: APROBAR VIDEO CON MOVIMIENTO: 1,3. Cada plano animado suma consumo de Grok Imagine y puede tardar varios minutos.';
+            }
         }
         $run['question'] = implode("\n\n", $lines);
 

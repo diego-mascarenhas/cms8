@@ -29,6 +29,7 @@ class MeetingTranscriptService
 
         try
         {
+            app(\App\Services\Billing\AiWallet::class)->assertCanSpend((int) $meeting->team_id);
             $payload = $this->requestTranscript($meeting);
             $segments = collect($payload['words'] ?? [])
                 ->filter(fn (array $word): bool => ($word['type'] ?? '') === 'word')

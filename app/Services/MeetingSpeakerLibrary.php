@@ -24,6 +24,11 @@ class MeetingSpeakerLibrary
             return;
         }
 
+        if ($user->current_team_id)
+        {
+            app(\App\Services\Billing\AiWallet::class)->assertCanSpend((int) $user->current_team_id);
+        }
+
         $speakerId = $this->speakerId($user);
         $previous = is_string($user->voice_speaker_id) ? $user->voice_speaker_id : '';
         if ($previous !== '' && $previous !== $speakerId)

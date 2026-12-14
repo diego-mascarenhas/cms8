@@ -79,6 +79,11 @@ class ChatAssistantReplyService
             return $this->mergeFlowPersistMeta($directCart, false, null);
         }
 
+        if ($teamId)
+        {
+            app(\App\Services\Billing\AiWallet::class)->assertCanSpend($teamId);
+        }
+
         $flowRoutedTo = null;
         $flowRoutingKey = null;
         $flowPersistSpecified = false;

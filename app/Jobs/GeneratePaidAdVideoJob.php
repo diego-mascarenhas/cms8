@@ -17,13 +17,23 @@ class GeneratePaidAdVideoJob implements ShouldQueue
     public int $timeout = 360;
 
     /**
-     * @param  array{headline?: string|null, body?: string|null, voice?: string|null, voice_id?: string|null, scenes: array<int, array{caption: string, spoken: string, visual: string}>}  $payload
+     * @param  array{headline?: string|null, body?: string|null, voice?: string|null, voice_id?: string|null, scenes: array<int, array{caption: string, spoken: string, visual: string, motion?: bool}>}  $payload
      */
     public function __construct(
         public int $teamId,
         public string $videoId,
         public array $payload,
-    ) {}
+    ) {
+        if (PaidAdVideoGenerationService::hasMotion($payload))
+        {
+            $this->timeout = PaidAdVideoGenerationService::MOTION_TIMEOUT;
+            $driver = config('queue.default');
+            if (in_array($driver, ['database', 'redis'], true))
+            {
+                $this->onConnection($driver.'-meetings')->onQueue('meetings');
+            }
+        }
+    }
 
     public function handle(PaidAdVideoGenerationService $videos): void
     {

@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\TeamSnapshot;
 use App\Services\GrowhitVideoService;
+use App\Services\PaidAds\PaidAdVideoGenerationService;
 use App\Services\TokenUsageLogService;
 use App\Support\AiTasks;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -26,7 +27,7 @@ class RunGrowhitAgent implements ShouldQueue
     {
         $this->timeout = match ($stage)
         {
-            'production' => 360,
+            'production' => PaidAdVideoGenerationService::MOTION_TIMEOUT,
             'storyboard' => 80,
             default => 60,
         };
@@ -54,6 +55,7 @@ class RunGrowhitAgent implements ShouldQueue
 
                 return;
             }
+            app(\App\Services\Billing\AiWallet::class)->assertCanSpend($this->teamId);
             if (($data['stage'] ?? null) === 'storyboard' && ! $ask)
             {
                 $board = app(GrowhitVideoService::class)->storyboard($this->teamId, $data);

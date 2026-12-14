@@ -216,6 +216,10 @@ PROMPT;
 
         try
         {
+            if ($teamId)
+            {
+                app(\App\Services\Billing\AiWallet::class)->assertCanSpend($teamId);
+            }
             $response = agent(
                 instructions: self::FULL_NAME_INSTRUCTIONS,
                 messages: [],

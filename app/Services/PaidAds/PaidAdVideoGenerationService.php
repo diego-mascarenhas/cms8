@@ -7,6 +7,7 @@ use App\Enums\PaidAdUsageKind;
 use App\Jobs\GeneratePaidAdVideoJob;
 use App\Models\PaidAdUsageLog;
 use App\Models\Team;
+use App\Services\Billing\AiWallet;
 use App\Services\TokenUsageLogService;
 use App\Support\AiTasks;
 use Illuminate\Support\Facades\Cache;
@@ -20,18 +21,27 @@ use Throwable;
 
 class PaidAdVideoGenerationService
 {
+    public const MOTION_TIMEOUT = 900;
+
     public function __construct(
         private readonly PaidAdVideoComposer $composer,
         private readonly PaidAdImageGenerationService $images,
         private readonly PaidAdCreativeAssetService $assets,
+        private readonly GrokImagineVideoService $motion,
     ) {}
 
+    public static function hasMotion(array $payload): bool
+    {
+        return array_any($payload['scenes'] ?? [], static fn (array $scene): bool => (bool) ($scene['motion'] ?? false));
+    }
+
     /**
-     * @param  array{headline?: string|null, body?: string|null, voice?: string|null, voice_id?: string|null, scenes: array<int, array{caption: string, spoken: string, visual: string}>}  $payload
+     * @param  array{headline?: string|null, body?: string|null, voice?: string|null, voice_id?: string|null, scenes: array<int, array{caption: string, spoken: string, visual: string, motion?: bool}>}  $payload
      * @return array{id: string, status: string}
      */
     public function start(Team $team, array $payload): array
     {
+        app(AiWallet::class)->assertVideo($team->id, $payload);
         $videoId = (string) Str::uuid();
         $this->remember($team->id, $videoId, [
             'status' => 'queued',
@@ -86,7 +96,7 @@ class PaidAdVideoGenerationService
     }
 
     /**
-     * @param  array{headline?: string|null, body?: string|null, voice?: string|null, voice_id?: string|null, scenes: array<int, array{caption: string, spoken: string, visual: string}>}  $payload
+     * @param  array{headline?: string|null, body?: string|null, voice?: string|null, voice_id?: string|null, scenes: array<int, array{caption: string, spoken: string, visual: string, motion?: bool}>}  $payload
      */
     public function render(int $teamId, string $videoId, array $payload): void
     {
@@ -95,8 +105,9 @@ class PaidAdVideoGenerationService
             throw new RuntimeException(__('No se pudo generar el vídeo. Probá de nuevo.'));
         }
 
+        app(AiWallet::class)->assertVideo($teamId, $payload);
         ignore_user_abort(true);
-        set_time_limit(360);
+        set_time_limit(self::hasMotion($payload) ? self::MOTION_TIMEOUT : 360);
 
         $work = sys_get_temp_dir().'/paid-ad-video-'.$videoId;
         if (! is_dir($work) && ! mkdir($work, 0700, true) && ! is_dir($work))
@@ -104,6 +115,7 @@ class PaidAdVideoGenerationService
             throw new RuntimeException(__('No se pudo generar el vídeo. Probá de nuevo.'));
         }
 
+        $motionScene = null;
         try
         {
             $team = Team::query()->find($teamId);
@@ -125,6 +137,7 @@ class PaidAdVideoGenerationService
             ]);
 
             $clips = [];
+            $requests = [];
             foreach ($scenes as $index => $scene)
             {
                 $number = $index + 1;
@@ -137,12 +150,33 @@ class PaidAdVideoGenerationService
                 $imagePath = $work.'/scene-'.$index.'.png';
                 $audioPath = $work.'/scene-'.$index.'.mp3';
                 $this->writeStill($team, $scene, (string) ($payload['headline'] ?? ''), $imagePath);
+                if ($scene['motion'] ?? false)
+                {
+                    $motionScene = $number;
+                    $requests[$index] = $this->motion->start($imagePath, $scene['visual']);
+                    $motionScene = null;
+                }
                 $this->writeVoice($team, $scene['spoken'], (string) ($payload['voice'] ?? 'female'), (string) ($payload['voice_id'] ?? ''), $audioPath);
                 $clips[] = [
                     'image' => $imagePath,
                     'audio' => $audioPath,
                     'caption' => $scene['caption'],
                 ];
+            }
+
+            $deadline = now()->getTimestamp() + 240;
+            foreach ($requests as $index => $requestId)
+            {
+                $motionScene = $index + 1;
+                $this->remember($teamId, $videoId, [
+                    'status' => 'processing',
+                    'message' => __('Animando la escena :number con Grok Imagine', ['number' => $motionScene]),
+                    'asset' => null,
+                ]);
+                $videoPath = $work.'/scene-'.$index.'.mp4';
+                $this->motion->downloadWhenReady($requestId, $videoPath, $deadline);
+                $clips[$index]['video'] = $videoPath;
+                $motionScene = null;
             }
 
             $this->remember($teamId, $videoId, [
@@ -170,7 +204,8 @@ class PaidAdVideoGenerationService
 
             $this->remember($teamId, $videoId, [
                 'status' => 'failed',
-                'message' => $this->publicError($exception),
+                'message' => $motionScene === null ? $this->publicError($exception)
+                    : __('Grok Imagine no pudo animar la escena :number. Revisá el plano o desactivá el movimiento.', ['number' => $motionScene]),
                 'asset' => null,
             ]);
 

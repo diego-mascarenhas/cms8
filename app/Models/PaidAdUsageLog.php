@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\PaidAdUsageKind;
+use App\Traits\SettlesAiUsage;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,6 +12,8 @@ class PaidAdUsageLog extends Model
 {
     /** @use HasFactory<\Database\Factories\PaidAdUsageLogFactory> */
     use HasFactory;
+
+    use SettlesAiUsage;
 
     protected $fillable = [
         'team_id',

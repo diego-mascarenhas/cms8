@@ -68,4 +68,31 @@ class BusinessProfileServiceTest extends TestCase
         $this->assertSame('Assistant', $payload['business_name']);
         $this->assertTrue($team->fresh()->getDecodedBusinessConfig()['_insights']['ok']);
     }
+
+    public function test_completeness_starts_empty_and_fills_with_profile(): void
+    {
+        $service = app(BusinessProfileService::class);
+        $empty = $service->completeness([]);
+
+        $this->assertSame(0, $empty['done']);
+        $this->assertSame(6, $empty['total']);
+        $this->assertSame(0, $empty['percent']);
+
+        $full = $service->completeness([
+            'business_name' => 'Assistant',
+            'business_industry' => 'Software',
+            'business_description' => 'CRM',
+            'business_tagline' => 'Tag',
+            'first_name' => 'Ana',
+            'city' => 'Madrid',
+            'instagram' => 'https://instagram.com/x',
+            'business_challenge' => 'Crecer',
+            'logo' => ['url' => 'https://cdn.test/logo.png'],
+            'summary' => 'Resumen',
+        ]);
+
+        $this->assertSame(6, $full['done']);
+        $this->assertSame(100, $full['percent']);
+        $this->assertTrue(collect($full['steps'])->every(fn (array $step): bool => $step['done']));
+    }
 }

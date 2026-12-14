@@ -103,6 +103,7 @@ use App\Http\Controllers\SubscriptionController;
 use App\Http\Controllers\SurveyCertificateController;
 use App\Http\Controllers\SurveyController;
 use App\Http\Controllers\TaskController;
+use App\Http\Controllers\TeamAiWalletController;
 use App\Http\Controllers\TeamFileController;
 use App\Http\Controllers\TeamInvitationConfirmController;
 use App\Http\Controllers\TeamMailboxController;
@@ -536,6 +537,8 @@ Route::middleware(['auth'])->group(function ()
     Route::middleware(['role:root'])->group(function ()
     {
         Route::get('/account-management', [AccountController::class, 'index'])->name('account-management');
+        Route::get('/account-management/{team}/ai-wallet', [TeamAiWalletController::class, 'edit'])->name('account.ai-wallet.edit');
+        Route::put('/account-management/{team}/ai-wallet', [TeamAiWalletController::class, 'update'])->name('account.ai-wallet.update');
         Route::get('/account-management/{id}/edit', [AccountController::class, 'edit'])->name('account.edit');
         Route::get('/account-management/{id}/rates', [AccountController::class, 'editRates'])->name('account.rates.edit');
         Route::put('/account-management/{id}/rates', [AccountController::class, 'updateRates'])->name('account.rates.update');

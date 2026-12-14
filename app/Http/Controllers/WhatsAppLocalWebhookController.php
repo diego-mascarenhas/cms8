@@ -53,6 +53,12 @@ class WhatsAppLocalWebhookController extends Controller
 
         if (! empty($payload['audio_base64']) && config('ai.providers.openai.key'))
         {
+            $team = $this->resolveTeam($request);
+            if ($team === null)
+            {
+                return response()->json(['status' => 'ignored', 'reason' => 'unresolved_team'], 202);
+            }
+            app(\App\Services\Billing\AiWallet::class)->assertCanSpend($team->id);
             $transcript = $this->transcribeIncomingAudio(
                 $payload['audio_base64'],
                 $payload['audio_content_type'] ?? 'audio/ogg',
@@ -73,7 +79,7 @@ class WhatsAppLocalWebhookController extends Controller
             return response()->json(['error' => 'Invalid payload: from and body required'], 422);
         }
 
-        $team = $this->resolveTeam($request);
+        $team ??= $this->resolveTeam($request);
         if ($team === null)
         {
             Log::warning('WhatsApp local webhook: unresolved team', [
