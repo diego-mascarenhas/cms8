@@ -33,7 +33,7 @@ class EnsureGrowhitWorkspace
     }
 
     /**
-     * Managers/admins only — operations, assignments, simulations, department edits.
+     * Managers/admins only — restricted operations, assignments, simulations, department edits.
      */
     public static function activeTeam(User $user): Team
     {
@@ -47,10 +47,17 @@ class EnsureGrowhitWorkspace
         return $team;
     }
 
-    public function handle(Request $request, Closure $next): Response
+    public function handle(Request $request, Closure $next, string $access = 'manager'): Response
     {
         $user = $request->user();
-        $team = self::activeTeam($user);
+        if ($access === 'staff' && $request->isMethod('GET'))
+        {
+            $team = $user->currentTeam;
+            abort_unless($team instanceof Team && AssignableTeamUsers::includes($user, $team), 403);
+        } else
+        {
+            $team = self::activeTeam($user);
+        }
         abort_unless($request->integer('gameTeam') === (int) $team->id && $request->integer('gameUser') === (int) $user->id, 409);
 
         $request->attributes->set('preserve_module_visibility', true);

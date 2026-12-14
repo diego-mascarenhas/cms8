@@ -9,7 +9,6 @@ use App\Http\Requests\Api\GrowhitDepartmentRequest;
 use App\Http\Requests\Api\SaveGrowhitSimulationRequest;
 use App\Http\Requests\Api\UpdateGrowhitTaskStatusRequest;
 use App\Models\Contact;
-use App\Models\ContactStatus;
 use App\Models\Enterprise;
 use App\Models\EnterpriseDepartment;
 use App\Models\EnterpriseOrganization;
@@ -29,6 +28,7 @@ use App\Services\GrowhitDepartmentService;
 use App\Services\PaidAds\PaidAdCampaignApiService;
 use App\Services\TeamSnapshotService;
 use App\Support\AssignableTeamUsers;
+use App\Support\SearchNormalizer;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -53,9 +53,10 @@ class GrowhitGameController extends Controller
 
         $clients = ClientPolicy::getQueryFilter($user)(Enterprise::query()->clients())
             ->orderBy('name')->get(['id', 'name', 'responsible_id']);
-        $projects = ProjectPolicy::getQueryFilter($user)(Project::query())
+        $projects = $this->teamProjects($team)
             ->orderByDesc('id')->get(['id', 'name', 'enterprise_id', 'board_id', 'responsible_id']);
-        $boards = $projects->pluck('board_id')->filter()->flip();
+        $boards = ProjectPolicy::getQueryFilter($user)(Project::query())
+            ->whereNotNull('board_id')->pluck('board_id')->flip();
         $tasks = $this->visibleTasks($team, $boards->keys()->all())
             ->with('status:id,name')->orderBy('id')
             ->get(['id', 'board_id', 'title', 'estimated_hours', 'status_id', 'responsible_id', 'due_date']);
@@ -64,7 +65,6 @@ class GrowhitGameController extends Controller
             ? $this->snapshots->latest($team->id, TeamSnapshot::TYPE_FINANCE_DASHBOARD, 'year:'.now()->year)
             : null;
         $saved = $this->savedGame($team, $user);
-        $leadStatusId = ContactStatus::query()->where('name', 'Lead')->value('id');
 
         return response()->json([
             'team' => ['id' => $team->id, 'name' => $team->name],
@@ -73,22 +73,16 @@ class GrowhitGameController extends Controller
             'permissions' => [
                 'departments' => $user->can('viewAny', EnterpriseDepartment::class),
                 'manageDepartments' => $user->can('create', EnterpriseDepartment::class) && $user->can('update', new EnterpriseDepartment),
-                'projects' => $user->can('viewAny', Project::class),
+                'projects' => true,
                 'roles' => $user->canManageTeam($team),
                 'finance' => $user->can('viewAny', Payment::class),
             ],
             'metrics' => [
-                'leads' => $user->can('viewAny', Contact::class) && $leadStatusId
-                    ? Contact::query()->where('status_id', $leadStatusId)->count()
-                    : 0,
+                'leads' => $this->teamLeads($team)->count(),
                 'clients' => $clients->count(),
-                'opportunities' => $user->can('viewAny', Opportunity::class)
-                    ? Opportunity::query()->count()
-                    : 0,
+                'opportunities' => $this->teamOpportunities($team)->count(),
                 'projects' => $projects->count(),
-                'orders' => $user->can('viewAny', Order::class)
-                    ? Order::query()->count()
-                    : 0,
+                'orders' => Order::query()->where('team_id', $team->id)->count(),
             ],
             'departments' => $departments,
             'processes' => $processes,
@@ -319,12 +313,94 @@ class GrowhitGameController extends Controller
         });
     }
 
+    /** @return Builder<Contact> */
+    private function teamLeads(Team $team): Builder
+    {
+        return Contact::query()->withoutGlobalScope('ownership')->where('team_id', $team->id)
+            ->whereHas('status', fn (Builder $status): Builder => $status->where('name', 'Lead'));
+    }
+
+    /** @return Builder<Opportunity> */
+    private function teamOpportunities(Team $team): Builder
+    {
+        return Opportunity::query()->withoutGlobalScope('ownership')->where('team_id', $team->id);
+    }
+
+    /** @return Builder<Project> */
+    private function teamProjects(Team $team): Builder
+    {
+        return Project::query()->withoutGlobalScope('ownership')->where('team_id', $team->id);
+    }
+
+    public function leads(Request $request): JsonResponse
+    {
+        $query = $this->teamLeads($request->user()->currentTeam)
+            ->with(['currentEnterprise:id,name', 'responsible:id,name']);
+
+        return $this->operationPage($request, $query, ['name', 'surname'], fn (Contact $lead): array => [
+            'display_name' => trim($lead->name.' '.$lead->surname),
+            'enterprise' => $lead->currentEnterprise?->name,
+            'responsible' => $lead->responsible?->name,
+        ]);
+    }
+
+    public function opportunities(Request $request): JsonResponse
+    {
+        $query = $this->teamOpportunities($request->user()->currentTeam)
+            ->with([
+                'contact' => fn ($contact) => $contact->withoutGlobalScope('ownership')->select('id', 'name', 'surname'),
+                'responsible:id,name', 'stage:id,name',
+            ]);
+
+        return $this->operationPage($request, $query, ['name'], fn (Opportunity $opportunity): array => [
+            'name' => $opportunity->name,
+            'contact' => trim($opportunity->contact?->name.' '.$opportunity->contact?->surname),
+            'stage' => $opportunity->stage?->name,
+            'amount' => $opportunity->estimated_amount,
+            'responsible' => $opportunity->responsible?->name,
+        ]);
+    }
+
+    public function orders(Request $request): JsonResponse
+    {
+        $query = Order::query()->where('team_id', $request->user()->currentTeam->id)
+            ->with(['contact' => fn ($contact) => $contact->withoutGlobalScope('ownership')->select('id', 'name', 'surname')]);
+
+        return $this->operationPage($request, $query, ['order_number'], fn (Order $order): array => [
+            'order_number' => $order->order_number,
+            'contact' => ['name' => trim($order->contact?->name.' '.$order->contact?->surname)],
+            'payment_status_label' => $order->payment_status_label,
+            'delivery_status_label' => $order->delivery_status_label,
+            'total_amount' => (float) $order->total_amount,
+        ]);
+    }
+
+    /** @param list<string> $searchColumns */
+    private function operationPage(Request $request, Builder $query, array $searchColumns, callable $format): JsonResponse
+    {
+        $search = $request->string('search')->trim()->limit(120, '')->toString();
+        if ($search !== '')
+        {
+            SearchNormalizer::applyColumnsNavbarConditions($query, $searchColumns, $search);
+        }
+        $page = $query->latest('id')->paginate(min(50, max(1, $request->integer('per_page', 20))));
+
+        return response()->json([
+            'success' => true,
+            'data' => $page->getCollection()->map($format)->values(),
+            'pagination' => [
+                'current_page' => $page->currentPage(),
+                'last_page' => $page->lastPage(),
+                'total' => $page->total(),
+            ],
+        ]);
+    }
+
     public function estimates(Request $request): JsonResponse
     {
         $user = $request->user();
-        $this->authorize('createBudget', Project::class);
         $search = $request->string('search')->trim()->limit(120, '')->toString();
-        $projects = ProjectPolicy::getQueryFilter($user)(Project::query())
+        $projects = $this->teamProjects($user->currentTeam)
             ->select(['id', 'name', 'price', 'board_id', 'enterprise_id', 'responsible_id', 'status_id'])
             ->with([
                 'client:id,name', 'status:id,name', 'responsible:id,name',
