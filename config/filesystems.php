@@ -36,6 +36,14 @@ return [
             'throw' => false,
         ],
 
+        'meeting_recordings' => [
+            'driver' => 'meeting-api',
+            'endpoint' => env('MEETING_RECORDINGS_URL'),
+            'api_key' => env('MEETING_RECORDINGS_API_KEY'),
+            'visibility' => 'private',
+            'throw' => true,
+        ],
+
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),

@@ -5,23 +5,18 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StorePublicMeetingCommentRequest;
 use App\Http\Requests\UnlockPublicMeetingReportRequest;
 use App\Models\MeetingReport;
+use App\Services\MeetingRecordingStorage;
 use Closure;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\Response;
 
 class PublicMeetingReportController extends Controller
 {
-    private const MEDIA_TYPES = [
-        'audio' => ['wav' => 'audio/wav', 'webm' => 'audio/webm', 'mp4' => 'audio/mp4', 'ogg' => 'audio/ogg'],
-        'video' => ['mp4' => 'video/mp4', 'webm' => 'video/webm'],
-    ];
-
     public function __construct()
     {
         $this->middleware(function (Request $request, Closure $next): Response
@@ -130,33 +125,15 @@ class PublicMeetingReportController extends Controller
             ->orderBy('occurred_at')->orderBy('id')->get();
     }
 
-    public function media(Request $request, string $token, string $type): Response
+    public function media(Request $request, string $token, string $type, MeetingRecordingStorage $storage): Response
     {
         $report = $request->attributes->get('meetingReport');
-        $path = $report->{$type.'_path'};
-        $extension = strtolower(pathinfo((string) $path, PATHINFO_EXTENSION));
-        $mime = self::MEDIA_TYPES[$type][$extension] ?? null;
-        if (! $report->share_media || ! $mime)
+        if (! $report->share_media)
         {
             return response('', 404);
         }
 
-        $media = $report->getFirstMedia($type);
-        if (! $media || $media->disk !== 'local' || $media->getPathRelativeToRoot() !== $path)
-        {
-            return response('', 404);
-        }
-
-        $disk = Storage::disk('local');
-        $root = realpath($disk->path(''));
-        $file = realpath($disk->path($path));
-        if (! $root || ! $file || $file !== $root.DIRECTORY_SEPARATOR.$path || ! is_file($file))
-        {
-            return response('', 404);
-        }
-
-        return response()->file($file, ['Content-Type' => $mime])
-            ->setContentDisposition('inline', $type.'.'.$extension);
+        return $storage->response($report, $type, false);
     }
 
     public function show(Request $request, string $token): View

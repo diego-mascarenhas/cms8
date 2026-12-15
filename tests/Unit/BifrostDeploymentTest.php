@@ -65,6 +65,21 @@ class BifrostDeploymentTest extends TestCase
         $this->assertSame(2, substr_count($process->getErrorOutput(), 'exactly one'));
     }
 
+    public function test_recordings_setup_does_not_reinstall_or_reload_bifrost(): void
+    {
+        $process = $this->runBash(<<<'BASH'
+            if (prepare_recordings livekit); then exit 1; fi
+            if (prepare_recordings root); then exit 1; fi
+            if (prepare_recordings ../invalid); then exit 1; fi
+            load_config() { echo config; }
+            lock_host() { echo lock; }
+            prepare_recordings() { echo "directory $1"; }
+            run_install --prepare-recordings bifrost-media
+            BASH);
+        $this->assertSame("config\nlock\ndirectory bifrost-media\n", $process->getOutput());
+        $this->assertSame(3, substr_count($process->getErrorOutput(), 'ERROR:'));
+    }
+
     public function test_only_stream_owns_443_and_each_domain_has_its_own_backend(): void
     {
         $process = $this->runBash(<<<'BASH'

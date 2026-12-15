@@ -1,6 +1,7 @@
 # Bifrost · LiveKit y TURN en Laravel Forge
 
-**Bifrost ya instalado:** no ejecutes `install.sh` ni reemplaces el sincronizador en producción.
+**Bifrost ya instalado:** no ejecutes `install.sh --install` ni reemplaces el sincronizador en producción.
+Para habilitar el almacenamiento usá únicamente `--prepare-recordings` (sección 4).
 El servidor existente tiene una copia autónoma en `/usr/local/sbin/bifrost-forge-tls` y su propio
 temporizador. Publicar CMS8 no actualiza esa copia. Para revisarlo, usá la sección de mantenimiento.
 
@@ -9,8 +10,9 @@ Para servidores **nuevos** se parte de dos certificados emitidos por Forge. No s
 ni un token de la API de Forge. El instalador no modifica los sitios ni sus certificados originales.
 
 - `config.example`: parámetros del servidor, sin credenciales.
-- `install.sh`: comprueba el host e instala LiveKit, el proxy, Supervisor y el temporizador.
+- `install.sh`: comprueba el host e instala LiveKit, el proxy, Supervisor y el temporizador. Tiene un modo independiente para preparar el almacenamiento.
 - `sync-tls.sh`: genera la misma configuración TLS en la instalación y en cada renovación.
+- `recordings.php`: API HTTPS opcional para grabaciones de reuniones. Solo requiere PHP-FPM 8.2+.
 
 ## 1. Preparar un servidor nuevo
 
@@ -94,7 +96,70 @@ Aplicá la configuración del juego según su despliegue habitual.
 
 Desde dos dispositivos en redes diferentes, comprobá la entrada, audio y vídeo bidireccionales y chat.
 Probá también una conexión que requiera TURN. Una respuesta `OK` y dos certificados válidos no demuestran
-que los medios circulen. Grabación, transcripción e informes se configuran en el juego y CMS8, no aquí.
+que los medios circulen. La captura se hace en el navegador; CMS8 gestiona el acta y la transcripción.
+
+## 4. API privada de grabaciones de reuniones
+
+Solo CMS8 llama a esta API. Se puede usar otra red o proveedor. En Bifrost se aprovechan el dominio RTC
+y el certificado de Forge existentes por el puerto 443. No se monta el disco ni se publica la carpeta.
+No ejecutes `--install` sobre el servidor existente ni cambies TURN, `stream` o LiveKit.
+
+1. En Bifrost verificá el usuario y socket de un pool PHP-FPM 8.2+ (preferentemente exclusivo).
+   Copiá `install.sh`, `sync-tls.sh`, `recordings.php` y la configuración `.env` del host de la
+   sección 2 al directorio privado de root. Desde ahí, sustituí `forge` por el usuario real del pool:
+
+   ```bash
+   sudo bash install.sh --prepare-recordings forge
+   ```
+
+   Este modo instala el endpoint en `/srv/bifrost/recordings.php`, crea `/srv/bifrost/recordings`
+   (0700) y genera una única clave aleatoria en `/etc/meeting-recordings.key` (0400). No imprime
+   ni reemplaza la clave. No recarga servicios. El pool debe poder leer esos archivos y escribir
+   en ese directorio. No reutilices la clave de LiveKit.
+
+2. Guardá una copia de `/etc/nginx/bifrost-http.conf` y agregá este bloque **dentro del server
+   de 127.0.0.1:8088**, al lado de `location /`. Ajustá el socket al pool real:
+
+   ```nginx
+   location = /meeting-recordings/v1 {
+       client_max_body_size 768k;
+       include fastcgi_params;
+       fastcgi_param SCRIPT_FILENAME /srv/bifrost/recordings.php;
+       fastcgi_param HTTP_AUTHORIZATION $http_authorization;
+       fastcgi_buffering off;
+       fastcgi_pass unix:/run/php/php8.4-fpm.sock;
+   }
+   ```
+
+   Validá y recargá solo Nginx con `sudo nginx -t && sudo systemctl reload nginx`.
+   Verificá que RTC siga respondiendo `OK` y que un GET sin credenciales al endpoint devuelva 401.
+   Si falla, restaurá la copia y repetí la validación antes de recargar. En otro servidor HTTPS
+   basta con exponer el mismo script por una ruta exacta; no se necesita LiveKit para servirlo.
+
+3. En el `.env` **de CMS8** definí `MEETING_RECORDINGS_URL=https://<RTC_HOST>/meeting-recordings/v1`
+   y `MEETING_RECORDINGS_API_KEY` con los 64 caracteres hexadecimales de la clave, transferidos
+   por un canal privado. No configures la clave en el juego, en Git, en la URL o en el navegador.
+   Quitá `MEETING_RECORDINGS_PATH` si existía. Si usás otra URL, no debe redirigir.
+   Las instalaciones nuevas ya incluyen `recording_mode`. Si la tabla
+   `meeting_reports` ya existe en PostgreSQL, ejecutá esto antes de publicar CMS8:
+
+   ```sql
+   ALTER TABLE meeting_reports
+     ADD COLUMN IF NOT EXISTS recording_mode varchar(255)
+     CHECK (recording_mode IN ('audio', 'video'));
+   ```
+
+   Publicá CMS8 y actualizá su caché de configuración. Después publicá el juego. No cambies `FILESYSTEM_DISK`.
+4. Probá una grabación de 30 segundos con consentimiento. Comprobá que la sala muestra bytes
+   confirmados, que el archivo crece en Bifrost y que se puede descargar desde el historial privado.
+   Guardar el acta la vincula con la grabación existente; publicar los archivos requiere otra confirmación.
+
+Al activar «Guardar en el historial privado durante la reunión» se archivan bloques de audio y, opcionalmente, vídeo de las personas
+que dan permiso. Si se cierra la pestaña, la captura se detiene; los bloques confirmados quedan en el
+historial sin acta. Un archivo interrumpido puede no reproducirse entero. Si falla la API,
+descargá la copia del navegador. El guardado progresivo no usa el disco local de CMS8 como reemplazo.
+Las grabaciones anteriores no se trasladan. Se reservan 2 GiB libres para el servidor y se admiten hasta
+128 MiB de audio y 512 MiB de vídeo por grabación. No hay borrado automático: controlá el espacio en disco.
 
 ## Mantenimiento y diagnóstico
 

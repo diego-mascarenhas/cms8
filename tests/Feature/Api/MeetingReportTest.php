@@ -8,7 +8,11 @@ use App\Models\User;
 use App\Services\Billing\AiWallet;
 use App\Services\OpenRouterModelCatalog;
 use App\Services\TeamStorageUsageStatsService;
+use Closure;
+use GuzzleHttp\Promise\PromiseInterface;
+use Idoneo\Meetings\RecordingApi;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
@@ -47,6 +51,10 @@ class MeetingReportTest extends TestCase
 
     private const FLAGS = ['share_media' => true, 'allow_comments' => true];
 
+    private int $reserve = 0;
+
+    private bool $offline = false;
+
     protected function migrateDatabases(): void
     {
         $this->assertSame('sqlite', config('database.default'));
@@ -57,6 +65,7 @@ class MeetingReportTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['filesystems.disks.meeting_recordings.endpoint' => null, 'filesystems.disks.meeting_recordings.api_key' => null]);
         Storage::fake('local');
         Http::preventStrayRequests();
         AnonymousAgent::fake();
@@ -135,6 +144,215 @@ class MeetingReportTest extends TestCase
         }
         $this->assertNull($foreign->fresh()->public_token);
         $this->assertDatabaseCount('meeting_contributions', 0);
+    }
+
+    private function connectRecordingApi(): void
+    {
+        require_once base_path('deploy/bifrost/recordings.php');
+        $this->assertSame('private', config('filesystems.disks.meeting_recordings.visibility'));
+        $root = realpath(Storage::fake('recording-server')->path(''));
+        $key = bin2hex(random_bytes(32));
+        config([
+            'filesystems.disks.meeting_recordings.endpoint' => 'https://storage.test/v1/recordings',
+            'filesystems.disks.meeting_recordings.api_key' => $key,
+        ]);
+        Storage::forgetDisk('meeting_recordings');
+        Http::fake(['https://storage.test/v1/recordings*' => function (Request $request, array $options) use ($key, $root): PromiseInterface
+        {
+            $this->assertFalse($options['allow_redirects']);
+            $this->assertStringNotContainsString($key, $request->url());
+            if ($this->offline)
+            {
+                return Http::response([], 503);
+            }
+            parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+            [$status, $headers, $body] = (new RecordingApi($root, $key, $this->reserve))->handle(
+                $request->method(),
+                $request->header('Authorization')[0] ?? '',
+                $query,
+                $request->body(),
+                $request->header('Range')[0] ?? '',
+            );
+            if ($body instanceof Closure)
+            {
+                $this->assertTrue($options['stream']);
+                $output = fopen('php://temp', 'w+b');
+                $body($output);
+                rewind($output);
+                $body = $output;
+            }
+
+            return Http::response($body, $status, $headers);
+        }]);
+    }
+
+    public function test_storage_api_requires_its_own_key_and_only_accepts_recording_paths_and_bounded_blocks(): void
+    {
+        $this->connectRecordingApi();
+        $root = realpath(Storage::disk('recording-server')->path(''));
+        $key = bin2hex(random_bytes(32));
+        $api = new RecordingApi($root, $key);
+        $authorization = 'Bearer '.$key;
+        $query = ['path' => '123/'.str_repeat('a', 40).'.webm', 'offset' => '0'];
+        foreach (['GET', 'PUT', 'DELETE'] as $method)
+        {
+            $this->assertSame(401, $api->handle($method, '', $query, 'bytes')[0]);
+            $this->assertSame(401, $api->handle($method, 'Bearer wrong', $query, 'bytes')[0]);
+        }
+        $this->assertSame(400, $api->handle('PUT', $authorization, ['path' => '123/notes.txt', 'offset' => '0'], 'bytes')[0]);
+        $this->assertSame(413, $api->handle('PUT', $authorization, $query, str_repeat('a', 786433))[0]);
+        $this->assertSame(409, $api->handle('PUT', $authorization, ['offset' => '3'] + $query, 'bytes')[0]);
+        $this->assertSame([], Storage::disk('recording-server')->allFiles());
+    }
+
+    public function test_invalid_or_redirecting_storage_cannot_start_a_recording_or_store_media_locally(): void
+    {
+        $payload = $this->scope($this->manager()) + ['confirmed' => 1, 'recording_consent' => '1', 'video' => false];
+        $start = self::URL.'/start-recording';
+        config(['filesystems.disks.meeting_recordings.endpoint' => 'http://storage.test/api',
+            'filesystems.disks.meeting_recordings.api_key' => bin2hex(random_bytes(32))]);
+        $this->postJson($start, $payload)->assertStatus(503);
+        Http::assertNothingSent();
+        config(['filesystems.disks.meeting_recordings.endpoint' => 'https://storage.test/api']);
+        Storage::forgetDisk('meeting_recordings');
+        Http::fake(['https://storage.test/api*' => Http::sequence()
+            ->push('', 302, ['Location' => 'https://other.test/'])
+            ->push(['service' => 'another-service'])
+            ->push(['service' => 'meeting-recordings-v1'])
+            ->push(['offset' => 1])
+            ->push(['deleted' => true])]);
+        $this->postJson($start, $payload)->assertStatus(503);
+        $this->postJson($start, $payload)->assertStatus(503);
+        $this->assertDatabaseCount('meeting_reports', 0);
+        $id = $this->postJson($start, $payload)->assertOk()->json('data.id');
+        $this->post(self::URL.'/'.$id.'/recording-chunk', $payload + [
+            'type' => 'audio', 'extension' => 'ogg', 'offset' => '0',
+            'chunk' => UploadedFile::fake()->createWithContent('part.bin', 'OggSdata'),
+        ])->assertStatus(502);
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'DELETE');
+        $this->assertDatabaseCount('media', 0);
+        $this->assertNull(MeetingReport::query()->sole()->audio_path);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_progressive_capture_is_private_ordered_retryable_and_attached_without_copying(): void
+    {
+        $this->connectRecordingApi();
+        $user = $this->manager();
+        $scope = $this->scope($user);
+        $consent = $scope + ['confirmed' => 1, 'recording_consent' => '1'];
+        $id = $this->postJson(self::URL.'/start-recording', $consent + ['video' => true])->assertOk()->json('data.id');
+        $url = self::URL.'/'.$id;
+        $chunk = fn (string $data, int $offset = 0, string $type = 'audio'): array => $consent + [
+            'offset' => (string) $offset, 'type' => $type, 'extension' => 'webm',
+            'chunk' => UploadedFile::fake()->createWithContent('part.bin', $data),
+        ];
+        $header = "\x1a\x45\xdf\xa3".'part1';
+        $length = strlen($header);
+        $this->post($url.'/recording-chunk', $chunk('not media'))->assertUnprocessable();
+        $this->post($url.'/recording-chunk', $chunk($header))->assertOk()->assertJsonPath('data.offset', $length);
+        $this->post($url.'/recording-chunk', $chunk($header))->assertOk()->assertJsonPath('data.offset', $length);
+        $this->post($url.'/recording-chunk', $chunk('different'))->assertConflict();
+        $this->post($url.'/recording-chunk', $chunk('part2', $length + 1))->assertConflict();
+        $this->post($url.'/recording-chunk', $chunk('part2', $length))->assertOk()->assertJsonPath('data.offset', $length + 5);
+        $this->post($url.'/recording-chunk', $chunk($header, 0, 'video'))->assertOk();
+        $report = MeetingReport::query()->sole();
+        $this->assertSame('video', $report->recording_mode);
+        $this->assertSame('meeting_recordings', $report->getFirstMedia('audio')->disk);
+        $this->assertSame('meeting_recordings', $report->getFirstMedia('video')->conversions_disk);
+        $this->assertSame($length + 5, $report->getFirstMedia('audio')->size);
+        $this->assertSame($header.'part2', Storage::disk('meeting_recordings')->get($report->audio_path));
+        $this->assertSame('private', Storage::disk('meeting_recordings')->getVisibility($report->video_path));
+        $this->assertSame([], Storage::disk('local')->allFiles());
+        $this->getJson($url.'?'.http_build_query($scope))->assertOk()->assertJsonPath('data.recording_open', true);
+        $this->get($url.'/media/audio?'.http_build_query($scope))->assertOk()->assertDownload('audio.webm')
+            ->assertHeader('Cache-Control', 'no-store, private')->assertStreamedContent($header.'part2');
+        $this->postJson($url.'/share', $consent + self::FLAGS)->assertNotFound();
+        $payload = ['recording_id' => (string) $id, 'kind' => 'live'] + $consent + $this->payload($user);
+        $this->post(self::URL, $payload + ['audio' => UploadedFile::fake()->create('a.webm', 10, 'audio/webm')])
+            ->assertJsonValidationErrors('audio');
+        $this->post(self::URL, $payload)->assertOk()->assertJsonPath('data.id', $id)
+            ->assertJsonPath('data.journal', self::JOURNAL)->assertJsonPath('data.has_video', true);
+        $this->assertNull($report->refresh()->recording_mode);
+        $this->assertDatabaseCount('meeting_reports', 1);
+        $this->post($url.'/recording-chunk', $chunk('extra', $length + 5))->assertNotFound();
+        $link = $this->postJson($url.'/share', $consent + self::FLAGS)->assertOk()->json('data.public_url');
+        $this->get($link.'/media/video')->assertOk()->assertHeader('Content-Type', 'video/webm');
+        $this->get($link.'/media/audio', ['Range' => 'bytes=2-5'])->assertStatus(206)
+            ->assertHeader('Content-Range', 'bytes 2-5/'.($length + 5))->assertStreamedContent(substr($header, 2, 4));
+        $this->get($link.'/media/video', ['Range' => 'bytes=-3'])->assertStatus(206)->assertStreamedContent('rt1');
+        $this->get($link.'/media/video', ['Range' => 'bytes=999-'])->assertStatus(416)->assertHeader('Content-Range', 'bytes */'.$length);
+        $this->postJson($url.'/revoke', $consent)->assertOk();
+        $this->get($link.'/media/video')->assertNotFound();
+        $report->delete();
+        $this->assertSame([], Storage::disk('recording-server')->allFiles());
+    }
+
+    public function test_capture_checks_consent_api_capacity_scope_and_video_permission(): void
+    {
+        $user = $this->manager();
+        $start = self::URL.'/start-recording';
+        $payload = $this->scope($user) + ['confirmed' => 1, 'video' => false];
+        $this->postJson($start, $payload)->assertJsonValidationErrors('recording_consent');
+        $payload['recording_consent'] = '1';
+        $this->postJson($start, $payload)->assertStatus(503);
+        $this->connectRecordingApi();
+        $this->reserve = 10 ** 18;
+        $this->postJson($start, $payload)->assertStatus(507);
+        $this->assertDatabaseCount('meeting_reports', 0);
+        $this->reserve = 0;
+        $id = $this->postJson($start, $payload)->assertOk()->json('data.id');
+        $url = self::URL.'/'.$id.'/recording-chunk';
+        $part = $payload + [
+            'offset' => '0', 'type' => 'audio', 'extension' => 'ogg',
+            'chunk' => UploadedFile::fake()->createWithContent('a.bin', 'OggSdata'),
+        ];
+        $this->post($url, ['type' => 'video', 'extension' => 'webm'] + $part)->assertForbidden();
+        $this->post($url, ['recording_consent' => '0'] + $part)->assertJsonValidationErrors('recording_consent');
+        $this->post($url, ['chunk' => UploadedFile::fake()->create('a.bin', 769)] + $part)->assertJsonValidationErrors('chunk');
+        $this->post($url, $part)->assertOk();
+        $this->offline = true;
+        $this->post($url, ['offset' => 8] + $part)->assertStatus(503);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+        $foreign = MeetingReport::factory()->create(['kind' => 'live', 'recording_mode' => 'audio']);
+        $this->post(self::URL.'/'.$foreign->id.'/recording-chunk', $part)->assertNotFound();
+        $this->get(self::URL.'/'.$foreign->id.'/media/audio?'.http_build_query($this->scope($user)))->assertNotFound();
+        $foreign->update(['team_id' => $user->current_team_id]);
+        $this->post(self::URL.'/'.$foreign->id.'/recording-chunk', $part)->assertNotFound();
+    }
+
+    public function test_chunk_uploads_have_an_independent_ip_budget(): void
+    {
+        $this->connectRecordingApi();
+        $user = $this->manager();
+        config(['app.api_rate_limit_per_minute' => 1]);
+        $payload = $this->scope($user) + ['confirmed' => 1, 'recording_consent' => '1'];
+        $id = $this->postJson(self::URL.'/start-recording', $payload + ['video' => false])->assertOk()->json('data.id');
+        $upload = $payload + [
+            'type' => 'audio', 'extension' => 'ogg', 'offset' => '0',
+            'chunk' => UploadedFile::fake()->createWithContent('chunk.bin', 'OggSdata'),
+        ];
+        $this->post(self::URL.'/'.$id.'/recording-chunk', $upload)->assertOk();
+        $this->post(self::URL.'/'.$id.'/recording-chunk', $upload)->assertTooManyRequests();
+    }
+
+    public function test_manual_live_upload_splits_blocks_and_never_falls_back_on_api_failure(): void
+    {
+        $this->connectRecordingApi();
+        $bytes = random_bytes(800000);
+        $payload = [
+            'kind' => 'live', 'recording_consent' => '1',
+            'audio' => UploadedFile::fake()->createWithContent('audio.webm', $bytes)->mimeType('audio/webm'),
+        ] + $this->payload($this->manager());
+        $this->post(self::URL, $payload)->assertOk();
+        $report = MeetingReport::query()->sole();
+        $this->assertSame('meeting_recordings', $report->getFirstMedia('audio')->disk);
+        $this->assertTrue(Storage::disk('meeting_recordings')->exists($report->audio_path));
+        $this->assertSame($bytes, Storage::disk('recording-server')->get($report->audio_path));
+        $this->offline = true;
+        $this->post(self::URL, $payload)->assertStatus(503);
+        $this->assertDatabaseCount('meeting_reports', 1);
+        $this->assertSame([], Storage::disk('local')->allFiles());
     }
 
     public function test_stores_private_media_and_exact_journal_without_ai_or_credits(): void

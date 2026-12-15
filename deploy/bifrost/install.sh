@@ -225,8 +225,42 @@ install_host() {
     echo "Bifrost installed: wss://$RTC_HOST. Configure the application separately."
 }
 
+prepare_recordings() {
+    local owner=$1 path=/srv/bifrost/recordings key=/etc/meeting-recordings.key
+    [[ $owner =~ ^[a-z][a-z0-9_-]{0,30}$ && $owner != livekit ]] || fail 'Expected the PHP-FPM pool user.'
+    local uid
+    uid=$(id -u "$owner") || fail 'Check the PHP-FPM pool user.'
+    [[ $uid != 0 ]] || fail 'Do not use root for storage.'
+    [[ -f $config && -f $stream ]] || fail 'Expected an installed Bifrost host.'
+    [[ ! -L /srv/bifrost && ! -L $path && ! -L $key && ! -L /srv/bifrost/recordings.php ]] || fail 'Unexpected storage symlink.'
+    php -r 'exit(PHP_VERSION_ID >= 80200 ? 0 : 1);' || fail 'PHP 8.2+ required.'
+    php -l "$here/recordings.php"
+    if [[ ! -d /srv/bifrost ]]; then install -d -m 0755 -o root -g root /srv/bifrost; fi
+    [[ $(stat -c '%u:%a' /srv/bifrost) == 0:755 ]] || fail 'Expected a root-owned /srv/bifrost directory (0755).'
+    if [[ ! -e $path ]]; then
+        install -d -m 0700 -o "$owner" -g "$(id -gn "$owner")" "$path"
+    fi
+    [[ -d $path && $(stat -c '%u:%a' "$path") == "$uid:700" ]] || fail 'Unexpected recordings directory or permissions.'
+    if [[ ! -e $key ]]; then
+        openssl rand -hex -out "$key" 32
+        chmod 0400 "$key"
+        chown "$owner" "$key"
+    fi
+    [[ -f $key && $(stat -c '%u:%a' "$key") == "$uid:400" ]] && grep -Eq '^[a-f0-9]{64}$' "$key" ||
+        fail 'Check the existing recordings key and its permissions.'
+    install -o root -g root -m 0644 "$here/recordings.php" /srv/bifrost/recordings.php
+    echo "API files ready. Configure the PHP-FPM location on $RTC_HOST (README section 4). No services reloaded."
+}
+
 run_install() {
-    [[ $# == 1 && ( $1 == --check || $1 == --install ) ]] || fail 'Usage: install.sh --check | --install'
+    if [[ $# == 2 && $1 == --prepare-recordings ]]; then
+        load_config "$here/.env"
+        lock_host
+        prepare_recordings "$2"
+        return
+    fi
+    [[ $# == 1 && ( $1 == --check || $1 == --install ) ]] ||
+        fail 'Usage: install.sh --check | --install | --prepare-recordings USER'
     [[ $EUID == 0 && $(uname -s) == Linux ]] || fail 'Run as root on the dedicated Forge host.'
     targets=("$binary" "$config" "$keys" "$settings" "$http" "$stream" "$program" "$script" "$unit.service" "$unit.timer")
     work=$(mktemp -d /etc/nginx/.bifrost-install.XXXXXXXX)

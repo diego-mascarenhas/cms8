@@ -34,7 +34,7 @@ class MeetingReportRequest extends FormRequest
         {
             $data['confirmed'] = 1;
         }
-        foreach (['team_id', 'user_id', 'confirmed', 'page'] as $key)
+        foreach (['team_id', 'user_id', 'confirmed', 'page', 'recording_id', 'offset'] as $key)
         {
             if (is_string($data[$key] ?? null) && ctype_digit($data[$key]) && filter_var($data[$key], FILTER_VALIDATE_INT) !== false)
             {
@@ -59,15 +59,29 @@ class MeetingReportRequest extends FormRequest
 
         $scope['confirmed'] = ['required', 'integer:strict', 'in:1'];
         $date = ['bail', 'nullable', 'string', self::ISO_DATE, 'date'];
-        $recording = ['bail', 'sometimes', $this->missingRecordingConsent() ? 'prohibited' : 'file', 'max:65536'];
+        $attaching = $this->request->has('recording_id');
+        $recording = ['bail', 'sometimes', $attaching || $this->missingRecordingConsent() ? 'prohibited' : 'file', 'max:65536'];
+        $consent = ['required', 'string', 'in:1'];
 
         return $scope + match ($this->route()->getActionMethod())
         {
+            'startRecording' => [
+                'recording_consent' => $consent,
+                'video' => ['required', 'boolean:strict'],
+            ],
+            'recordingChunk' => [
+                'recording_consent' => $consent,
+                'type' => ['required', 'string', 'in:audio,video'],
+                'extension' => ['required', 'string', 'in:webm,mp4,ogg'],
+                'offset' => ['required', 'integer:strict', 'between:0,536870912'],
+                'chunk' => ['bail', 'required', 'file', 'max:768'],
+            ],
             'store' => [
                 'title' => ['required', 'string', 'max:255', 'not_regex:/\x00/'],
-                'kind' => ['required', 'string', 'in:simulation,live'],
+                'kind' => ['required', 'string', $attaching ? 'in:live' : 'in:simulation,live'],
                 'journal' => ['bail', 'required', 'string', $this->validateJournal(...)],
-                'recording_consent' => ['sometimes', 'required', 'string', 'in:1'],
+                'recording_consent' => $attaching ? $consent : ['sometimes', ...$consent],
+                'recording_id' => ['sometimes', 'integer:strict', 'min:1'],
                 'audio' => [...$recording, 'mimetypes:audio/wav,audio/x-wav,audio/wave,audio/vnd.wave,audio/webm,video/webm,audio/mp4,video/mp4,audio/ogg'],
                 'video' => [...$recording, 'mimetypes:video/mp4,video/webm'],
             ],
@@ -105,7 +119,10 @@ class MeetingReportRequest extends FormRequest
     {
         return [
             'confirmed.in' => 'Confirmá la operación.',
+            'recording_consent.required' => 'Confirmá el permiso para guardar la grabación en el historial privado.',
             'recording_consent.in' => 'Confirmá el consentimiento para guardar la grabación.',
+            'chunk.max' => 'El fragmento de grabación supera 768 KiB.',
+            'offset.between' => 'Posición de grabación no válida.',
             'audio.prohibited' => 'Se requiere consentimiento para guardar el audio.',
             'video.prohibited' => 'Se requiere consentimiento para guardar el vídeo.',
             'audio.mimetypes' => 'Enviá audio WAV, WebM, MP4 u OGG.',

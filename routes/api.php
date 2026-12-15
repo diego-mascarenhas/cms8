@@ -911,6 +911,9 @@ Route::middleware('auth.api')->group(function ()
         {
             Route::get('/', 'index')->name('index');
             Route::post('/', 'store')->middleware('throttle:8,1,meeting-report-uploads-')->name('store');
+            Route::post('start-recording', 'startRecording')->middleware('throttle:6,1,meeting-recordings-')->name('start-recording');
+            Route::post('{id}/recording-chunk', 'recordingChunk')->name('recording-chunk');
+            Route::get('{id}/media/{type}', 'media')->whereIn('type', ['audio', 'video'])->name('media');
             Route::get('{id}', 'show')->name('show');
             Route::post('{id}/share', 'share')->middleware('throttle:12,1,meeting-report-shares-')->name('share');
             Route::post('{id}/revoke', 'revoke')->name('revoke');

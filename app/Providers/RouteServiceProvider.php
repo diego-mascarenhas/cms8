@@ -31,8 +31,10 @@ class RouteServiceProvider extends ServiceProvider
                 return Limit::none();
             }
 
-            return Limit::perMinute((int) config('app.api_rate_limit_per_minute'))
-                ->by($request->ip());
+            $bucket = $request->routeIs('api.growhit-game.meeting-reports.recording-chunk')
+                ? 'meeting-chunk:'.$request->ip() : $request->ip();
+
+            return Limit::perMinute((int) config('app.api_rate_limit_per_minute'))->by($bucket);
         });
 
         RateLimiter::for('auth-register', function (Request $request)
