@@ -206,6 +206,39 @@ class GrowhitLiveMeetingTest extends TestCase
         }
     }
 
+    public function test_topics_combine_prior_context_voice_and_chat_with_verified_sources_and_owners(): void
+    {
+        $scope = $this->scope($this->manager());
+        $prior = '[Resumen previo] '.str_repeat('Presupuesto. ', 300).'Pendiente.';
+        $turns = [
+            ['speaker' => 'Acta parcial', 'start' => 0, 'end' => 0, 'text' => $prior],
+            ...self::TURNS,
+            ['speaker' => 'Luis', 'start' => 7, 'end' => 7, 'text' => '[Chat] Aprobamos el plan.'],
+        ];
+        $topic = ['title' => 'Plan', 'conclusion' => 'Aprobado, pendiente de revisión.'];
+        $base = ['summary' => 'Se aprobó el plan.', 'topic' => 'Plan', 'items' => []];
+        AnonymousAgent::fake([json_encode($base + ['topics' => [
+            $topic + ['items' => [
+                ['kind' => 'task', 'text' => 'Revisar', 'owner' => 'Ana', 'source' => 2, 'at' => 123],
+                ['kind' => 'decision', 'text' => 'Aprobar', 'owner' => 'Luis', 'source' => 3],
+                ['kind' => 'task', 'text' => 'Preparar', 'owner' => 'Acta parcial', 'source' => 1],
+                ['kind' => 'task', 'text' => 'Sin fuente', 'source' => 88],
+                ['kind' => 'unknown', 'text' => 'Otro', 'source' => 1],
+            ]],
+            ['title' => '', 'conclusion' => 'No válido', 'items' => []],
+            ['title' => 'Otro', 'items' => []],
+        ]], JSON_THROW_ON_ERROR)]);
+
+        $this->postJson(self::ANALYSIS, $scope + ['turns' => $turns, 'final' => true])
+            ->assertOk()->assertExactJson($base + ['topics' => [$topic + ['items' => [
+                ['kind' => 'task', 'text' => 'Revisar', 'owner' => 'Ana', 'at' => 2.75],
+                ['kind' => 'decision', 'text' => 'Aprobar', 'at' => 7],
+                ['kind' => 'task', 'text' => 'Preparar', 'at' => 0],
+            ]]]]);
+        AnonymousAgent::assertPrompted(fn (AgentPrompt $prompt): bool => json_decode($prompt->prompt, true)['turns'][0]['text'] === $prior);
+        $this->assertDatabaseCount('token_usage_logs', 1);
+    }
+
     public function test_malformed_model_output_is_metered_but_never_returned(): void
     {
         $scope = $this->scope($this->manager());

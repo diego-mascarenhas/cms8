@@ -1,0 +1,13 @@
+# Copy to .env in a root-owned staging directory. No quotes, spaces or secrets.
+# Replace all host-specific values for a new server. Use Forge domain IDs, not site IDs.
+HOST_NAME=bifrost
+PUBLIC_IP=49.12.217.97
+RTC_HOST=rtc.idoneo.dev
+TURN_HOST=turn.idoneo.dev
+RTC_DOMAIN_ID=2466399
+TURN_DOMAIN_ID=2466407
+
+# Official livekit_1.14.0_linux_arm64.tar.gz. Update the digest when changing the release or architecture.
+LIVEKIT_VERSION=1.14.0
+LIVEKIT_ARCH=arm64
+LIVEKIT_SHA256=30938fd4ffbee4d9e828e5c411342d7d3c9babe4dc0313b6046400ef7c4908c5

@@ -18,7 +18,7 @@ use Symfony\Component\HttpFoundation\Response;
 class PublicMeetingReportController extends Controller
 {
     private const MEDIA_TYPES = [
-        'audio' => ['wav' => 'audio/wav', 'webm' => 'audio/webm'],
+        'audio' => ['wav' => 'audio/wav', 'webm' => 'audio/webm', 'mp4' => 'audio/mp4', 'ogg' => 'audio/ogg'],
         'video' => ['mp4' => 'video/mp4', 'webm' => 'video/webm'],
     ];
 
@@ -173,7 +173,7 @@ class PublicMeetingReportController extends Controller
             'token' => $token,
             'print' => $print,
             'journal' => $journal,
-            'chatOnly' => $report->kind === 'live' && ! $journal['turns'] && $snapshots->isEmpty(),
+            'chatOnly' => $report->kind === 'live' && ! $journal['turns'] && ! $report->audio_path && ! $report->video_path,
             'summary' => $snapshots->last(fn (array $snapshot): bool => $snapshot['final']) ?? $snapshots->last(),
             'snapshots' => $snapshots,
             'events' => $events,

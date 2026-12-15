@@ -10,6 +10,10 @@ use stdClass;
 
 class MeetingReportRequest extends FormRequest
 {
+    public const MAX_JOURNAL_BYTES = 1048576;
+
+    public const MAX_SNAPSHOTS = 1000;
+
     private const ISO_DATE = 'regex:/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)$/D';
 
     private const INSIGHTS = ['decision', 'task', 'question', 'agreement', 'disagreement', 'tone', 'topic'];
@@ -26,6 +30,10 @@ class MeetingReportRequest extends FormRequest
     public function validationData(): array
     {
         $data = $this->isMethod('POST') ? $this->request->all() + $this->allFiles() : $this->query->all();
+        if ($this->routeIs('api.growhit-game.meeting-reports.synthesize') && ($data['confirmed'] ?? null) === true)
+        {
+            $data['confirmed'] = 1;
+        }
         foreach (['team_id', 'user_id', 'confirmed', 'page'] as $key)
         {
             if (is_string($data[$key] ?? null) && ctype_digit($data[$key]) && filter_var($data[$key], FILTER_VALIDATE_INT) !== false)
@@ -51,6 +59,7 @@ class MeetingReportRequest extends FormRequest
 
         $scope['confirmed'] = ['required', 'integer:strict', 'in:1'];
         $date = ['bail', 'nullable', 'string', self::ISO_DATE, 'date'];
+        $recording = ['bail', 'sometimes', $this->missingRecordingConsent() ? 'prohibited' : 'file', 'max:65536'];
 
         return $scope + match ($this->route()->getActionMethod())
         {
@@ -58,8 +67,9 @@ class MeetingReportRequest extends FormRequest
                 'title' => ['required', 'string', 'max:255', 'not_regex:/\x00/'],
                 'kind' => ['required', 'string', 'in:simulation,live'],
                 'journal' => ['bail', 'required', 'string', $this->validateJournal(...)],
-                'audio' => ['bail', 'sometimes', 'prohibited_if:kind,live', 'file', 'max:65536', 'mimetypes:audio/wav,audio/x-wav,audio/wave,audio/vnd.wave,audio/webm,video/webm'],
-                'video' => ['bail', 'sometimes', 'prohibited_if:kind,live', 'file', 'max:65536', 'mimetypes:video/mp4,video/webm'],
+                'recording_consent' => ['sometimes', 'required', 'string', 'in:1'],
+                'audio' => [...$recording, 'mimetypes:audio/wav,audio/x-wav,audio/wave,audio/vnd.wave,audio/webm,video/webm,audio/mp4,video/mp4,audio/ogg'],
+                'video' => [...$recording, 'mimetypes:video/mp4,video/webm'],
             ],
             'share' => [
                 'share_media' => ['required', 'boolean:strict'],
@@ -73,8 +83,15 @@ class MeetingReportRequest extends FormRequest
                 'text' => ['required', 'string', 'max:2000', 'not_regex:/\x00/'],
                 'occurred_at' => $date,
             ],
-            'revoke' => [],
+            'revoke', 'synthesize' => [],
         };
+    }
+
+    private function missingRecordingConsent(): bool
+    {
+        $body = $this->request->all();
+
+        return ($body['kind'] ?? null) === 'live' && ($body['recording_consent'] ?? null) !== '1';
     }
 
     protected function passedValidation(): void
@@ -88,9 +105,10 @@ class MeetingReportRequest extends FormRequest
     {
         return [
             'confirmed.in' => 'Confirmá la operación.',
-            'audio.prohibited_if' => 'El acta del chat público no admite grabaciones.',
-            'video.prohibited_if' => 'El acta del chat público no admite grabaciones.',
-            'audio.mimetypes' => 'Enviá audio WAV o WebM.',
+            'recording_consent.in' => 'Confirmá el consentimiento para guardar la grabación.',
+            'audio.prohibited' => 'Se requiere consentimiento para guardar el audio.',
+            'video.prohibited' => 'Se requiere consentimiento para guardar el vídeo.',
+            'audio.mimetypes' => 'Enviá audio WAV, WebM, MP4 u OGG.',
             'video.mimetypes' => 'Enviá vídeo MP4 o WebM.',
             'expires_at.after' => 'La fecha de vencimiento debe ser futura.',
             'password.regex' => 'La contraseña debe tener entre 8 caracteres y 72 bytes.',
@@ -100,17 +118,24 @@ class MeetingReportRequest extends FormRequest
     /** Keep JSON lists distinct from objects and validate large recordings in one pass. */
     private function validateJournal(string $attribute, string $value, Closure $fail): void
     {
-        $journal = strlen($value) <= 1048576 ? json_decode($value, false, 12) : null;
+        $journal = strlen($value) <= self::MAX_JOURNAL_BYTES ? json_decode($value, false, 12) : null;
         if (! $this->hasOnly($journal, ['started', 'duration', 'speakers', 'turns', 'snapshots', 'warnings', 'chat'])
             || validator(['started' => $journal->started ?? null], ['started' => ['bail', 'required', 'string', self::ISO_DATE, 'date']])->fails()
             || ! $this->seconds($journal->duration ?? null, 86400)
             || ! $this->entries($journal->speakers ?? null, 200)
             || ! $this->entries($journal->turns ?? null, 10000)
-            || ! $this->entries($journal->snapshots ?? null, 1000)
+            || ! $this->entries($journal->snapshots ?? null, self::MAX_SNAPSHOTS)
             || ! $this->entries($journal->warnings ?? null, 200)
             || ! $this->entries($journal->chat ?? null, 5000))
         {
             $fail('El informe no es válido o supera el límite de 1 MiB.');
+
+            return;
+        }
+
+        if ($journal->turns && $this->missingRecordingConsent())
+        {
+            $fail('recording_consent', 'Se requiere consentimiento para guardar las intervenciones de voz.');
 
             return;
         }
@@ -143,26 +168,26 @@ class MeetingReportRequest extends FormRequest
 
         foreach ($journal->snapshots as $snapshot)
         {
-            if (! $this->hasOnly($snapshot, ['summary', 'topic', 'items', 'received', 'final'])
+            if (! $this->hasOnly($snapshot, ['summary', 'topic', 'items', 'topics', 'received', 'final'])
                 || ! $this->label($snapshot->summary ?? null, 16000, true)
                 || ! $this->label($snapshot->topic ?? null, 2000, true)
                 || ! $this->seconds($snapshot->received ?? null, 172800)
                 || ! is_bool($snapshot->final ?? null)
-                || ! $this->entries($snapshot->items ?? null, 100))
+                || ! $this->validInsights($snapshot->items ?? null, $journal->duration)
+                || (property_exists($snapshot, 'topics') && ! $this->entries($snapshot->topics, 24)))
             {
                 $fail('Análisis no válido.');
 
                 return;
             }
-            foreach ($snapshot->items as $item)
+            foreach ($snapshot->topics ?? [] as $topic)
             {
-                if (! $this->hasOnly($item, ['kind', 'at', 'text', 'owner'])
-                    || ! in_array($item->kind ?? null, self::INSIGHTS, true)
-                    || ! $this->label($item->text ?? null, 4000)
-                    || ! $this->seconds($item->at ?? null, $journal->duration)
-                    || (property_exists($item, 'owner') && ! $this->label($item->owner)))
+                if (! $this->hasOnly($topic, ['title', 'conclusion', 'items'])
+                    || ! $this->label($topic->title ?? null, 255)
+                    || ! $this->label($topic->conclusion ?? null, 4000)
+                    || ! $this->validInsights($topic->items ?? null, $journal->duration))
                 {
-                    $fail('Elemento de análisis no válido.');
+                    $fail('Tema de análisis no válido.');
 
                     return;
                 }
@@ -193,6 +218,27 @@ class MeetingReportRequest extends FormRequest
         }
     }
 
+    private function validInsights(mixed $items, float $duration): bool
+    {
+        if (! $this->entries($items, 100))
+        {
+            return false;
+        }
+        foreach ($items as $item)
+        {
+            if (! $this->hasOnly($item, ['kind', 'at', 'text', 'owner'])
+                || ! in_array($item->kind ?? null, self::INSIGHTS, true)
+                || ! $this->label($item->text ?? null, 4000)
+                || ! $this->seconds($item->at ?? null, $duration)
+                || (property_exists($item, 'owner') && ! $this->label($item->owner)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private function hasOnly(mixed $value, array $keys): bool
     {
         return $value instanceof stdClass && ! array_diff(array_keys((array) $value), $keys);
@@ -205,7 +251,7 @@ class MeetingReportRequest extends FormRequest
 
     private function label(mixed $value, int $max = 255, bool $allowEmpty = false): bool
     {
-        return is_string($value) && ($allowEmpty || trim($value) !== '') && mb_strlen($value) <= $max;
+        return is_string($value) && ! str_contains($value, "\0") && ($allowEmpty || trim($value) !== '') && mb_strlen($value) <= $max;
     }
 
     private function seconds(mixed $value, float $limit): bool

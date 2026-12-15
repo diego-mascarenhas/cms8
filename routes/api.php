@@ -915,6 +915,7 @@ Route::middleware('auth.api')->group(function ()
             Route::post('{id}/share', 'share')->middleware('throttle:12,1,meeting-report-shares-')->name('share');
             Route::post('{id}/revoke', 'revoke')->name('revoke');
             Route::post('{id}/contributions', 'contribute')->middleware('throttle:30,1,meeting-report-posts-')->name('contribute');
+            Route::post('{id}/synthesize', 'synthesize')->middleware('throttle:6,1,meeting-report-synthesis-')->name('synthesize');
         });
 
     Route::prefix('growhit-game/operations')->middleware(\App\Http\Middleware\EnsureGrowhitWorkspace::class.':staff')->group(function ()

@@ -6,10 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\MeetingReportRequest;
 use App\Models\MeetingContribution;
 use App\Models\MeetingReport;
+use App\Services\Billing\AiWallet;
+use App\Services\GrowhitMeetingAnalysisService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -88,7 +91,8 @@ class MeetingReportController extends Controller
         $extension = match ($mime)
         {
             'video/webm', 'audio/webm' => 'webm',
-            'video/mp4' => 'mp4',
+            'video/mp4', 'audio/mp4' => 'mp4',
+            'audio/ogg' => 'ogg',
             default => 'wav',
         };
         $media = $report->media()->create([
@@ -149,6 +153,54 @@ class MeetingReportController extends Controller
         ]);
 
         return $this->detail($report);
+    }
+
+    public function synthesize(
+        MeetingReportRequest $request,
+        int $id,
+        GrowhitMeetingAnalysisService $analysis,
+        AiWallet $wallet,
+    ): JsonResponse {
+        $report = $this->reports($request)->findOrFail($id);
+
+        return Cache::lock('meeting-report-synthesis:'.$report->id, 120)->get(function () use ($report, $analysis, $wallet): JsonResponse
+        {
+            $journal = $report->journal;
+            $snapshots = $journal['snapshots'];
+            $received = max([$journal['duration'], ...array_column($snapshots, 'received')]);
+            if ($snapshots && $snapshots[array_key_last($snapshots)]['final'])
+            {
+                array_pop($snapshots);
+            }
+            if (count($snapshots) >= MeetingReportRequest::MAX_SNAPSHOTS)
+            {
+                return $this->respond(['message' => 'El informe ya alcanzó el límite de análisis.'], 422);
+            }
+
+            $turns = $analysis->synthesisTurns($report);
+            $wallet->assertCanSpend($report->team_id);
+            try
+            {
+                $result = $analysis->analyze($report->team_id, $turns, true);
+            } catch (Throwable)
+            {
+                return $this->respond(['message' => 'No se pudo actualizar la síntesis. Los aportes siguen guardados.'], 502);
+            }
+            if (empty($result['topics']))
+            {
+                return $this->respond(['message' => 'La IA no devolvió conclusiones por tema. Se conserva el informe anterior.'], 502);
+            }
+
+            $snapshots[] = $result + ['received' => $received, 'final' => true];
+            $journal['snapshots'] = $snapshots;
+            if (strlen(json_encode($journal, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) > MeetingReportRequest::MAX_JOURNAL_BYTES)
+            {
+                return $this->respond(['message' => 'La síntesis supera el límite del informe. Se conserva el informe anterior.'], 422);
+            }
+            $report->update(['journal' => $journal]);
+
+            return $this->detail($report->refresh());
+        }) ?: $this->respond(['message' => 'La síntesis de este informe ya está en curso.'], 409);
     }
 
     private function timestamp(?string $value): ?Carbon
