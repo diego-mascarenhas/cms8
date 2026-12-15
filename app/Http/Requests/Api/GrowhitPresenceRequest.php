@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Api;
 
+use App\Support\AssignableTeamUsers;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -14,8 +15,7 @@ class GrowhitPresenceRequest extends FormRequest
     {
         $user = $this->user();
 
-        return $user && $user->currentTeam && ($user->canManageTeam($user->currentTeam)
-            || ($this->isMethod('PATCH') && $user->belongsToTeam($user->currentTeam) && ! $user->actsAsClientOnTeam($user->currentTeam)));
+        return $user !== null && AssignableTeamUsers::playableTeamFor($user) !== null;
     }
 
     /**

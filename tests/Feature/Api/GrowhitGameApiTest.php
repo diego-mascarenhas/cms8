@@ -3,10 +3,12 @@
 namespace Tests\Feature\Api;
 
 use App\Contracts\WhatsAppGateway;
+use App\Enums\GrowhitDepartmentKey;
 use App\Jobs\RunGrowhitAgent;
 use App\Models\Brand;
 use App\Models\CalendarEvent;
 use App\Models\Contact;
+use App\Models\ContactStatus;
 use App\Models\Conversation;
 use App\Models\Email;
 use App\Models\Enterprise;
@@ -15,6 +17,8 @@ use App\Models\EnterpriseOrganization;
 use App\Models\Mailbox;
 use App\Models\Message;
 use App\Models\Module;
+use App\Models\Opportunity;
+use App\Models\OpportunityStage;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\Project;
@@ -33,9 +37,11 @@ use App\Services\UserResolverService;
 use App\Support\WhatsAppDriver;
 use Database\Seeders\ContactStatusSeeder;
 use Database\Seeders\CountrySeeder;
+use Database\Seeders\EnterpriseDepartmentSeeder;
 use Database\Seeders\EnterpriseStatusSeeder;
 use Database\Seeders\EnterpriseTypeSeeder;
 use Database\Seeders\LanguageSeeder;
+use Database\Seeders\OpportunityStageSeeder;
 use Database\Seeders\ProjectStatusSeeder;
 use Database\Seeders\TaskStatusSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -71,7 +77,7 @@ class GrowhitGameApiTest extends TestCase
         $member->assignRole('admin');
         $user->currentTeam->users()->attach($member->id, ['role' => 'employee']);
         $this->withToken($member->createToken('game-test')->plainTextToken);
-        $this->getJson('/api/growhit-game')->assertForbidden();
+        $this->getJson('/api/growhit-game')->assertOk()->assertJsonPath('team.id', $user->current_team_id);
         $this->patchJson('/api/growhit-game/tasks/1/status')->assertForbidden();
         $this->putJson('/api/growhit-game/simulation')->assertForbidden();
     }
@@ -98,6 +104,75 @@ class GrowhitGameApiTest extends TestCase
         Auth::forgetGuards();
         $this->withToken($employee->createToken('game-test')->plainTextToken)
             ->getJson($base.'contacts?gameUser='.$employee->id.'&gameTeam='.$team->id)->assertForbidden();
+    }
+
+    public function test_staff_can_read_team_commercial_lists_and_matching_counters_without_management_permissions(): void
+    {
+        $this->seed([
+            ContactStatusSeeder::class, CountrySeeder::class, LanguageSeeder::class, OpportunityStageSeeder::class,
+            EnterpriseTypeSeeder::class, EnterpriseStatusSeeder::class, ProjectStatusSeeder::class,
+        ]);
+        $owner = $this->manager();
+        $other = $this->manager();
+        $member = $this->teammate($owner, 'employee');
+        $member->removeRole('admin');
+        foreach ([$owner, $other] as $manager)
+        {
+            $team = ['team_id' => $manager->current_team_id];
+            $assigned = $team + ['responsible_id' => $manager->id];
+            $company = Enterprise::query()->create($team + ['name' => 'Studio', 'type_id' => 1, 'status_id' => 1]);
+            $lead = Contact::factory()->create($assigned + [
+                'name' => 'Ana', 'surname' => 'Gil', 'current_enterprise_id' => $company->id,
+                'status_id' => ContactStatus::query()->where('name', 'Lead')->firstOrFail()->id,
+            ]);
+            Contact::factory()->create($assigned + [
+                'surname' => 'Gil', 'status_id' => ContactStatus::query()->where('name', 'Cliente')->firstOrFail()->id,
+            ]);
+            Opportunity::query()->create($assigned + [
+                'name' => 'Proposal', 'contact_id' => $lead->id, 'opened_at' => today(),
+                'opportunity_stage_id' => OpportunityStage::query()->firstOrFail()->id,
+            ]);
+            Project::query()->create($assigned + [
+                'name' => 'Launch', 'enterprise_id' => $company->id, 'status_id' => 1,
+            ]);
+            Order::factory()->create($team + ['order_number' => 'P-'.$manager->id, 'contact_id' => $lead->id]);
+        }
+
+        Auth::forgetGuards();
+        $this->withToken($member->createToken('game-test')->plainTextToken);
+        $this->getJson('/api/growhit-game')->assertOk()
+            ->assertJsonPath('metrics.leads', 1)->assertJsonPath('metrics.opportunities', 1)
+            ->assertJsonPath('metrics.projects', 1)->assertJsonPath('metrics.orders', 1);
+        $base = '/api/growhit-game/operations/';
+        $scope = '?gameUser='.$member->id.'&gameTeam='.$owner->current_team_id;
+        $this->getJson($base.'leads'.$scope.'&search=Gil')->assertOk()
+            ->assertJsonPath('pagination.total', 1)->assertJsonPath('data.0.display_name', 'Ana Gil')
+            ->assertJsonPath('data.0.enterprise', 'Studio')->assertJsonMissingPath('data.0.email');
+        $this->getJson($base.'sections/opportunities'.$scope)->assertOk()
+            ->assertJsonPath('pagination.total', 1)->assertJsonPath('data.0.contact', 'Ana Gil')
+            ->assertJsonPath('data.0.responsible', $owner->name);
+        $this->getJson($base.'projects'.$scope)->assertOk()
+            ->assertJsonPath('data.total', 1)->assertJsonPath('data.data.0.name', 'Launch');
+        $this->getJson($base.'orders'.$scope)->assertOk()
+            ->assertJsonPath('pagination.total', 1)->assertJsonPath('data.0.order_number', 'P-'.$owner->id)
+            ->assertJsonPath('data.0.contact.name', 'Ana Gil')->assertJsonMissingPath('data.0.metadata');
+        $this->getJson($base.'leads?gameUser='.$member->id.'&gameTeam='.$other->current_team_id)->assertConflict();
+        $this->getJson($base.'projects?gameUser='.$owner->id.'&gameTeam='.$owner->current_team_id)->assertConflict();
+        $this->getJson($base.'contacts'.$scope)->assertForbidden();
+        $this->postJson($base.'warehouse/orders/1'.$scope, ['confirmed' => true])->assertForbidden();
+    }
+
+    public function test_client_membership_cannot_read_game_commercial_lists_even_with_global_admin_role(): void
+    {
+        $owner = $this->manager();
+        $client = $this->teammate($owner, 'client');
+        Auth::forgetGuards();
+        $this->withToken($client->createToken('game-test')->plainTextToken);
+        $scope = '?gameUser='.$client->id.'&gameTeam='.$owner->current_team_id;
+        foreach (['leads', 'sections/opportunities', 'projects', 'orders'] as $path)
+        {
+            $this->getJson('/api/growhit-game/operations/'.$path.$scope)->assertForbidden();
+        }
     }
 
     public function test_warehouse_filters_by_team_brand_category_and_distinguishes_untracked_stock(): void
@@ -359,7 +434,12 @@ class GrowhitGameApiTest extends TestCase
         $this->getJson('/api/growhit-game')->assertOk()
             ->assertJsonPath('revision', 0)->assertJsonPath('saved', null)
             ->assertJsonCount(1, 'processes')->assertJsonPath('processes.0.name', 'Planning '.$user->id)
-            ->assertJsonPath('people.0.id', $user->id)->assertJsonMissingPath('people.0.email');
+            ->assertJsonPath('people.0.id', $user->id)->assertJsonMissingPath('people.0.email')
+            ->assertJsonPath('metrics.leads', 0)
+            ->assertJsonPath('metrics.clients', 0)
+            ->assertJsonPath('metrics.opportunities', 0)
+            ->assertJsonPath('metrics.projects', 0)
+            ->assertJsonPath('metrics.orders', 0);
         $body = [
             'teamId' => $user->current_team_id, 'userId' => $user->id, 'revision' => 0,
             'company' => ['areas' => [['name' => 'Lab', 'color' => '#111111']], 'people' => [], 'clients' => [], 'positions' => []],
@@ -525,7 +605,7 @@ class GrowhitGameApiTest extends TestCase
         $this->getJson($query)->assertOk()->assertJsonFragment(['id' => $owner->id, 'presence' => 'unknown']);
     }
 
-    public function test_staff_can_enter_the_office_without_receiving_other_people_or_the_agenda(): void
+    public function test_staff_can_read_office_presence_and_clients_cannot(): void
     {
         $owner = $this->manager();
         $member = $this->teammate($owner, 'collaborator');
@@ -536,9 +616,11 @@ class GrowhitGameApiTest extends TestCase
 
         Auth::forgetGuards();
         $this->withToken($member->createToken('game-test')->plainTextToken);
-        $this->getJson($url.'?'.http_build_query($scope))->assertForbidden();
         $this->patchJson($url, ['userId' => $owner->id, 'presence' => 'office'] + $scope)->assertConflict();
-        $this->patchJson($url, $scope + ['presence' => 'office'])->assertOk()->assertExactJson(['presence' => 'office']);
+        $this->patchJson($url, $scope + ['presence' => 'office'])->assertOk()
+            ->assertJsonFragment(['id' => $member->id, 'presence' => 'office']);
+        $this->getJson($url.'?'.http_build_query($scope))->assertOk()
+            ->assertJsonFragment(['id' => $member->id, 'presence' => 'office']);
 
         Auth::forgetGuards();
         $this->withToken($owner->createToken('game-test')->plainTextToken);
@@ -548,6 +630,7 @@ class GrowhitGameApiTest extends TestCase
         Auth::forgetGuards();
         $this->withToken($client->createToken('game-test')->plainTextToken);
         $this->patchJson($url, ['userId' => $client->id, 'presence' => 'office'] + $scope)->assertForbidden();
+        $this->getJson($url.'?'.http_build_query(['userId' => $client->id] + $scope))->assertForbidden();
     }
 
     public function test_presence_uses_timed_team_events_and_excludes_private_guest_data(): void
@@ -639,7 +722,12 @@ class GrowhitGameApiTest extends TestCase
         $this->postJson($scope.$peer->id, $target + ['action' => 'reopen'])->assertOk()->assertJsonPath('archived', false);
         $this->getJson($scope.$peer->id.'&topicId='.$topic)->assertJsonPath('topics.0.messages.0.text', 'Hello');
         Auth::forgetGuards();
-        $this->withToken($employee->createToken('game-test')->plainTextToken)->getJson($scope.$employee->id)->assertForbidden();
+        $this->withToken($employee->createToken('game-test')->plainTextToken);
+        $this->getJson($scope.$employee->id)->assertOk()->assertJsonPath('topics.0.name', 'Lab');
+        $this->postJson($scope.$employee->id, ['topicId' => $topic, 'version' => 4, 'action' => 'message', 'text' => 'From staff'])
+            ->assertOk()->assertJsonPath('messages.1.senderId', $employee->id);
+        $this->postJson($scope.$employee->id, ['topicId' => $topic, 'version' => 4, 'action' => 'edit', 'name' => 'Hack'])
+            ->assertForbidden();
         Auth::forgetGuards();
         $other = $url.'?teamId='.$outsider->current_team_id.'&userId='.$outsider->id;
         $this->withToken($outsider->createToken('game-test')->plainTextToken)->getJson($other)->assertJsonCount(0, 'topics');
@@ -735,6 +823,92 @@ class GrowhitGameApiTest extends TestCase
         $this->assertTrue(validator(['id' => $shared->id], ['id' => EnterpriseDepartment::visibleIdRule()])->passes());
     }
 
+    public function test_default_departments_are_repeatable_and_respect_existing_team_areas(): void
+    {
+        $other = $this->manager();
+        $owner = $this->manager();
+        $local = EnterpriseDepartment::query()->create([
+            'team_id' => $owner->current_team_id, 'name' => 'MARKETING', 'color' => '#abcdef',
+        ]);
+        $this->seed(EnterpriseDepartmentSeeder::class);
+        $this->seed(EnterpriseDepartmentSeeder::class);
+        $global = EnterpriseDepartment::query()->whereNull('team_id')->where('name', 'Marketing')->sole();
+        $url = '/api/growhit-game';
+        $response = $this->getJson($url)->assertOk();
+        $this->assertSame([$local->id], collect($response->json('departments'))
+            ->filter(fn (array $area): bool => strtolower($area['name']) === 'marketing')->pluck('id')->all());
+        $scope = ['teamId' => $owner->current_team_id, 'userId' => $owner->id, 'confirmed' => true];
+        $this->postJson($url.'/departments', $scope + ['departmentId' => $local->id, 'enabled' => false])
+            ->assertOk()->assertJsonPath('disabledDepartments.0.id', $local->id)->assertJsonMissing(['name' => 'Marketing']);
+        $this->postJson($url.'/departments', $scope + ['name' => 'Marketing', 'color' => '#333333', 'icon' => 'building'])
+            ->assertJsonValidationErrors('name');
+        $this->postJson($url.'/departments', $scope + ['departmentId' => $local->id, 'enabled' => true])
+            ->assertOk()->assertJsonCount(0, 'disabledDepartments')->assertJsonFragment(['name' => 'MARKETING']);
+
+        Auth::forgetGuards();
+        $this->withToken($other->createToken('game-test')->plainTextToken);
+        $catalog = collect($this->getJson($url)->assertOk()->json('departments'));
+        $keys = [
+            'Dirección' => 'direction',
+            'Administración' => 'administration',
+            'Comercial' => 'commercial',
+            'Producción' => 'operations',
+            'Marketing' => 'marketing',
+        ];
+        foreach ($keys as $name => $key)
+        {
+            $area = $catalog->sole('name', $name);
+            $this->assertTrue($area['shared']);
+            $this->assertSame($key, $area['key']);
+        }
+        $this->assertSame($global->id, $catalog->sole('name', 'Marketing')['id']);
+        $this->assertSame(GrowhitDepartmentKey::Marketing, $global->fresh()->key);
+        $this->postJson($url.'/departments', [
+            'teamId' => $other->current_team_id, 'userId' => $other->id, 'confirmed' => true,
+            'departmentId' => $local->id, 'enabled' => false,
+        ])->assertNotFound();
+    }
+
+    public function test_disabling_a_shared_area_hides_its_positions_and_agent_only_for_that_team_until_reenabled(): void
+    {
+        Queue::fake();
+        $other = $this->manager();
+        $owner = $this->manager();
+        $member = $this->teammate($owner, 'employee');
+        $area = EnterpriseDepartment::query()->create(['name' => 'Marketing', 'color' => '#ff8bb2']);
+        $url = '/api/growhit-game';
+        $scope = ['teamId' => $owner->current_team_id, 'userId' => $owner->id, 'confirmed' => true, 'departmentId' => $area->id];
+        $details = ['name' => 'Marketing digital', 'icon' => 'megaphone', 'color' => '#112233'];
+        $this->postJson($url.'/departments', $scope + $details)->assertOk();
+        $position = ['action' => 'position', 'responsibleId' => $member->id, 'title' => 'Editor', 'hours' => 4];
+        $id = $this->postJson($url.'/assignments', $scope + $position)->assertOk()->json('processes.0.id');
+        $brief = ['action' => 'start', 'version' => 0, 'text' => 'Prepare a launch plan'];
+        $this->postJson($url.'/agents', $scope + $brief)->assertOk();
+        $this->postJson($url.'/departments', $scope + ['enabled' => false])->assertOk()
+            ->assertJsonCount(0, 'departments')->assertJsonCount(0, 'processes')
+            ->assertJsonPath('disabledDepartments.0.name', $details['name']);
+        $agentFeed = $url.'/agents?teamId='.$owner->current_team_id.'&userId='.$owner->id;
+        $this->getJson($agentFeed)->assertOk()->assertJsonCount(0, 'runs');
+        $this->postJson($url.'/agents', $scope + $brief)->assertNotFound();
+        $this->postJson($url.'/assignments', $scope + $position)->assertNotFound();
+        $this->getJson($url)->assertOk()->assertJsonCount(0, 'departments');
+
+        Auth::forgetGuards();
+        $this->withToken($member->createToken('game-test')->plainTextToken);
+        $this->getJson($url)->assertOk()->assertJsonCount(0, 'disabledDepartments')->assertJsonCount(0, 'processes');
+        $this->getJson($url.'/member')->assertOk()->assertJsonCount(0, 'positions');
+        $this->postJson($url.'/departments', ['userId' => $member->id, 'enabled' => true] + $scope)->assertForbidden();
+        Auth::forgetGuards();
+        $this->withToken($other->createToken('game-test')->plainTextToken);
+        $this->getJson($url)->assertOk()->assertJsonPath('departments.0.name', 'Marketing')->assertJsonCount(0, 'disabledDepartments');
+        Auth::forgetGuards();
+        $this->withToken($owner->createToken('game-test')->plainTextToken);
+        $this->postJson($url.'/departments', $scope + ['enabled' => true])->assertOk()
+            ->assertJsonFragment($details)->assertJsonPath('processes.0.id', $id)
+            ->assertJsonPath('processes.0.responsible_id', $member->id)->assertJsonCount(0, 'disabledDepartments');
+        $this->getJson($agentFeed)->assertOk()->assertJsonCount(1, 'runs');
+    }
+
     public function test_game_department_ids_are_not_visible_or_assignable_outside_their_team(): void
     {
         $owner = $this->manager();
@@ -770,6 +944,8 @@ class GrowhitGameApiTest extends TestCase
         $this->postJson($url, ['userId' => 9999] + $data)->assertConflict();
         $this->postJson($url, ['teamId' => 9999] + $data)->assertConflict();
         $this->postJson($url, ['departmentId' => 9999] + $data)->assertNotFound();
+        $this->postJson($url, ['enabled' => false] + $data)->assertJsonValidationErrors(['departmentId', 'name']);
+        $this->postJson($url, ['enabled' => 'false', 'departmentId' => 1] + $data)->assertJsonValidationErrors('enabled');
         $this->postJson($url, [
             'confirmed' => false, 'departmentId' => 0, 'name' => '   ', 'color' => '#abc', 'icon' => 'unknown',
         ] + $data)->assertUnprocessable()->assertJsonValidationErrors(['confirmed', 'departmentId', 'name', 'color', 'icon']);
@@ -816,7 +992,12 @@ class GrowhitGameApiTest extends TestCase
         $this->postJson($chat, $scope + ['peerId' => $person->id, 'text' => 'Hi'])->assertOk();
         Auth::forgetGuards();
         $this->withToken($person->createToken('game-test')->plainTextToken);
-        $this->getJson('/api/growhit-game')->assertForbidden();
+        $this->getJson('/api/growhit-game')->assertOk()
+            ->assertJsonFragment(['name' => 'Reviewer'])
+            ->assertJsonFragment(['name' => 'Design'])
+            ->assertJsonPath('permissions.roles', false)
+            ->assertJsonPath('permissions.manageDepartments', false)
+            ->assertJsonCount(2, 'processes');
         $this->getJson('/api/growhit-game/member')->assertOk()->assertJsonCount(1, 'tasks')
             ->assertJsonCount(1, 'positions')->assertJsonPath('positions.0.name', 'Reviewer')
             ->assertJsonPath('positions.0.department', 'Design')
@@ -828,8 +1009,38 @@ class GrowhitGameApiTest extends TestCase
         $this->postJson($chat, $identity + ['text' => 'Reply'])->assertOk();
         Auth::forgetGuards();
         $this->withToken($client->createToken('game-test')->plainTextToken);
+        $this->getJson('/api/growhit-game')->assertForbidden();
         $this->getJson('/api/growhit-game/member')->assertForbidden();
         $this->postJson($chat, ['userId' => $client->id, 'text' => 'Hello'] + $identity)->assertForbidden();
+    }
+
+    public function test_collaborator_without_current_team_can_open_the_office(): void
+    {
+        $owner = $this->manager();
+        $person = User::factory()->create(['current_team_id' => null]);
+        $person->assignRole(Role::firstOrCreate(['name' => 'collaborator', 'guard_name' => 'web']));
+        $owner->currentTeam->users()->attach($person->id, ['role' => 'collaborator']);
+        $area = EnterpriseDepartment::query()->create(['name' => 'Ops', 'color' => '#112233']);
+        EnterpriseOrganization::query()->create([
+            'team_id' => $owner->current_team_id,
+            'department_id' => $area->id,
+            'name' => 'QA',
+            'description' => 'QA',
+            'responsible_id' => $person->id,
+            'time_allocation' => '8 hs semanales',
+            'order' => 1,
+        ]);
+
+        Auth::forgetGuards();
+        $this->withToken($person->createToken('game-test')->plainTextToken);
+
+        $this->getJson('/api/growhit-game')->assertOk()
+            ->assertJsonPath('team.id', $owner->current_team_id)
+            ->assertJsonPath('userId', $person->id)
+            ->assertJsonPath('processes.0.name', 'QA')
+            ->assertJsonPath('departments.0.name', 'Ops');
+
+        $this->assertSame($owner->current_team_id, $person->fresh()->current_team_id);
     }
 
     public function test_department_agent_asks_only_the_linked_peer_and_finishes_after_their_reply(): void

@@ -259,6 +259,28 @@ class ApiAuthRegisterAndPasswordResetTest extends TestCase
             ->assertJsonPath('message', 'Los datos de acceso son incorrectos');
     }
 
+    public function test_login_binds_first_team_when_current_team_is_missing(): void
+    {
+        $owner = User::factory()->withPersonalTeam()->create();
+        $team = $owner->ownedTeams()->firstOrFail();
+        $owner->forceFill(['current_team_id' => $team->id])->save();
+
+        $collaborator = User::factory()->create([
+            'email' => 'colab@example.com',
+            'password' => Hash::make('secret12'),
+            'current_team_id' => null,
+        ]);
+        $team->users()->attach($collaborator, ['role' => 'collaborator']);
+
+        $this->postJson('/api/auth/login', [
+            'email' => 'colab@example.com',
+            'password' => 'secret12',
+        ])->assertOk()
+            ->assertJsonPath('current_team.id', $team->id);
+
+        $this->assertSame($team->id, $collaborator->fresh()->current_team_id);
+    }
+
     public function test_login_returns_embed_api_base_when_web_assistant_exists(): void
     {
         $user = User::factory()->withPersonalTeam()->create([

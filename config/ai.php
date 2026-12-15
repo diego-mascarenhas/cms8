@@ -178,6 +178,7 @@ return [
         'eleven' => [
             'driver' => 'eleven',
             'key' => env('ELEVENLABS_API_KEY'),
+            'node_binary' => env('ELEVENLABS_NODE_BINARY', 'node'),
         ],
 
         'gemini' => [

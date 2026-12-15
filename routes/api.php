@@ -37,6 +37,7 @@ use App\Http\Controllers\Api\MailerProspectController;
 use App\Http\Controllers\Api\MailerSenderController;
 use App\Http\Controllers\Api\MailerUsageController;
 use App\Http\Controllers\Api\MailInboxController;
+use App\Http\Controllers\Api\MeetingReportController;
 use App\Http\Controllers\Api\MenuController;
 use App\Http\Controllers\Api\MessageController;
 use App\Http\Controllers\Api\NotificationInboxController;
@@ -119,9 +120,6 @@ Route::middleware('auth.api')->get('/user', function (Request $request)
 {
     return $request->user();
 });
-
-Route::post('growhit-game/credits/webhook', [\App\Http\Controllers\Api\GrowhitCreditController::class, 'webhook'])
-    ->name('api.growhit-game.credits.webhook');
 
 Route::prefix('embed/demo')->middleware('throttle:60,1')->group(function ()
 {
@@ -899,12 +897,39 @@ Route::middleware('auth.api')->group(function ()
     Route::match(['get', 'post', 'patch'], 'growhit-game/chat', [\App\Http\Controllers\Api\GrowhitGameController::class, 'chat'])
         ->middleware('throttle:60,1')->name('api.growhit-game.chat');
 
+    Route::prefix('growhit-game/meetings')->withoutMiddleware('auth.api')->middleware(['auth:sanctum', 'throttle:growhit-live-meeting'])->group(function ()
+    {
+        Route::post('live-turn', [\App\Http\Controllers\Api\GrowhitLiveMeetingController::class, 'turn'])
+            ->name('api.growhit-game.meetings.live-turn');
+        Route::post('live-analysis', [\App\Http\Controllers\Api\GrowhitLiveMeetingController::class, 'analysis'])
+            ->name('api.growhit-game.meetings.live-analysis');
+    });
+
+    Route::prefix('growhit-game/meeting-reports')->name('api.growhit-game.meeting-reports.')
+        ->withoutMiddleware('auth.api')->middleware(['auth:sanctum', 'throttle:60,1,meeting-reports-'])
+        ->controller(MeetingReportController::class)->where(['id' => '[1-9][0-9]{0,17}'])->group(function ()
+        {
+            Route::get('/', 'index')->name('index');
+            Route::post('/', 'store')->middleware('throttle:8,1,meeting-report-uploads-')->name('store');
+            Route::get('{id}', 'show')->name('show');
+            Route::post('{id}/share', 'share')->middleware('throttle:12,1,meeting-report-shares-')->name('share');
+            Route::post('{id}/revoke', 'revoke')->name('revoke');
+            Route::post('{id}/contributions', 'contribute')->middleware('throttle:30,1,meeting-report-posts-')->name('contribute');
+        });
+
+    Route::prefix('growhit-game/operations')->middleware(\App\Http\Middleware\EnsureGrowhitWorkspace::class.':staff')->group(function ()
+    {
+        Route::get('leads', [\App\Http\Controllers\Api\GrowhitGameController::class, 'leads']);
+        Route::get('sections/opportunities', [\App\Http\Controllers\Api\GrowhitGameController::class, 'opportunities']);
+        Route::get('projects', [\App\Http\Controllers\Api\GrowhitGameController::class, 'estimates']);
+        Route::get('orders', [\App\Http\Controllers\Api\GrowhitGameController::class, 'orders']);
+    });
+
     Route::prefix('growhit-game/operations')->middleware(\App\Http\Middleware\EnsureGrowhitWorkspace::class)->group(function ()
     {
         Route::get('sections/{key}', [\App\Http\Controllers\Api\SectionListController::class, 'show'])
-            ->whereIn('key', ['opportunities', 'meetings', 'campaigns', 'surveys', 'servers', 'funnels', 'automations', 'integrations', 'landing', 'posts', 'media', 'multimedia']);
+            ->whereIn('key', ['meetings', 'campaigns', 'surveys', 'servers', 'funnels', 'automations', 'integrations', 'landing', 'posts', 'media', 'multimedia']);
         Route::get('contacts', [ContactController::class, 'index']);
-        Route::get('projects', [\App\Http\Controllers\Api\GrowhitGameController::class, 'estimates']);
         Route::get('services', [ServiceController::class, 'index']);
         Route::get('invoices', [InvoiceController::class, 'index']);
         Route::get('invoices/import', [\App\Http\Controllers\Api\GrowhitInvoiceImportController::class, 'show'])
@@ -912,7 +937,6 @@ Route::middleware('auth.api')->group(function ()
         Route::post('invoices/import', [\App\Http\Controllers\Api\GrowhitInvoiceImportController::class, 'store'])
             ->middleware('throttle:12,1')->name('api.growhit-game.invoices.import');
         Route::get('payments', [ApiPaymentController::class, 'index']);
-        Route::get('orders', [ShopOrderController::class, 'index']);
         Route::get('products', [ShopProductController::class, 'index']);
         Route::get('warehouse/stock', [\App\Http\Controllers\Api\GrowhitWarehouseController::class, 'stock'])->name('api.growhit-game.stock');
         Route::get('warehouse/orders', [\App\Http\Controllers\Api\GrowhitWarehouseController::class, 'orders'])->name('api.growhit-game.orders');

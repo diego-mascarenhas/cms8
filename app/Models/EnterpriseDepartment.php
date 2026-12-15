@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\GrowhitDepartmentKey;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -17,9 +18,14 @@ class EnterpriseDepartment extends Model
 
     protected $fillable = [
         'team_id',
+        'key',
         'name',
         'color',
         'icon',
+    ];
+
+    protected $casts = [
+        'key' => GrowhitDepartmentKey::class,
     ];
 
     protected static function booted(): void

@@ -1,0 +1,218 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\MeetingContribution;
+use App\Models\MeetingReport;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
+use Tests\TestCase;
+
+class PublicMeetingReportTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function report(array $attributes = []): MeetingReport
+    {
+        return MeetingReport::factory()->create($attributes + ['public_token' => Str::random(64)]);
+    }
+
+    private function assertPrivate(TestResponse $response): void
+    {
+        $response->assertHeader('X-Robots-Tag', 'noindex, nofollow')
+            ->assertHeader('Referrer-Policy', 'no-referrer');
+        $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
+        $this->assertTrue($response->headers->hasCacheControlDirective('private'));
+        $this->assertFalse($response->headers->hasCacheControlDirective('public'));
+    }
+
+    public function test_report_and_print_preserve_the_complete_conversation_and_analysis(): void
+    {
+        $report = $this->report([
+            'title' => 'Acta <script>alert(1)</script>',
+            'kind' => 'simulation',
+            'allow_comments' => true,
+            'journal' => [
+                'started' => '2026-12-15T08:00:00Z',
+                'duration' => 15,
+                'speakers' => [['name' => 'Ana', 'role' => 'Diseño'], ['name' => 'Luis', 'role' => 'Ventas']],
+                'turns' => [
+                    ['speaker' => 'Luis', 'start' => 5, 'end' => 9, 'text' => 'Segunda voz', 'received' => 10],
+                    ['speaker' => 'Ana', 'start' => 1, 'end' => 7, 'text' => 'Primera voz', 'received' => 8],
+                    ['speaker' => 'Ana', 'start' => 12, 'end' => 14],
+                ],
+                'chat' => [['author' => 'Luis', 'at' => 2.5, 'text' => 'Chat <b>original</b>']],
+                'warnings' => ['Hay texto pendiente.'],
+                'snapshots' => [
+                    ['received' => 10, 'final' => false, 'summary' => 'Balance parcial', 'topic' => 'Diseño',
+                        'items' => [['at' => 2, 'kind' => 'question', 'text' => '¿Qué color?']]],
+                    ['received' => 16, 'final' => true, 'summary' => 'Balance final', 'topic' => 'Lanzamiento',
+                        'items' => [
+                            ['at' => 3, 'kind' => 'task', 'text' => 'Enviar muestra', 'owner' => 'Luis'],
+                            ['at' => 4, 'kind' => 'decision', 'text' => 'Usar verde'],
+                        ]],
+                ],
+            ],
+        ]);
+        MeetingContribution::factory()->for($report)->create(['text' => 'Respuesta pública']);
+        MeetingContribution::factory()->for($report)->create([
+            'text' => 'Mensaje anterior', 'channel' => 'email', 'occurred_at' => now()->subHour(),
+        ]);
+        MeetingContribution::factory()->create(['text' => 'Otra reunión']);
+
+        $url = route('meeting-report.public', $report->public_token);
+        $this->assertStringEndsWith('/informe-reunion/'.$report->public_token, $url);
+        $page = $this->get($url);
+        $print = $this->get(route('meeting-report.print', $report->public_token));
+        foreach ([$page, $print] as $response)
+        {
+            $this->assertPrivate($response);
+            $response->assertOk()->assertSee($report->title)->assertDontSee('<script>alert(1)</script>', false)
+                ->assertSee('Simulación')->assertSee('Hay texto pendiente.')->assertSee('Balance final')
+                ->assertSee('Enviar muestra')->assertSee('Responsable: Luis')->assertSee('Decisión')
+                ->assertSee('Usar verde')->assertSee('Balance parcial')->assertSee('¿Qué color?')
+                ->assertSee('66,7 %')->assertSee('5,0 s')->assertSee('Ana y Luis')
+                ->assertSeeInOrder(['Primera voz', 'Chat <b>original</b>', 'Segunda voz', '[Sin transcribir]',
+                    'Correo electrónico', 'Mensaje anterior', 'Nombre no verificado', 'Respuesta pública'])
+                ->assertDontSee('Otra reunión')->assertDontSee('fonts.googleapis.com');
+        }
+
+        $page->assertSee('data-received="8"', false)->assertSee('data-chat="2.5"', false)
+            ->assertSee('data-snapshot="10"', false)->assertSee('data-seek="3"', false)
+            ->assertSee('name="_token"', false)->assertSee('Imprimir / Guardar PDF');
+        $print->assertSee('window.print()', false)->assertDontSee('<form', false)
+            ->assertDontSee('data-seek', false)->assertDontSee('<audio', false)->assertDontSee('<video', false);
+    }
+
+    public function test_unlock_is_session_and_token_specific_and_all_endpoints_recheck_access(): void
+    {
+        $report = $this->report([
+            'allow_comments' => true, 'share_media' => true,
+            'password_hash' => Hash::make('shared secret'), 'expires_at' => now()->addHour(),
+        ]);
+        $token = $report->public_token;
+        $show = route('meeting-report.public', $token);
+        $print = route('meeting-report.print', $token);
+        $media = route('meeting-report.media', [$token, 'audio']);
+        $messages = route('meeting-report.contributions', $token);
+        $unlock = route('meeting-report.unlock', $token);
+        $comment = route('meeting-report.comment', $token);
+
+        $this->assertPrivate($this->get($show)->assertOk()->assertSee('Informe protegido')->assertDontSee($report->title));
+        $this->get($print)->assertDontSee($report->title)->assertSee('Informe protegido');
+        $this->get($media)->assertForbidden();
+        $this->get($messages)->assertForbidden();
+        $this->post($comment, [])->assertForbidden();
+        $this->post($unlock, ['password' => 'incorrect'])->assertSessionHasErrors('password');
+        $this->get($show)->assertDontSee($report->title);
+        $this->post($unlock, ['password' => 'shared secret'])->assertRedirect($show);
+        $this->get($show)->assertSee($report->title);
+        $this->get($print)->assertSee($report->title);
+        $this->get($messages)->assertOk();
+        $report->update(['public_token' => Str::random(64)]);
+        $this->get(route('meeting-report.public', $report->public_token))->assertSee('Informe protegido');
+        $this->get($show)->assertNotFound();
+
+        $report->update(['public_token' => $token, 'expires_at' => now()]);
+        foreach (['expired', 'revoked'] as $state)
+        {
+            if ($state === 'revoked')
+            {
+                $report->update(['public_token' => null, 'expires_at' => null]);
+            }
+            foreach ([$show, $print, $media, $messages] as $url)
+            {
+                $this->assertPrivate($this->get($url)->assertNotFound());
+            }
+            $this->post($unlock, ['password' => 'shared secret'])->assertNotFound();
+            $this->post($comment, [])->assertNotFound();
+        }
+    }
+
+    public function test_unverified_messages_are_validated_isolated_and_never_modify_the_journal(): void
+    {
+        $this->freezeTime();
+        $report = $this->report();
+        $original = $report->journal;
+        $show = route('meeting-report.public', $report->public_token);
+        $comment = route('meeting-report.comment', $report->public_token);
+        $this->get($show)->assertDontSee('Publicar mensaje')->assertSee('Sin análisis de contenido.');
+        $this->post($comment, [])->assertForbidden();
+        $report->update(['allow_comments' => true]);
+        $this->post($comment, ['author' => ' ', 'text' => ' '])->assertSessionHasErrors(['author', 'text']);
+        $this->post($comment, ['author' => str_repeat('á', 101), 'text' => str_repeat('a', 2001)])
+            ->assertSessionHasErrors(['author', 'text'])->assertRedirect($show.'#continuacion');
+        $this->assertDatabaseCount('meeting_contributions', 0);
+        $this->actingAs(User::factory()->withPersonalTeam()->create());
+        $text = '<img src=x onerror=alert(1)>';
+        $this->post($comment, [
+            'author' => 'Invitado', 'text' => $text, 'user_id' => $report->user_id,
+            'team_id' => 999, 'channel' => 'email', 'occurred_at' => '2000-01-01',
+        ])->assertRedirect($show.'#continuacion');
+        $this->assertDatabaseHas('meeting_contributions', [
+            'meeting_report_id' => $report->id, 'user_id' => null, 'team_id' => $report->team_id,
+            'author' => 'Invitado', 'text' => $text, 'channel' => 'public_chat', 'occurred_at' => now(),
+        ]);
+        $response = $this->get(route('meeting-report.contributions', $report->public_token));
+        $this->assertPrivate($response);
+        $response->assertOk()->assertSee('Nombre no verificado')->assertSee($text)->assertDontSee($text, false);
+        $this->assertSame($original, $report->fresh()->journal);
+    }
+
+    public function test_recordings_are_private_seekable_and_only_available_when_shared(): void
+    {
+        Storage::set('local', Storage::fake('public-report-test'));
+        $report = $this->report();
+        $sound = $report->addMediaFromString('0123456789')->usingFileName('private-name.wav')->toMediaCollection('audio', 'local');
+        $movie = $report->addMediaFromString('video')->usingFileName('private-name.webm')->toMediaCollection('video', 'local');
+        $report->update(['audio_path' => $sound->getPathRelativeToRoot(), 'video_path' => $movie->getPathRelativeToRoot()]);
+        $audio = route('meeting-report.media', [$report->public_token, 'audio']);
+        $video = route('meeting-report.media', [$report->public_token, 'video']);
+        $show = route('meeting-report.public', $report->public_token);
+        $this->get($show)->assertDontSee($audio)->assertDontSee($video);
+        $this->get($audio)->assertNotFound();
+        $this->get($video)->assertNotFound();
+
+        $report->update(['share_media' => true]);
+        $this->get($show)->assertSee($audio)->assertSee($video)->assertDontSee('private-name');
+        $response = $this->get($audio, ['Range' => 'bytes=2-5']);
+        $this->assertPrivate($response);
+        $response->assertStatus(206)->assertHeader('Content-Type', 'audio/wav')
+            ->assertHeader('Content-Range', 'bytes 2-5/10')->assertHeader('Content-Length', '4')
+            ->assertHeader('Content-Disposition', 'inline; filename=audio.wav');
+        ob_start();
+        $response->baseResponse->sendContent();
+        $this->assertSame('2345', ob_get_clean());
+        $this->get($video)->assertOk()->assertHeader('Content-Type', 'video/webm')->assertHeader('Accept-Ranges', 'bytes');
+        $other = $this->report()->addMediaFromString('other')->usingFileName('other.wav')->toMediaCollection('audio', 'local');
+        $report->update(['audio_path' => $other->getPathRelativeToRoot()]);
+        $this->get($audio)->assertNotFound();
+        $report->update(['audio_path' => $sound->getPathRelativeToRoot()]);
+        Storage::disk('local')->delete($report->audio_path);
+        $this->get($audio)->assertNotFound();
+    }
+
+    public function test_unlock_and_comment_limits_are_independent(): void
+    {
+        $report = $this->report(['password_hash' => Hash::make('secret password'), 'allow_comments' => true]);
+        $unlock = route('meeting-report.unlock', $report->public_token);
+        $comment = route('meeting-report.comment', $report->public_token);
+        for ($i = 0; $i < 5; $i++)
+        {
+            $this->post($unlock, ['password' => 'incorrect'])->assertSessionHasErrors('password');
+        }
+        $this->assertPrivate($this->post($unlock, ['password' => 'secret password'])->assertStatus(429));
+        $report->update(['password_hash' => null]);
+        $data = ['author' => str_repeat('a', 100), 'text' => str_repeat('t', 2000)];
+        for ($i = 0; $i < 10; $i++)
+        {
+            $this->post($comment, $data)->assertRedirect();
+        }
+        $this->post($comment, $data)->assertStatus(429);
+        $this->assertDatabaseCount('meeting_contributions', 10);
+    }
+}

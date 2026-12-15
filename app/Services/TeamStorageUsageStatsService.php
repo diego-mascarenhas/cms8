@@ -6,6 +6,7 @@ use App\Enums\TeamBillingProduct;
 use App\Helpers\Helpers;
 use App\Models\Communication;
 use App\Models\Contact;
+use App\Models\MeetingReport;
 use App\Models\Multimedia;
 use App\Models\Product;
 use App\Models\Task;
@@ -213,6 +214,7 @@ final class TeamStorageUsageStatsService
             Ticket::class => ['tickets', false, 'Tickets'],
             TeamFile::class => ['team_files', true, 'Archivos'],
             Multimedia::class => ['multimedia', true, 'Multimedia'],
+            MeetingReport::class => ['meeting_reports', false, 'Grabaciones de reuniones'],
             Product::class => ['products', false, 'Productos'],
         ];
     }

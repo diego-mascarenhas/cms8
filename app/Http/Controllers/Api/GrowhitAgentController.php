@@ -23,7 +23,7 @@ class GrowhitAgentController extends Controller
     public function __invoke(GrowhitAgentRequest $request, TeamSnapshotService $snapshots, GrowhitVideoService $videos): JsonResponse
     {
         $user = $request->user();
-        $team = $user->currentTeam;
+        $team = EnsureGrowhitWorkspace::playableTeam($user);
         abort_unless($request->integer('teamId') === (int) $team->id && $request->integer('userId') === (int) $user->id, 409);
         $staff = AssignableTeamUsers::forTeam($team)->keyBy('id');
         abort_unless($staff->has($user->id), 403);
@@ -38,7 +38,8 @@ class GrowhitAgentController extends Controller
         if ($request->isMethod('GET'))
         {
             $departments = $manager ? [] : $positions->where('responsible_id', $user->id)->pluck('department_id')->all();
-            $items = $runs->orderByDesc('captured_at')->get(['payload'])
+            $keys = $this->departments->catalog($team)->keys()->map(fn (int $id): string => (string) $id);
+            $items = $runs->whereIn('key', $keys)->orderByDesc('captured_at')->get(['payload'])
                 ->map(fn (TeamSnapshot $run): array => $run->payload)
                 ->filter(fn (array $run): bool => $manager
                     || ($videos->isReview($run) && $run['shared'])
@@ -55,7 +56,7 @@ class GrowhitAgentController extends Controller
         $run = $team->getConnection()->transaction(function () use ($request, $team, $runs, $positions, $user, $departmentId, $action, $staff, $snapshots, $manager, $videos): TeamSnapshot
         {
             Team::query()->whereKey($team->id)->lockForUpdate()->firstOrFail();
-            $department = $this->departments->catalog($team, [$departmentId])->get($departmentId);
+            $department = $this->departments->catalog($team)->get($departmentId);
             abort_unless($department, 404);
             $row = $runs->withKey((string) $departmentId)->lockForUpdate()->first();
             $data = $row?->payload ?? ['version' => 0, 'state' => 'idle'];
@@ -92,7 +93,7 @@ class GrowhitAgentController extends Controller
                     'version' => $data['version'], 'brief' => $request->validated('text'),
                     'author' => $user->name, 'peerId' => $peer?->id, 'peer' => $peer?->name,
                 ];
-                if ($videos->requested($department['name'], $data['brief']))
+                if ($videos->requested($department['name'], $data['brief'], $department['key'] ?? null))
                 {
                     $data['stage'] = 'storyboard';
                     $data['authorId'] = $user->id;

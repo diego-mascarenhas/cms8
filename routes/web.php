@@ -90,6 +90,7 @@ use App\Http\Controllers\ProductManagementController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\PromptController;
 use App\Http\Controllers\ProspectSearchController;
+use App\Http\Controllers\PublicMeetingReportController;
 use App\Http\Controllers\PublicShopController;
 use App\Http\Controllers\RegistrationBillingController;
 use App\Http\Controllers\ServerController;
@@ -328,6 +329,22 @@ Route::get('misc-comingsoon', function ()
 // Public template view (no auth) – for sharing view links from assistant/WhatsApp
 Route::get('/template/public/{hashedId}', [TemplateController::class, 'showPublic'])->name('template.show-public');
 Route::get('reunion/{token}', [MeetingTranscriptController::class, 'publicShow'])->name('meeting.public');
+
+Route::prefix('informe-reunion/{token}')->name('meeting-report.')
+    ->withoutMiddleware([
+        \App\Http\Middleware\ModifyMenuBasedOnRole::class,
+        \App\Http\Middleware\EnsureRegistrationBillingComplete::class,
+        \App\Http\Middleware\PrepareDemoPresentation::class,
+    ])
+    ->controller(PublicMeetingReportController::class)->group(function ()
+    {
+        Route::get('/', 'show')->name('public');
+        Route::get('imprimir', 'show')->name('print');
+        Route::get('media/{type}', 'media')->whereIn('type', ['audio', 'video'])->name('media');
+        Route::get('aportes', 'contributions')->name('contributions');
+        Route::post('desbloquear', 'unlock')->name('unlock');
+        Route::post('mensajes', 'comment')->name('comment');
+    });
 
 Route::get('/certificate/{survey}', [SurveyCertificateController::class, 'create'])->whereNumber('survey')->name('survey.certificate');
 Route::post('/certificate/{survey}', [SurveyCertificateController::class, 'download'])->whereNumber('survey')->name('survey.certificate.download');

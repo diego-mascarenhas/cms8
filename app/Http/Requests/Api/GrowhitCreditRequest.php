@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Api;
 
+use App\Support\PasswordResetFrontendUrl;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -21,8 +22,6 @@ class GrowhitCreditRequest extends FormRequest
     }
 
     /**
-     * Get the validation rules that apply to the request.
-     *
      * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
@@ -31,7 +30,18 @@ class GrowhitCreditRequest extends FormRequest
             'teamId' => ['required', 'integer', 'min:1'],
             'userId' => ['required', 'integer', 'min:1'],
             'credits' => [$this->isMethod('POST') ? 'required' : 'prohibited', 'integer', Rule::in(config('services.stripe.growhit_credits.packs'))],
+            'frontend_url' => [$this->isMethod('POST') ? 'required' : 'prohibited', 'string', 'max:255', Rule::in(PasswordResetFrontendUrl::allowed())],
         ];
+    }
+
+    protected function prepareForValidation(): void
+    {
+        if ($this->filled('frontend_url'))
+        {
+            $this->merge([
+                'frontend_url' => rtrim((string) $this->input('frontend_url'), '/'),
+            ]);
+        }
     }
 
     protected function passedValidation(): void
@@ -42,6 +52,9 @@ class GrowhitCreditRequest extends FormRequest
 
     public function messages(): array
     {
-        return ['credits.in' => __('Choose an available credit pack.')];
+        return [
+            'credits.in' => __('Choose an available credit pack.'),
+            'frontend_url.in' => __('The return URL is not allowed.'),
+        ];
     }
 }

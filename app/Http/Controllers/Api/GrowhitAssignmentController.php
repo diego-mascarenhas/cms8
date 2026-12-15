@@ -14,11 +14,14 @@ use App\Models\TaskStatus;
 use App\Models\Team;
 use App\Models\User;
 use App\Policies\ProjectPolicy;
+use App\Services\GrowhitDepartmentService;
 use App\Support\AssignableTeamUsers;
 use Illuminate\Http\JsonResponse;
 
 class GrowhitAssignmentController extends Controller
 {
+    public function __construct(private readonly GrowhitDepartmentService $departments) {}
+
     public function __invoke(GrowhitAssignmentRequest $request, GrowhitGameController $game): JsonResponse
     {
         $user = $request->user();
@@ -44,7 +47,8 @@ class GrowhitAssignmentController extends Controller
 
     private function position(GrowhitAssignmentRequest $request, Team $team, User $member): void
     {
-        $positions = EnterpriseOrganization::query()->where('team_id', $team->id);
+        $enabled = $this->departments->catalog($team)->keys();
+        $positions = EnterpriseOrganization::query()->where('team_id', $team->id)->whereIn('department_id', $enabled);
         if ($request->validated('action') === 'replace')
         {
             $position = $positions->lockForUpdate()->findOrFail($request->integer('recordId'));
@@ -55,7 +59,7 @@ class GrowhitAssignmentController extends Controller
             return;
         }
 
-        $department = EnterpriseDepartment::query()->findOrFail($request->integer('departmentId'));
+        $department = EnterpriseDepartment::query()->whereKey($enabled)->findOrFail($request->integer('departmentId'));
         $this->authorize('update', $department);
         $positions->where('department_id', $department->id);
         $title = $request->validated('title');

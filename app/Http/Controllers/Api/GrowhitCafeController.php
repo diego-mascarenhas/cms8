@@ -15,7 +15,7 @@ class GrowhitCafeController extends Controller
     public function __invoke(GrowhitCafeRequest $request, TeamSnapshotService $snapshots): JsonResponse
     {
         $user = $request->user();
-        $team = EnsureGrowhitWorkspace::activeTeam($user);
+        $team = EnsureGrowhitWorkspace::playableTeam($user);
         abort_unless($request->integer('teamId') === (int) $team->id && $request->integer('userId') === (int) $user->id, 409);
         $query = TeamSnapshot::query()->forTeam($team->id)->ofType(TeamSnapshot::TYPE_GROWHIT_CAFE);
         $topicId = $request->integer('topicId');
@@ -41,6 +41,7 @@ class GrowhitCafeController extends Controller
         {
             Team::query()->whereKey($team->id)->lockForUpdate()->firstOrFail();
             $action = $request->validated('action');
+            abort_unless($action === 'message' || ($user->canManageTeam($team) && $user->hasAnyRole(['admin', 'root'])), 403);
             $topic = $topicId ? (clone $query)->findOrFail($topicId) : null;
             $data = $topic?->payload ?? ['archived' => false, 'version' => 0, 'messages' => []];
             abort_unless($data['version'] === $request->integer('version'), 409);

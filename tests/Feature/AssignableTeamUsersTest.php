@@ -136,4 +136,48 @@ class AssignableTeamUsersTest extends TestCase
         $this->assertArrayHasKey($realAdmin->id, $component->options->all());
         $this->assertArrayNotHasKey($clientWithAdminSpatie->id, $component->options->all());
     }
+
+    public function test_playable_team_switches_collaborator_without_current_team(): void
+    {
+        if (! Features::hasTeamFeatures())
+        {
+            $this->markTestSkipped('Jetstream team features disabled.');
+        }
+
+        $owner = User::factory()->withPersonalTeam()->create();
+        $team = $owner->ownedTeams()->firstOrFail();
+        $owner->forceFill(['current_team_id' => $team->id])->save();
+
+        $collaborator = User::factory()->create(['current_team_id' => null]);
+        $team->users()->attach($collaborator, ['role' => 'collaborator']);
+        $collaborator->assignRole('collaborator');
+
+        $this->assertNull($collaborator->fresh()->currentTeam);
+        $this->assertTrue(AssignableTeamUsers::includes($collaborator, $team));
+
+        $resolved = AssignableTeamUsers::playableTeamFor($collaborator->fresh());
+
+        $this->assertNotNull($resolved);
+        $this->assertSame($team->id, $resolved->id);
+        $this->assertSame($team->id, $collaborator->fresh()->current_team_id);
+    }
+
+    public function test_playable_team_rejects_client_pivot_membership(): void
+    {
+        if (! Features::hasTeamFeatures())
+        {
+            $this->markTestSkipped('Jetstream team features disabled.');
+        }
+
+        $owner = User::factory()->withPersonalTeam()->create();
+        $team = $owner->ownedTeams()->firstOrFail();
+        $owner->forceFill(['current_team_id' => $team->id])->save();
+
+        $client = User::factory()->create(['current_team_id' => null]);
+        $team->users()->attach($client, ['role' => 'client']);
+        $client->assignRole('collaborator');
+
+        $this->assertNull(AssignableTeamUsers::playableTeamFor($client->fresh()));
+        $this->assertNull($client->fresh()->current_team_id);
+    }
 }
