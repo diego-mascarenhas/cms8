@@ -43,7 +43,7 @@ class GrowhitLiveMeetingController extends Controller
 
         try
         {
-            $result = $analysis->analyze($teamId, $request->validated('turns'), $request->validated('final'));
+            $result = $analysis->analyze($teamId, $request->validated('turns'), $request->validated('final'), live: true);
         } catch (Throwable)
         {
             return response()->json(['message' => 'No se pudo analizar la reunión.'], 502);

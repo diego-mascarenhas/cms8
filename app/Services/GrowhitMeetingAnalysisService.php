@@ -37,6 +37,23 @@ Describe tone only through observable wording, citing a short phrase. Never infe
 Use [] when there are no supported items. Do not perform actions or claim that tasks or calendar events were created.
 PROMPT;
 
+    private const LIVE_INSTRUCTIONS = <<<'PROMPT'
+
+For each topic add "closedBy": null while still being discussed, or the integer source id of its closure.
+Only mark a topic closed after an explicit decision, explicit deferral, clear end or sustained move to another subject.
+A proposal, a single opinion, a pause or a brief digression is not a closure. If reopened, keep it open until closed again.
+At final=true use the last relevant turn for any remaining topics and explicitly state unresolved issues.
+Keep titles stable. A closed topic's title and conclusion will be shown to everyone in the room.
+Write a brief neutral synthesis (max 500 characters), not a transcript. Do not name participants in the conclusion.
+For each explicit position include one item inside that topic, using kind agreement or disagreement, for example:
+{"kind":"agreement","source":2,"text":"Entregar el jueves","quote":"Sí, estoy a favor del jueves"}.
+Text must be the proposal without names or stance (max 200 characters). Quote must be an exact short excerpt
+expressing this position in that turn, including any negation. Never include the quote in the synthesis.
+Use the same proposal text for both sides. Report each person's latest explicit stance on each option.
+Only cite the speaker's own words, including [Chat]. Never treat silence, questions, reported opinions, or
+an earlier summary as a vote. If a position is ambiguous, omit it. Do not claim consensus without evidence.
+PROMPT;
+
     /**
      * Reserve space for all updates and the previous synthesis before selecting the most recent original turns.
      *
@@ -103,9 +120,9 @@ PROMPT;
 
     /**
      * @param  list<array{speaker: string, start: int|float, text: string, contribution?: array}>  $turns
-     * @return array{summary: string, topic: string, items: list<array>, topics?: list<array{title: string, conclusion: string, items: list<array>}>}
+     * @return array{summary: string, topic: string, items: list<array>, topics?: list<array{title: string, conclusion: string, items: list<array>}>, closedTopics?: list<array>}
      */
-    public function analyze(int $teamId, array $turns, bool $final): array
+    public function analyze(int $teamId, array $turns, bool $final, bool $live = false): array
     {
         $rows = [];
         $speakers = [];
@@ -124,9 +141,10 @@ PROMPT;
         }
 
         $prompt = json_encode(['final' => $final, 'turns' => $rows], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-        $response = AiTasks::prompt(agent(instructions: self::INSTRUCTIONS, messages: [], tools: []), $prompt, 20, 'summary');
+        $instructions = self::INSTRUCTIONS.($live ? self::LIVE_INSTRUCTIONS : '');
+        $response = AiTasks::prompt(agent(instructions: $instructions, messages: [], tools: []), $prompt, 20, 'summary');
         $raw = trim($response->text);
-        $inputSize = strlen(self::INSTRUCTIONS) + strlen($prompt);
+        $inputSize = strlen($instructions) + strlen($prompt);
         $usage = $response->usage ?? null;
         if (TokenUsageLogService::totalTokensFromUsage($usage) <= 0)
         {
@@ -152,7 +170,7 @@ PROMPT;
         $result = [
             'summary' => trim($data['summary']),
             'topic' => trim($data['topic']),
-            'items' => $this->insights($data['items'], $turns, $speakers),
+            'items' => $this->insights($data['items'], $turns, $speakers, $live)['items'],
         ];
         if ($this->isList($data['topics'] ?? null))
         {
@@ -164,11 +182,20 @@ PROMPT;
                 {
                     continue;
                 }
-                $result['topics'][] = [
+                $details = [
                     'title' => trim($topic['title']),
                     'conclusion' => trim($topic['conclusion']),
-                    'items' => $this->insights($topic['items'], $turns, $speakers),
                 ];
+                $insights = $this->insights($topic['items'], $turns, $speakers, $live);
+                $result['topics'][] = $details + ['items' => $insights['items']];
+                $closure = $topic['closedBy'] ?? null;
+                if ($live && $this->isOriginalTurn($turns, $closure))
+                {
+                    $result['closedTopics'][] = $details + [
+                        'at' => $turns[$closure]['start'],
+                        'positions' => $insights['positions'],
+                    ];
+                }
             }
         }
 
@@ -185,10 +212,22 @@ PROMPT;
         return is_string($value) && ! str_contains($value, "\0") && ($allowEmpty || trim($value) !== '') && mb_strlen($value) <= $max;
     }
 
-    /** @return list<array{kind: string, at: int|float, text: string, owner?: string}> */
-    private function insights(array $entries, array $turns, array $speakers): array
+    private function isOriginalTurn(array $turns, mixed $source): bool
+    {
+        return is_int($source) && isset($turns[$source]) && ! isset($turns[$source]['contribution'])
+            && ! str_starts_with($turns[$source]['text'], '[Resumen previo]');
+    }
+
+    /**
+     * @return array{
+     *     items: list<array{kind: string, at: int|float, text: string, owner?: string}>,
+     *     positions: list<array{kind: string, at: int|float, text: string, speaker: string}>
+     * }
+     */
+    private function insights(array $entries, array $turns, array $speakers, bool $live): array
     {
         $items = [];
+        $positions = [];
         foreach (array_slice($entries, 0, 24) as $item)
         {
             $source = $item['source'] ?? null;
@@ -200,6 +239,25 @@ PROMPT;
             }
 
             $entry = ['kind' => $kind, 'at' => $turns[$source]['start'], 'text' => trim($item['text'])];
+            if ($live && in_array($kind, ['agreement', 'disagreement'], true))
+            {
+                $quote = $item['quote'] ?? null;
+                if (! $this->isOriginalTurn($turns, $source) || ! $this->validText($quote, 500)
+                    || ! str_contains($turns[$source]['text'], trim($quote)) || mb_strlen($entry['text']) > 200)
+                {
+                    continue;
+                }
+                $speaker = $turns[$source]['speaker'];
+                $key = $speaker."\0".mb_strtolower($entry['text']);
+                if (! isset($positions[$key]) || $positions[$key]['at'] < $entry['at'])
+                {
+                    $positions[$key] = $entry + ['speaker' => $speaker];
+                    $entry['text'] = $speaker.': '.$entry['text'];
+                    $items[$key] = $entry;
+                }
+
+                continue;
+            }
             if ($kind === 'task' && in_array($item['owner'] ?? null, $speakers, true))
             {
                 $entry['owner'] = $item['owner'];
@@ -207,6 +265,6 @@ PROMPT;
             $items[] = $entry;
         }
 
-        return $items;
+        return ['items' => array_values($items), 'positions' => array_values($positions)];
     }
 }
