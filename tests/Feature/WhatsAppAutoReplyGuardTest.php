@@ -48,7 +48,9 @@ class WhatsAppAutoReplyGuardTest extends TestCase
         Mail::fake();
         Http::preventStrayRequests();
         Http::fake([
-            'localhost:3000/*' => fn () => Http::response(['success' => true, 'id' => uniqid('out_')]),
+            'localhost:3000/*' => fn ($request) => isset($request['ping_id'])
+                ? Http::response(['success' => true, 'ping' => true])
+                : Http::response(['success' => true, 'id' => uniqid('out_')]),
         ]);
         $this->mock(ChatAssistantReplyService::class)->shouldNotReceive('getReply');
         $this->team = Team::factory()->create();
@@ -63,11 +65,13 @@ class WhatsAppAutoReplyGuardTest extends TestCase
         $this->receive('bot', "*Asistente Virtual*\n¿En qué puedo ayudarte?")->assertJsonPath('duplicate', true);
         $this->travel(63)->minutes();
         $this->receive('again', 'Espero haber resuelto tus dudas.')->assertJsonPath('auto_ai_skipped', 'auto_reply_paused');
-        $this->receive('ping', '/ping', ['is_direct_chat' => true])->assertJsonPath('auto_ai_skipped', 'auto_reply_paused');
+        $this->receive('ping', '/ping', ['is_direct_chat' => true])->assertJsonPath('ping', true);
 
+        $this->assertTrue(app(WhatsAppAutoReplyGuard::class)->isDisabled($this->team->id, self::PHONE));
         $this->assertSame(3, Conversation::query()->where('direction', 'inbound')->count());
         $this->assertDatabaseMissing('conversations', ['message_sid' => 'ping']);
-        Http::assertSentCount(1);
+        Http::assertSentCount(2);
+        Http::assertSent(fn ($request): bool => ($request['ping_id'] ?? null) === 'ping' && ! isset($request['body']));
         Mail::assertQueued(WhatsAppAutoReplyPaused::class, 1);
         Mail::assertQueued(WhatsAppAutoReplyPaused::class, function (WhatsAppAutoReplyPaused $mail): bool
         {
