@@ -29,6 +29,8 @@ or
 Use the same language as the user message for "reason". Split multi-word surnames into last_name (e.g. "García López").
 PROMPT;
 
+    public function __construct(private readonly WhatsAppAutoReplyGuard $guard) {}
+
     public function shouldHandleRegistration(string $phone, ?Team $team): bool
     {
         if ($team === null)
@@ -47,7 +49,7 @@ PROMPT;
             return false;
         }
 
-        if ($this->hasRegistrationInProgress($phone))
+        if ($this->hasRegistrationInProgress($phone, $team))
         {
             return true;
         }
@@ -60,22 +62,24 @@ PROMPT;
         return ! $this->contactHasCompletedRegistration($contact);
     }
 
-    public function hasRegistrationInProgress(string $phone): bool
+    private function lastOutbound(string $phone, ?Team $team): ?Conversation
     {
-        $lastMessage = Conversation::query()
-            ->where('to', $phone)
+        $line = preg_replace('/\D/', '', (string) $team?->getWhatsAppFrom());
+        $query = Conversation::query()
+            ->where('to', preg_replace('/\D/', '', $phone))
             ->where('channel', 'whatsapp')
-            ->orderByDesc('created_at')
-            ->first();
-
-        if ($lastMessage === null)
+            ->where('direction', 'outbound');
+        if ($team !== null)
         {
-            return false;
+            $query->where('from', $line);
         }
 
-        $metadata = $lastMessage->metadata ?? [];
+        return $query->latest()->latest('id')->first();
+    }
 
-        return ($metadata['registration_step'] ?? null) !== null;
+    public function hasRegistrationInProgress(string $phone, ?Team $team = null): bool
+    {
+        return isset($this->lastOutbound($phone, $team)?->metadata['registration_step']);
     }
 
     /**
@@ -98,12 +102,12 @@ PROMPT;
             return null;
         }
 
-        $lastMessage = Conversation::query()
-            ->where('to', $phone)
-            ->where('channel', 'whatsapp')
-            ->orderByDesc('created_at')
-            ->first();
+        if ($this->guard->isDisabled((int) $team->id, $phone))
+        {
+            return ['success' => true, 'handoff' => true, 'message' => 'Registration paused'];
+        }
 
+        $lastMessage = $this->lastOutbound($phone, $team);
         $metadata = $lastMessage?->metadata ?? [];
         $registrationStep = $metadata['registration_step'] ?? null;
 
@@ -115,7 +119,7 @@ PROMPT;
             }
 
             $response = __('app.whatsapp_registration_ask_full_name');
-            if ($this->alreadySentRecently($phone, $response))
+            if ($lastMessage?->created_at?->gte(now()->subMinutes(2)) && trim((string) $lastMessage->body) === trim($response))
             {
                 return ['success' => true, 'message' => 'Registration already sent'];
             }
@@ -123,11 +127,6 @@ PROMPT;
             $sender->sendMessage($phone, $response, ['registration_step' => 'name']);
 
             return ['success' => true, 'message' => 'Registration initiated'];
-        }
-
-        if ($lastMessage === null)
-        {
-            return null;
         }
 
         if ($registrationStep === 'name')
@@ -340,14 +339,17 @@ PROMPT;
 
         if (! $validation['valid'])
         {
-            $reason = $validation['reason'] ?? __('app.whatsapp_registration_invalid_name');
-            $response = $reason."\n\n".__('app.whatsapp_registration_ask_full_name_retry');
+            if ($this->guard->recordRegistrationFailure($teamId, $phone, 'name'))
+            {
+                return ['success' => true, 'handoff' => true, 'message' => 'Registration paused'];
+            }
 
-            $sender->sendMessage($phone, $response, ['registration_step' => 'name']);
+            $sender->sendMessage($phone, __('app.whatsapp_registration_ask_full_name_retry'), ['registration_step' => 'name']);
 
             return ['success' => true, 'message' => 'Invalid name'];
         }
 
+        $this->guard->clearRegistrationFailures($teamId, $phone, 'name');
         $firstName = $validation['first_name'];
         $lastName = $validation['last_name'];
         $fullName = trim($firstName.' '.$lastName);
@@ -377,6 +379,11 @@ PROMPT;
 
         if (! filter_var($email, FILTER_VALIDATE_EMAIL))
         {
+            if ($this->guard->recordRegistrationFailure((int) $team->id, $phone, 'email'))
+            {
+                return ['success' => true, 'handoff' => true, 'message' => 'Registration paused'];
+            }
+
             $response = __('app.whatsapp_registration_invalid_email');
 
             $sender->sendMessage($phone, $response, [
@@ -389,6 +396,7 @@ PROMPT;
             return ['success' => true, 'message' => 'Invalid email'];
         }
 
+        $this->guard->clearRegistrationFailures((int) $team->id, $phone, 'email');
         try
         {
             $cleanPhone = preg_replace('/[^0-9]/', '', $phone);
@@ -456,32 +464,6 @@ PROMPT;
         $name = trim((string) $contact->name);
 
         return $name !== '' && ! preg_match('/^Contacto\s+[0-9]+$/u', $name);
-    }
-
-    private function alreadySentRecently(string $phone, string $body): bool
-    {
-        $digits = preg_replace('/[^0-9]/', '', $phone) ?? '';
-        if ($digits === '')
-        {
-            return false;
-        }
-
-        $last = Conversation::query()
-            ->where('channel', 'whatsapp')
-            ->where('direction', 'outbound')
-            ->where(function ($query) use ($digits)
-            {
-                $query->where('to', $digits)->orWhere('to', 'like', $digits.':%');
-            })
-            ->orderByDesc('id')
-            ->first();
-
-        if ($last === null || $last->created_at === null || $last->created_at->lt(now()->subMinutes(2)))
-        {
-            return false;
-        }
-
-        return trim((string) $last->body) === trim($body);
     }
 
     private function findContactByPhone(Team $team, string $phone): ?Contact

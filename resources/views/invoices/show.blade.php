@@ -90,6 +90,11 @@
             <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
               <h4 class="fw-medium mb-0">{{ __('Invoice') }} #{{ $invoice->number }}</h4>
               {!! $invoice->status_badge !!}
+              @isset($reviewInbox)
+                <div class="d-print-none">
+                  <x-review-pin :target="$invoice" header />
+                </div>
+              @endisset
             </div>
             <div class="mb-2 pt-1">
               <span>{{ __('Date') }}:</span>

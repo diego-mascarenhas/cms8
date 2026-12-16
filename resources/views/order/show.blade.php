@@ -3,10 +3,12 @@
 @section('title', 'Orden #' . $order->order_number)
 
 @section('vendor-style')
+<link rel="stylesheet" href="{{ asset('assets/vendor/libs/flatpickr/flatpickr.css') }}" />
 <link rel="stylesheet" href="{{ asset('assets/vendor/libs/sweetalert2/sweetalert2.css') }}" />
 @endsection
 
 @section('vendor-script')
+<script src="{{ asset('assets/vendor/libs/flatpickr/flatpickr.js') }}"></script>
 <script src="{{ asset('assets/vendor/libs/sweetalert2/sweetalert2.js') }}"></script>
 @endsection
 
@@ -17,6 +19,7 @@
 		<p class="text-muted">{{ __('Detalles de la Orden') }}</p>
 	</div>
 	<div class="d-flex align-content-center flex-wrap gap-3">
+		<x-review-pin :target="$order" header />
 		@can('order.edit')
 		<a href="{{ route('order.edit', $order->id) }}" class="btn btn-primary waves-effect waves-light">
 			<i class="ti ti-edit me-1"></i>{{ __('Editar Orden') }}

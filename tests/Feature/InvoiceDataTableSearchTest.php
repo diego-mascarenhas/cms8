@@ -38,6 +38,58 @@ class InvoiceDataTableSearchTest extends TestCase
         $this->user->assignRole('admin');
     }
 
+    public function test_invoice_list_and_detail_share_the_same_review_pin(): void
+    {
+        config(['app.debug' => false]);
+
+        $enterprise = Enterprise::withoutGlobalScopes()->create([
+            'team_id' => $this->user->current_team_id,
+            'name' => 'Invoice Review Client',
+            'type_id' => 1,
+            'status_id' => 1,
+        ]);
+        $invoice = Invoice::factory()->create([
+            'team_id' => $this->user->current_team_id,
+            'enterprise_id' => $enterprise->id,
+            'billing_id' => null,
+            'type_id' => 1,
+            'operation' => 'sell',
+            'number' => 'FAC-123',
+            'date' => now()->toDateString(),
+            'due_date' => now()->addDays(10)->toDateString(),
+            'gross_amount' => 100,
+            'discount' => 0,
+            'total_amount' => 100,
+            'balance' => 100,
+            'status' => 2,
+            'source_provider' => 'manual',
+        ]);
+        $pin = route('reviews.create', ['invoice', $invoice->id]);
+        $list = $this->invoiceDataTableUrl($invoice->number);
+        $headers = ['X-Requested-With' => 'XMLHttpRequest'];
+        $action = $this->actingAs($this->user)->getJson($list, $headers)->assertOk()->json('data.0.action');
+        $this->assertStringContainsString('btn btn-sm btn-icon btn-text-secondary', $action);
+        $this->assertStringContainsString('data-review-open="'.$pin.'"', $action);
+        $this->assertStringContainsString('aria-pressed="false"', $action);
+
+        $note = 'Confirmar el saldo antes de cobrar';
+        $id = $this->postJson($pin, ['note' => $note])->assertCreated()->json('id');
+        $action = $this->getJson($list, $headers)->assertOk()->assertDontSee($note)->json('data.0.action');
+        $this->assertStringContainsString('aria-pressed="true"', $action);
+        $this->get(route('invoice.index'))->assertOk()
+            ->assertSeeInOrder(['flatpickr.css', 'flatpickr.js', 'id="review-editor"'], false);
+        $this->get(route('invoice.show', $invoice))->assertOk()
+            ->assertSeeInOrder(['d-print-none', 'btn btn-icon btn-label-primary', $pin, 'aria-pressed="true"', 'id="review-editor"'], false)
+            ->assertDontSee($note);
+        $this->get($pin)->assertOk()->assertSee($note);
+        $this->get(route('reviews.index'))->assertOk()->assertSee($note)->assertSee(route('invoice.show', $invoice), false);
+
+        $this->patchJson(route('reviews.update', $id), ['status' => 'resolved'])->assertOk();
+        $action = $this->getJson($list, $headers)->assertOk()->json('data.0.action');
+        $this->assertStringContainsString('aria-pressed="false"', $action);
+        $this->assertEquals(100, $invoice->refresh()->balance);
+    }
+
     public function test_invoice_datatable_search_matches_invoice_number(): void
     {
         $team = $this->user->currentTeam;

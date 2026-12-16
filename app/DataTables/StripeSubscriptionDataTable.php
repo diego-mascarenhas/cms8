@@ -241,6 +241,7 @@ class StripeSubscriptionDataTable extends DataTable
 
         return $query
             ->when($teamId, fn ($q) => $q->where('service_syncs.team_id', $teamId))
+            ->when(request()->integer('review_subscription'), fn ($q, $id) => $q->where('service_syncs.id', $id))
             ->when($selectedStatus !== null, fn ($q) => $q->whereRaw('LOWER(TRIM(service_syncs.status)) = ?', [$selectedStatus]))
             ->when(! $teamId, fn ($q) => $q->whereRaw('1 = 0'))
             ->orderByRaw('enterprises.id IS NULL DESC')

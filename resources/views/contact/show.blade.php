@@ -94,6 +94,7 @@
                 @endif
             @endcan
             @unless ($data->trashed())
+                <x-review-pin :target="$data" header />
                 @can('update', $data)
                     <a href="{{ route('contact.edit', $data->id) }}" class="btn btn-primary waves-effect waves-light"><i class="ti ti-edit me-1"></i>Editar</a>
                 @endcan

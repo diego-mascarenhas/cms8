@@ -13,6 +13,9 @@
 @section('title', $isEdit ? __('Edit product') : __('Create product'))
 
 @section('vendor-style')
+@if ($isEdit)
+<link rel="stylesheet" href="{{ asset('assets/vendor/libs/flatpickr/flatpickr.css') }}" />
+@endif
 <link rel="stylesheet" href="{{ asset('assets/vendor/libs/select2/select2.css') }}" />
 <link rel="stylesheet" href="{{ asset('assets/vendor/libs/quill/typography.css') }}" />
 <link rel="stylesheet" href="{{ asset('assets/vendor/libs/quill/katex.css') }}" />
@@ -20,6 +23,9 @@
 @endsection
 
 @section('vendor-script')
+@if ($isEdit)
+<script src="{{ asset('assets/vendor/libs/flatpickr/flatpickr.js') }}"></script>
+@endif
 <script src="{{ asset('assets/vendor/libs/select2/select2.js') }}"></script>
 <script src="{{ asset('assets/vendor/libs/quill/katex.js') }}"></script>
 <script src="{{ asset('assets/vendor/libs/quill/quill.js') }}"></script>
@@ -236,7 +242,10 @@
 		<h4 class="mb-1 mt-3"><span class="text-muted fw-light">{{ __('Products') }}/</span> {{ $isEdit ? __('Edit') : __('Create') }}</h4>
 		<p class="text-muted">{{ __('Create and edit products stored in Humano. No external store connection required.') }}</p>
 	</div>
-	<div class="mt-3 mt-md-0">
+	<div class="mt-3 mt-md-0 d-flex align-items-center gap-3">
+		@if ($isEdit)
+			<x-review-pin :target="$product" header />
+		@endif
 		<a href="{{ route('product.index') }}" class="btn btn-label-secondary">{{ __('Back to list') }}</a>
 	</div>
 </div>

@@ -57,10 +57,10 @@ class GrowhitLiveMeetingRequest extends FormRequest
             'final' => ['required', 'boolean:strict'],
             'turns' => ['required', 'array', 'list'],
             'turns.*' => ['required', 'array:speaker,start,end,text'],
-            'turns.*.speaker' => ['required', 'string', 'max:160'],
+            'turns.*.speaker' => ['required', 'string', 'max:255', 'not_regex:/\x00/'],
             'turns.*.start' => ['required', 'numeric:strict', 'between:0,86400'],
             'turns.*.end' => ['required', 'numeric:strict', 'between:0,86400', 'gte:turns.*.start'],
-            'turns.*.text' => ['required', 'string', 'max:2000'],
+            'turns.*.text' => ['required', 'string', 'max:16000', 'not_regex:/\x00/'],
         ];
     }
 

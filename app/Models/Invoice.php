@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Policies\InvoicePolicy;
+use App\Traits\HasReviewPins;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -13,7 +14,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Invoice extends Model
 {
-    use HasFactory, SoftDeletes;
+    use HasFactory, HasReviewPins, SoftDeletes;
 
     protected $fillable = [
         'team_id',

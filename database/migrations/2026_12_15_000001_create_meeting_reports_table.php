@@ -15,6 +15,7 @@ return new class extends Migration
             $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
             $table->string('title');
             $table->enum('kind', ['simulation', 'live']);
+            $table->enum('recording_mode', ['audio', 'video'])->nullable();
             $table->json('journal');
             $table->string('audio_path')->nullable();
             $table->string('video_path')->nullable();

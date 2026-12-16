@@ -51,6 +51,13 @@ class PublicMeetingReportTest extends TestCase
                     ['received' => 10, 'final' => false, 'summary' => 'Balance parcial', 'topic' => 'Diseño',
                         'items' => [['at' => 2, 'kind' => 'question', 'text' => '¿Qué color?']]],
                     ['received' => 16, 'final' => true, 'summary' => 'Balance final', 'topic' => 'Lanzamiento',
+                        'topics' => [[
+                            'title' => 'Imagen <b>final</b>', 'conclusion' => 'Se eligió el verde <script>bad()</script>.',
+                            'items' => [
+                                ['at' => 3, 'kind' => 'task', 'text' => 'Enviar muestra', 'owner' => 'Luis'],
+                                ['at' => 6, 'kind' => 'agreement', 'text' => 'Revisar en conjunto'],
+                            ],
+                        ]],
                         'items' => [
                             ['at' => 3, 'kind' => 'task', 'text' => 'Enviar muestra', 'owner' => 'Luis'],
                             ['at' => 4, 'kind' => 'decision', 'text' => 'Usar verde'],
@@ -73,12 +80,15 @@ class PublicMeetingReportTest extends TestCase
             $this->assertPrivate($response);
             $response->assertOk()->assertSee($report->title)->assertDontSee('<script>alert(1)</script>', false)
                 ->assertSee('Simulación')->assertSee('Hay texto pendiente.')->assertSee('Balance final')
+                ->assertSeeInOrder(['Conclusiones por tema', 'Imagen <b>final</b>', 'Se eligió el verde <script>bad()</script>.', 'Revisar en conjunto'])
+                ->assertDontSee('<script>bad()</script>', false)
                 ->assertSee('Enviar muestra')->assertSee('Responsable: Luis')->assertSee('Decisión')
                 ->assertSee('Usar verde')->assertSee('Balance parcial')->assertSee('¿Qué color?')
                 ->assertSee('66,7 %')->assertSee('5,0 s')->assertSee('Ana y Luis')
                 ->assertSeeInOrder(['Primera voz', 'Chat <b>original</b>', 'Segunda voz', '[Sin transcribir]',
                     'Correo electrónico', 'Mensaje anterior', 'Nombre no verificado', 'Respuesta pública'])
                 ->assertDontSee('Otra reunión')->assertDontSee('fonts.googleapis.com');
+            $this->assertSame(1, substr_count($response->getContent(), 'Enviar muestra'));
         }
 
         $page->assertSee('data-received="8"', false)->assertSee('data-chat="2.5"', false)

@@ -3,12 +3,14 @@
 @section('title', __('app.clients'))
 
 @section('vendor-style')
+    <link rel="stylesheet" href="{{ asset('assets/vendor/libs/flatpickr/flatpickr.css') }}">
     <link rel="stylesheet" href="{{ asset('assets/vendor/libs/datatables-bs5/datatables.bootstrap5.css') }}">
     <link rel="stylesheet" href="{{ asset('assets/vendor/libs/datatables-responsive-bs5/responsive.bootstrap5.css') }}">
     <link rel="stylesheet" href="{{ asset('assets/vendor/libs/sweetalert2/sweetalert2.css') }}" />
 @endsection
 
 @section('vendor-script')
+    <script src="{{ asset('assets/vendor/libs/flatpickr/flatpickr.js') }}"></script>
     <script src="{{ asset('assets/vendor/libs/moment/moment.js') }}"></script>
     <script src="{{ asset('assets/vendor/libs/datatables-bs5/datatables-bootstrap5.js') }}"></script>
     <script src="{{ asset('assets/vendor/libs/sweetalert2/sweetalert2.js') }}"></script>
@@ -31,13 +33,14 @@
                     </form>
                 @endcan
             @else
+                <x-review-pin :target="$client" header />
                 @can('update', $client)
-                    <button type="button" class="btn btn-label-secondary waves-effect" data-bs-toggle="modal" data-bs-target="#modalMergeEnterprise">
+                    <button type="button" class="btn btn-label-secondary shadow-none waves-effect" data-bs-toggle="modal" data-bs-target="#modalMergeEnterprise">
                         <i class="ti ti-git-merge me-1"></i>Fusionar
                     </button>
                 @endcan
                 @can('edit', $client)
-                    <a href="{{ route('client.edit', $client->id) }}" class="btn btn-primary waves-effect waves-light">
+                    <a href="{{ route('client.edit', $client->id) }}" class="btn btn-primary shadow-none waves-effect waves-light">
                         <i class="ti ti-edit me-1"></i>{{ __('Edit') }}
                     </a>
                 @endcan
@@ -226,6 +229,7 @@
                                                 $canMailContact = $canViewContact && $contact->mailComposeListUrl();
                                             @endphp
                                             <div class="d-inline-flex flex-nowrap align-items-center justify-content-center client-contact-actions">
+                                                <x-review-pin :target="$contact" />
                                                 <span class="d-inline-flex justify-content-center align-items-center flex-shrink-0" style="width: 2rem;">
                                                     @if ($canViewContact)
                                                         <a href="{{ route('contact.show', $contact->id) }}" class="btn btn-sm btn-icon btn-text-secondary" title="{{ __('View') }}">
@@ -559,7 +563,7 @@
                                                     : 'https://dashboard.stripe.com/subscriptions/').$stripeSubscriptionId;
                                             }
                                         @endphp
-                                        <tr>
+                                        <tr @if($subscription->id) data-subscription-row="{{ $subscription->id }}" @endif>
                                             <td>
                                                 @if($subscriptionHref)
                                                     <a href="{{ $subscriptionHref }}" class="text-decoration-none">{{ $subscription->clientFacingName() }}</a>
@@ -596,7 +600,8 @@
                                             </td>
                                             <td>{{ $subscription->clientPaymentMethodLabel() }}</td>
                                             <td class="text-center">{!! $subscription->status_badge !!}</td>
-                                            <td class="text-center">
+                                            <td class="text-center text-nowrap">
+                                                <x-review-pin :target="$subscription" />
                                                 @if($stripeSubscriptionUrl)
                                                     <a href="{{ $stripeSubscriptionUrl }}" target="_blank" rel="noopener" class="text-body" title="{{ __('Abrir en Stripe') }}">
                                                         <i class="ti ti-external-link"></i>
@@ -712,8 +717,9 @@
                                         <td class="text-end text-nowrap" @if($service->next_billing) data-order="{{ $service->next_billing->format('Y-m-d') }}" @endif>{{ $service->next_billing ? $service->next_billing->format('d/m/Y') : '—' }}</td>
                                         <td class="text-center">{!! $service->status_label !!}</td>
                                         <td class="text-center">
-                                            @if (! $service->subscription_id || $sharesSubscription)
-                                                <div class="d-flex justify-content-center align-items-center">
+                                            <div class="d-flex justify-content-center align-items-center">
+                                                <x-review-pin :target="$service" />
+                                                @if (! $service->subscription_id || $sharesSubscription)
                                                     @if (! $service->subscription_id)
                                                         @can('update', $service)
                                                             <a href="{{ route('service.edit', $service->id) }}" class="text-body me-2" title="Editar">
@@ -726,8 +732,8 @@
                                                             <i class="ti ti-trash"></i>
                                                         </button>
                                                     @endcan
-                                                </div>
-                                            @endif
+                                                @endif
+                                            </div>
                                         </td>
                                     </tr>
                                 @endforeach
@@ -813,6 +819,7 @@
                                                     <span class="rounded-circle flex-shrink-0 {{ $isBuyInvoice ? 'bg-danger' : 'bg-success' }}" style="width: 0.5rem; height: 0.5rem;" title="{{ $isBuyInvoice ? __('Compra') : __('Venta') }}" aria-hidden="true"></span>
                                                     @can('view', $invoice)
                                                         <a href="{{ $invoiceShowUrl }}" class="text-decoration-none">{{ $invoice->number ?: '—' }}</a>
+                                                        <x-review-pin :target="$invoice" />
                                                     @else
                                                         {{ $invoice->number ?: '—' }}
                                                     @endcan
@@ -881,6 +888,7 @@
                                     @foreach($activeProjects as $project)
                                         <tr>
                                             <td class="fw-medium">
+                                                <x-review-pin :target="$project" />
                                                 <a href="{{ route('project.show', $project->id) }}" class="text-decoration-none">{{ $project->name }}</a>
                                             </td>
                                             <td class="text-muted small">
@@ -928,6 +936,7 @@
                                     @foreach($pastProjects->take(6) as $project)
                                         <tr>
                                             <td class="fw-medium">
+                                                <x-review-pin :target="$project" />
                                                 <a href="{{ route('project.show', $project->id) }}" class="text-decoration-none text-muted">{{ $project->name }}</a>
                                             </td>
                                             <td class="text-muted small">
@@ -1360,6 +1369,16 @@ document.addEventListener('DOMContentLoaded', function () {
         $('#clientSubscriptionsTable').DataTable({
             language: dtLang,
             pageLength: 5,
+            initComplete: function () {
+                const id = new URLSearchParams(location.search).get('review_subscription');
+                if (!id || !/^\d+$/.test(id)) return;
+                const api = this.api();
+                const row = api.row('[data-subscription-row="' + id + '"]');
+                if (!row.any()) return;
+                api.page(Math.floor(row.index() / api.page.len())).draw('page');
+                row.node().classList.add('table-active');
+                row.node().scrollIntoView({block: 'center'});
+            },
             lengthChange: false,
             dom: 'rtip',
             ordering: true,

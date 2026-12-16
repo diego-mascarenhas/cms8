@@ -107,7 +107,7 @@ class OrderDataTable extends DataTable
      */
     public function query(Order $model): QueryBuilder
     {
-        return $model->newQuery()->with(['contact', 'currency']);
+        return $model->newQuery()->with(['contact', 'currency'])->withReviewPin(auth()->user());
     }
 
     /**
@@ -146,7 +146,7 @@ class OrderDataTable extends DataTable
                 ->exportable(false)
                 ->printable(false)
                 ->addClass('text-center')
-                ->width(80),
+                ->width(144),
         ];
     }
 

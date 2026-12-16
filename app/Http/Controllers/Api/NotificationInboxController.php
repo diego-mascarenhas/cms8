@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Notification;
+use App\Services\ReviewBoard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 class NotificationInboxController extends Controller
 {
@@ -89,9 +91,15 @@ class NotificationInboxController extends Controller
             $notification->markAsRead();
         }
 
+        $reviewCount = 0;
+        if ($request->boolean('include_reviews') && $request->user()->can('use-reviews') && Schema::hasTable('review_items'))
+        {
+            $reviewCount = app(ReviewBoard::class)->read($request->user());
+        }
+
         return response()->json([
             'success' => true,
-            'marked_count' => $notifications->count(),
+            'marked_count' => $notifications->count() + $reviewCount,
             'unread_count' => 0,
         ]);
     }

@@ -2,6 +2,14 @@
 
 @section('title', 'Detalle del dominio')
 
+@section('vendor-style')
+    <link rel="stylesheet" href="{{ asset('assets/vendor/libs/flatpickr/flatpickr.css') }}">
+@endsection
+
+@section('vendor-script')
+    <script src="{{ asset('assets/vendor/libs/flatpickr/flatpickr.js') }}"></script>
+@endsection
+
 @section('content')
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center mb-3">
     <div class="d-flex flex-column justify-content-center">
@@ -11,6 +19,7 @@
         <p class="text-muted mb-0">Administra la cuenta de hosting, correo electrónico y registros DNS.</p>
     </div>
     <div class="d-flex align-content-center flex-wrap gap-2 mt-3 mt-md-0">
+        <x-review-pin :target="$domain" header />
         @if($enterprise)
             <a href="{{ route('client.show', $enterprise->id) }}" class="btn btn-outline-primary waves-effect waves-light">
                 <i class="ti ti-building me-1"></i> Empresa

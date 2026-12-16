@@ -6,23 +6,30 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\MeetingReportRequest;
 use App\Models\MeetingContribution;
 use App\Models\MeetingReport;
+use App\Services\Billing\AiWallet;
+use App\Services\GrowhitMeetingAnalysisService;
+use App\Services\MeetingRecordingStorage;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
 
 class MeetingReportController extends Controller
 {
+    public function __construct(private readonly MeetingRecordingStorage $recordings) {}
+
     public function index(MeetingReportRequest $request): JsonResponse
     {
         $reports = $this->reports($request)
             ->select([
-                'id', 'title', 'kind', 'journal->started as started', 'journal->duration as duration',
+                'id', 'title', 'kind', 'recording_mode', 'journal->started as started', 'journal->duration as duration',
                 'audio_path', 'video_path', 'public_token', 'password_hash', 'expires_at', 'share_media', 'allow_comments',
             ])
             ->withCount('contributions')
@@ -40,15 +47,80 @@ class MeetingReportController extends Controller
         return $this->detail($this->reports($request)->findOrFail($id));
     }
 
+    public function startRecording(MeetingReportRequest $request): JsonResponse
+    {
+        $this->recordings->checkReady();
+        $report = new MeetingReport($request->safe()->only(['team_id', 'user_id']));
+        $report->kind = 'live';
+        $report->title = 'Grabación · '.now()->format('d/m/Y H:i');
+        $report->recording_mode = $request->validated('video') ? 'video' : 'audio';
+        $report->journal = [
+            'started' => now()->toISOString(), 'duration' => 0, 'speakers' => [], 'turns' => [],
+            'chat' => [], 'snapshots' => [], 'warnings' => ['Grabación sin acta. Los archivos pueden estar incompletos.'],
+        ];
+        $report->save();
+
+        return $this->respond(['data' => ['id' => $report->id]]);
+    }
+
+    private function openRecording(MeetingReportRequest $request, int $id): MeetingReport
+    {
+        return $this->reports($request)->where('kind', 'live')->where('user_id', $request->user()->id)
+            ->whereNotNull('recording_mode')->whereNull('public_token')->lockForUpdate()->findOrFail($id);
+    }
+
+    public function recordingChunk(MeetingReportRequest $request, int $id): JsonResponse
+    {
+        $offset = (new MeetingReport)->getConnection()->transaction(function () use ($request, $id): int
+        {
+            $report = $this->openRecording($request, $id);
+            abort_if($report->created_at->lt(now()->subDay()), 410);
+
+            return $this->recordings->append(
+                $report,
+                $request->validated('type'),
+                $request->validated('extension'),
+                $request->validated('offset'),
+                $request->validated('chunk'),
+            );
+        });
+
+        return $this->respond(['data' => ['offset' => $offset]]);
+    }
+
+    public function media(MeetingReportRequest $request, int $id, string $type): Response
+    {
+        return $this->recordings->response($this->reports($request)->findOrFail($id), $type, true);
+    }
+
     public function store(MeetingReportRequest $request): JsonResponse
     {
         $attributes = $request->safe()->only(['team_id', 'user_id', 'title', 'kind']);
         $attributes['journal'] = json_decode($request->validated('journal'), true, 12, JSON_THROW_ON_ERROR);
+        if ($id = $request->validated('recording_id'))
+        {
+            $report = (new MeetingReport)->getConnection()->transaction(function () use ($request, $id, $attributes): MeetingReport
+            {
+                $report = $this->openRecording($request, $id);
+                $report->recording_mode = null;
+                $report->fill($attributes)->save();
+
+                return $report;
+            });
+
+            return $this->detail($report);
+        }
+
+        $disk = $attributes['kind'] === 'live' && $this->recordings->configured() ? MeetingRecordingStorage::DISK : 'local';
+        if ($disk === MeetingRecordingStorage::DISK && ($request->hasFile('audio') || $request->hasFile('video')))
+        {
+            $this->recordings->checkReady();
+        }
         $paths = [];
         $report = new MeetingReport($attributes);
         try
         {
-            $report->getConnection()->transaction(function () use ($report, $request, &$paths): void
+            $report->getConnection()->transaction(function () use ($report, $request, $disk, &$paths): void
             {
                 $report->save();
                 foreach (['audio', 'video'] as $type)
@@ -59,9 +131,9 @@ class MeetingReportController extends Controller
                         continue;
                     }
 
-                    $path = $this->registerRecording($report, $type, $file);
+                    $path = $this->recordings->register($report, $type, $disk, $file->getMimeType(), $file->getSize())->getPathRelativeToRoot();
                     $paths[$type.'_path'] = $path;
-                    if (! Storage::disk('local')->putFileAs(dirname($path), $file, basename($path), 'private'))
+                    if (! Storage::disk($disk)->putFileAs(dirname($path), $file, basename($path), 'private'))
                     {
                         throw new RuntimeException('Could not store meeting recording.');
                     }
@@ -73,7 +145,14 @@ class MeetingReportController extends Controller
             });
         } catch (Throwable $exception)
         {
-            Storage::disk('local')->delete(array_values($paths));
+            if ($paths)
+            {
+                rescue(fn (): bool => Storage::disk($disk)->delete(array_values($paths)));
+            }
+            if ($exception instanceof HttpExceptionInterface)
+            {
+                throw $exception;
+            }
             report($exception);
 
             return $this->respond(['message' => 'No se pudo guardar el informe.'], 500);
@@ -82,36 +161,10 @@ class MeetingReportController extends Controller
         return $this->detail($report);
     }
 
-    private function registerRecording(MeetingReport $report, string $type, UploadedFile $file): string
-    {
-        $mime = $file->getMimeType();
-        $extension = match ($mime)
-        {
-            'video/webm', 'audio/webm' => 'webm',
-            'video/mp4' => 'mp4',
-            default => 'wav',
-        };
-        $media = $report->media()->create([
-            'collection_name' => $type,
-            'name' => $type,
-            'file_name' => Str::random(40).'.'.$extension,
-            'mime_type' => $mime,
-            'disk' => 'local',
-            'conversions_disk' => 'local',
-            'size' => $file->getSize(),
-            'manipulations' => [],
-            'custom_properties' => [],
-            'generated_conversions' => [],
-            'responsive_images' => [],
-        ]);
-
-        return $media->getPathRelativeToRoot();
-    }
-
     public function share(MeetingReportRequest $request, int $id): JsonResponse
     {
         $password = $request->validated('password');
-        $this->reports($request)->whereKey($id)->update([
+        $this->reports($request)->whereNull('recording_mode')->findOrFail($id)->update([
             'public_token' => Str::random(64),
             'password_hash' => $password === null ? null : Hash::make($password),
             'expires_at' => $this->timestamp($request->validated('expires_at')),
@@ -149,6 +202,54 @@ class MeetingReportController extends Controller
         ]);
 
         return $this->detail($report);
+    }
+
+    public function synthesize(
+        MeetingReportRequest $request,
+        int $id,
+        GrowhitMeetingAnalysisService $analysis,
+        AiWallet $wallet,
+    ): JsonResponse {
+        $report = $this->reports($request)->findOrFail($id);
+
+        return Cache::lock('meeting-report-synthesis:'.$report->id, 120)->get(function () use ($report, $analysis, $wallet): JsonResponse
+        {
+            $journal = $report->journal;
+            $snapshots = $journal['snapshots'];
+            $received = max([$journal['duration'], ...array_column($snapshots, 'received')]);
+            if ($snapshots && $snapshots[array_key_last($snapshots)]['final'])
+            {
+                array_pop($snapshots);
+            }
+            if (count($snapshots) >= MeetingReportRequest::MAX_SNAPSHOTS)
+            {
+                return $this->respond(['message' => 'El informe ya alcanzó el límite de análisis.'], 422);
+            }
+
+            $turns = $analysis->synthesisTurns($report);
+            $wallet->assertCanSpend($report->team_id);
+            try
+            {
+                $result = $analysis->analyze($report->team_id, $turns, true);
+            } catch (Throwable)
+            {
+                return $this->respond(['message' => 'No se pudo actualizar la síntesis. Los aportes siguen guardados.'], 502);
+            }
+            if (empty($result['topics']))
+            {
+                return $this->respond(['message' => 'La IA no devolvió conclusiones por tema. Se conserva el informe anterior.'], 502);
+            }
+
+            $snapshots[] = $result + ['received' => $received, 'final' => true];
+            $journal['snapshots'] = $snapshots;
+            if (strlen(json_encode($journal, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) > MeetingReportRequest::MAX_JOURNAL_BYTES)
+            {
+                return $this->respond(['message' => 'La síntesis supera el límite del informe. Se conserva el informe anterior.'], 422);
+            }
+            $report->update(['journal' => $journal]);
+
+            return $this->detail($report->refresh());
+        }) ?: $this->respond(['message' => 'La síntesis de este informe ya está en curso.'], 409);
     }
 
     private function timestamp(?string $value): ?Carbon
@@ -196,6 +297,7 @@ class MeetingReportController extends Controller
             'allow_comments' => (bool) $report->allow_comments,
             'has_audio' => $report->audio_path !== null,
             'has_video' => $report->video_path !== null,
+            ...($report->recording_mode ? ['recording_open' => true] : []),
             'contributions_count' => $contributionsCount ?? (int) $report->contributions_count,
         ];
     }

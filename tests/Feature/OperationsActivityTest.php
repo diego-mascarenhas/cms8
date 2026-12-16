@@ -95,6 +95,14 @@ class OperationsActivityTest extends TestCase
             ->assertSee('id="activity-table"', false)
             ->assertSee('id="activity-channel-filter"', false)
             ->assertSee('id="activity-funnel-filter"', false)
+            ->assertSeeInOrder([
+                'select2.css',
+                'select2.js',
+                "$('#activity-channel-filter, #activity-funnel-filter')",
+                '.select2(',
+                ".on('change'",
+                'ajax.reload()',
+            ], false)
             ->assertSee('Revision Alpha', false)
             ->assertSee('datatables-bootstrap5.js', false);
 

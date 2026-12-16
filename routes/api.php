@@ -55,6 +55,7 @@ use App\Http\Controllers\Api\PublicPostController;
 use App\Http\Controllers\Api\PublicShopCatalogController;
 use App\Http\Controllers\Api\PublicShopCheckoutController;
 use App\Http\Controllers\Api\PublicSiteAssistantController;
+use App\Http\Controllers\Api\ReviewController;
 use App\Http\Controllers\Api\RolePermissionController;
 use App\Http\Controllers\Api\ServiceController;
 use App\Http\Controllers\Api\Shop\BrandController as ShopBrandController;
@@ -497,6 +498,17 @@ Route::middleware('auth.api')->group(function ()
     Route::get('communications/{id}/log', [CommunicationController::class, 'log'])->whereNumber('id');
     Route::post('communications/{id}/retry', [CommunicationController::class, 'retry'])->whereNumber('id');
 
+    Route::middleware('can:use-reviews')->prefix('reviews')->group(function (): void
+    {
+        Route::get('inbox', [ReviewController::class, 'inbox']);
+        Route::get('/', [ReviewController::class, 'index']);
+        Route::get('pin/{type}/{id}', [ReviewController::class, 'create'])->whereNumber('id');
+        Route::post('pin/{type}/{id}', [ReviewController::class, 'store'])->whereNumber('id');
+        Route::get('{id}', [ReviewController::class, 'show'])->whereNumber('id');
+        Route::patch('{id}', [ReviewController::class, 'update'])->whereNumber('id');
+        Route::patch('{id}/read', [ReviewController::class, 'read'])->whereNumber('id');
+    });
+
     // Tickets (idoneo-tickets SPA)
     Route::get('tickets/stats', [ApiTicketController::class, 'stats']);
     Route::get('tickets', [ApiTicketController::class, 'index']);
@@ -911,10 +923,14 @@ Route::middleware('auth.api')->group(function ()
         {
             Route::get('/', 'index')->name('index');
             Route::post('/', 'store')->middleware('throttle:8,1,meeting-report-uploads-')->name('store');
+            Route::post('start-recording', 'startRecording')->middleware('throttle:6,1,meeting-recordings-')->name('start-recording');
+            Route::post('{id}/recording-chunk', 'recordingChunk')->name('recording-chunk');
+            Route::get('{id}/media/{type}', 'media')->whereIn('type', ['audio', 'video'])->name('media');
             Route::get('{id}', 'show')->name('show');
             Route::post('{id}/share', 'share')->middleware('throttle:12,1,meeting-report-shares-')->name('share');
             Route::post('{id}/revoke', 'revoke')->name('revoke');
             Route::post('{id}/contributions', 'contribute')->middleware('throttle:30,1,meeting-report-posts-')->name('contribute');
+            Route::post('{id}/synthesize', 'synthesize')->middleware('throttle:6,1,meeting-report-synthesis-')->name('synthesize');
         });
 
     Route::prefix('growhit-game/operations')->middleware(\App\Http\Middleware\EnsureGrowhitWorkspace::class.':staff')->group(function ()

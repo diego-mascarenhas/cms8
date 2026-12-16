@@ -26,6 +26,13 @@
       "slug": "activity.index"
     },
     {
+      "url": "reviews",
+      "name": "Revisiones",
+      "icon": "menu-icon tf-icons ti ti-pin",
+      "slug": "reviews.index",
+      "permission": "use-reviews"
+    },
+    {
       "url": "contact/list",
       "name": "Contacts",
       "icon": "menu-icon tf-icons ti ti-users",

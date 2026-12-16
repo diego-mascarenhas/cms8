@@ -2038,23 +2038,7 @@ class ChatController extends Controller
         $items = $contacts instanceof Contact ? [$contacts] : $contacts;
         foreach ($items as $contact)
         {
-            $payload = json_encode($contact->data ?? new \stdClass);
-            $data = json_decode($payload ?: '{}', true);
-            if (! is_array($data))
-            {
-                $data = [];
-            }
-            $data['chat_assistant_ai_enabled'] = $on;
-            $key = $promptKey !== null ? trim($promptKey) : '';
-            if ($key !== '')
-            {
-                $data['chat_assistant_prompt_key'] = $key;
-            } else
-            {
-                unset($data['chat_assistant_prompt_key']);
-            }
-            $contact->data = (object) $data;
-            $contact->save();
+            $contact->setInboundChatAssistantPreference($on, $promptKey);
         }
     }
 

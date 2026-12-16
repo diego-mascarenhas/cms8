@@ -34,6 +34,7 @@ $configData = Helper::appClasses();
 
   <ul class="menu-inner py-1">
     @foreach ($menuData[0]->menu as $menu)
+    @continue(($menu->slug ?? '') === 'reviews.index' && !isset($reviewInbox))
 
     {{-- adding active and open class if child is active --}}
 
@@ -57,6 +58,9 @@ $configData = Helper::appClasses();
         <i class="{{ $menu->icon }}"></i>
         @endisset
         <div>{{ MenuHelper::menuLabel($menu->name ?? null) }}</div>
+        @if (($menu->slug ?? '') === 'reviews.index')
+          <span class="badge bg-primary rounded-pill ms-auto {{ $reviewInbox['open'] ? '' : 'd-none' }}" data-review-count title="Asignadas a mí">{{ $reviewInbox['open'] }}</span>
+        @endif
         @isset($menu->badge)
         <div class="badge bg-{{ $menu->badge[0] }} rounded-pill ms-auto">{{ $menu->badge[1] }}</div>
 

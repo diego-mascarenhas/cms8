@@ -920,6 +920,7 @@ class ExpenseCreateTest extends TestCase
         $this->actingAs($user)
             ->get(route('expense.edit', $invoice))
             ->assertOk()
+            ->assertSeeInOrder(['btn btn-icon btn-text-secondary', route('reviews.create', ['invoice', $invoice->id]), 'id="review-editor"'], false)
             ->assertSee('Guardar comprobante', false);
 
         $this->actingAs($user)

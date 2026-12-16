@@ -61,6 +61,7 @@ use App\Policies\TeamFilePolicy;
 use App\Policies\TeamPasswordPolicy;
 use App\Policies\TicketPolicy;
 use App\Policies\UserDailyPerformanceInsightPolicy;
+use App\Support\AssignableTeamUsers;
 use Illuminate\Foundation\Support\Providers\AuthServiceProvider as ServiceProvider;
 use Illuminate\Support\Facades\Gate;
 
@@ -115,6 +116,14 @@ class AuthServiceProvider extends ServiceProvider
         Gate::define('access-billing-modules', function (User $user): bool
         {
             return $user->canAccessBilling();
+        });
+
+        Gate::define('use-reviews', function (User $user): bool
+        {
+            $team = $user->currentTeam;
+
+            return $team && ($user->ownsTeam($team)
+                || in_array($user->teams->firstWhere('id', $team->id)?->pivot?->role, AssignableTeamUsers::ROLES, true));
         });
 
         Gate::define('access-infrastructure-modules', function (User $user): bool

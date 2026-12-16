@@ -5,13 +5,21 @@ namespace Tests\Feature\Api;
 use App\Models\MeetingContribution;
 use App\Models\MeetingReport;
 use App\Models\User;
+use App\Services\Billing\AiWallet;
+use App\Services\OpenRouterModelCatalog;
 use App\Services\TeamStorageUsageStatsService;
+use Closure;
+use GuzzleHttp\Promise\PromiseInterface;
+use Idoneo\Meetings\RecordingApi;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Ai\AnonymousAgent;
+use Laravel\Ai\Prompts\AgentPrompt;
 use RuntimeException;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -43,6 +51,10 @@ class MeetingReportTest extends TestCase
 
     private const FLAGS = ['share_media' => true, 'allow_comments' => true];
 
+    private int $reserve = 0;
+
+    private bool $offline = false;
+
     protected function migrateDatabases(): void
     {
         $this->assertSame('sqlite', config('database.default'));
@@ -53,6 +65,7 @@ class MeetingReportTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['filesystems.disks.meeting_recordings.endpoint' => null, 'filesystems.disks.meeting_recordings.api_key' => null]);
         Storage::fake('local');
         Http::preventStrayRequests();
         AnonymousAgent::fake();
@@ -123,7 +136,7 @@ class MeetingReportTest extends TestCase
         $this->post(self::URL, ['user_id' => '1e0'] + $this->payload($user))->assertJsonValidationErrors('user_id');
         $this->post(self::URL, ['confirmed' => '0'] + $this->payload($user))->assertJsonValidationErrors('confirmed');
         $this->post(self::URL, ['user_id' => $user->id + 1] + $this->payload($user))->assertConflict();
-        foreach (['share' => self::FLAGS, 'revoke' => [], 'contributions' => ['channel' => 'chat', 'text' => 'Message']] as $path => $data)
+        foreach (['share' => self::FLAGS, 'revoke' => [], 'contributions' => ['channel' => 'chat', 'text' => 'Message'], 'synthesize' => []] as $path => $data)
         {
             $this->postJson($url.'/'.$path, $scope + $data)->assertJsonValidationErrors('confirmed');
             $this->postJson($url.'/'.$path, ['confirmed' => 1, 'user_id' => true] + $scope + $data)->assertJsonValidationErrors('user_id');
@@ -131,6 +144,215 @@ class MeetingReportTest extends TestCase
         }
         $this->assertNull($foreign->fresh()->public_token);
         $this->assertDatabaseCount('meeting_contributions', 0);
+    }
+
+    private function connectRecordingApi(): void
+    {
+        require_once base_path('deploy/bifrost/recordings.php');
+        $this->assertSame('private', config('filesystems.disks.meeting_recordings.visibility'));
+        $root = realpath(Storage::fake('recording-server')->path(''));
+        $key = bin2hex(random_bytes(32));
+        config([
+            'filesystems.disks.meeting_recordings.endpoint' => 'https://storage.test/v1/recordings',
+            'filesystems.disks.meeting_recordings.api_key' => $key,
+        ]);
+        Storage::forgetDisk('meeting_recordings');
+        Http::fake(['https://storage.test/v1/recordings*' => function (Request $request, array $options) use ($key, $root): PromiseInterface
+        {
+            $this->assertFalse($options['allow_redirects']);
+            $this->assertStringNotContainsString($key, $request->url());
+            if ($this->offline)
+            {
+                return Http::response([], 503);
+            }
+            parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+            [$status, $headers, $body] = (new RecordingApi($root, $key, $this->reserve))->handle(
+                $request->method(),
+                $request->header('Authorization')[0] ?? '',
+                $query,
+                $request->body(),
+                $request->header('Range')[0] ?? '',
+            );
+            if ($body instanceof Closure)
+            {
+                $this->assertTrue($options['stream']);
+                $output = fopen('php://temp', 'w+b');
+                $body($output);
+                rewind($output);
+                $body = $output;
+            }
+
+            return Http::response($body, $status, $headers);
+        }]);
+    }
+
+    public function test_storage_api_requires_its_own_key_and_only_accepts_recording_paths_and_bounded_blocks(): void
+    {
+        $this->connectRecordingApi();
+        $root = realpath(Storage::disk('recording-server')->path(''));
+        $key = bin2hex(random_bytes(32));
+        $api = new RecordingApi($root, $key);
+        $authorization = 'Bearer '.$key;
+        $query = ['path' => '123/'.str_repeat('a', 40).'.webm', 'offset' => '0'];
+        foreach (['GET', 'PUT', 'DELETE'] as $method)
+        {
+            $this->assertSame(401, $api->handle($method, '', $query, 'bytes')[0]);
+            $this->assertSame(401, $api->handle($method, 'Bearer wrong', $query, 'bytes')[0]);
+        }
+        $this->assertSame(400, $api->handle('PUT', $authorization, ['path' => '123/notes.txt', 'offset' => '0'], 'bytes')[0]);
+        $this->assertSame(413, $api->handle('PUT', $authorization, $query, str_repeat('a', 786433))[0]);
+        $this->assertSame(409, $api->handle('PUT', $authorization, ['offset' => '3'] + $query, 'bytes')[0]);
+        $this->assertSame([], Storage::disk('recording-server')->allFiles());
+    }
+
+    public function test_invalid_or_redirecting_storage_cannot_start_a_recording_or_store_media_locally(): void
+    {
+        $payload = $this->scope($this->manager()) + ['confirmed' => 1, 'recording_consent' => '1', 'video' => false];
+        $start = self::URL.'/start-recording';
+        config(['filesystems.disks.meeting_recordings.endpoint' => 'http://storage.test/api',
+            'filesystems.disks.meeting_recordings.api_key' => bin2hex(random_bytes(32))]);
+        $this->postJson($start, $payload)->assertStatus(503);
+        Http::assertNothingSent();
+        config(['filesystems.disks.meeting_recordings.endpoint' => 'https://storage.test/api']);
+        Storage::forgetDisk('meeting_recordings');
+        Http::fake(['https://storage.test/api*' => Http::sequence()
+            ->push('', 302, ['Location' => 'https://other.test/'])
+            ->push(['service' => 'another-service'])
+            ->push(['service' => 'meeting-recordings-v1'])
+            ->push(['offset' => 1])
+            ->push(['deleted' => true])]);
+        $this->postJson($start, $payload)->assertStatus(503);
+        $this->postJson($start, $payload)->assertStatus(503);
+        $this->assertDatabaseCount('meeting_reports', 0);
+        $id = $this->postJson($start, $payload)->assertOk()->json('data.id');
+        $this->post(self::URL.'/'.$id.'/recording-chunk', $payload + [
+            'type' => 'audio', 'extension' => 'ogg', 'offset' => '0',
+            'chunk' => UploadedFile::fake()->createWithContent('part.bin', 'OggSdata'),
+        ])->assertStatus(502);
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'DELETE');
+        $this->assertDatabaseCount('media', 0);
+        $this->assertNull(MeetingReport::query()->sole()->audio_path);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_progressive_capture_is_private_ordered_retryable_and_attached_without_copying(): void
+    {
+        $this->connectRecordingApi();
+        $user = $this->manager();
+        $scope = $this->scope($user);
+        $consent = $scope + ['confirmed' => 1, 'recording_consent' => '1'];
+        $id = $this->postJson(self::URL.'/start-recording', $consent + ['video' => true])->assertOk()->json('data.id');
+        $url = self::URL.'/'.$id;
+        $chunk = fn (string $data, int $offset = 0, string $type = 'audio'): array => $consent + [
+            'offset' => (string) $offset, 'type' => $type, 'extension' => 'webm',
+            'chunk' => UploadedFile::fake()->createWithContent('part.bin', $data),
+        ];
+        $header = "\x1a\x45\xdf\xa3".'part1';
+        $length = strlen($header);
+        $this->post($url.'/recording-chunk', $chunk('not media'))->assertUnprocessable();
+        $this->post($url.'/recording-chunk', $chunk($header))->assertOk()->assertJsonPath('data.offset', $length);
+        $this->post($url.'/recording-chunk', $chunk($header))->assertOk()->assertJsonPath('data.offset', $length);
+        $this->post($url.'/recording-chunk', $chunk('different'))->assertConflict();
+        $this->post($url.'/recording-chunk', $chunk('part2', $length + 1))->assertConflict();
+        $this->post($url.'/recording-chunk', $chunk('part2', $length))->assertOk()->assertJsonPath('data.offset', $length + 5);
+        $this->post($url.'/recording-chunk', $chunk($header, 0, 'video'))->assertOk();
+        $report = MeetingReport::query()->sole();
+        $this->assertSame('video', $report->recording_mode);
+        $this->assertSame('meeting_recordings', $report->getFirstMedia('audio')->disk);
+        $this->assertSame('meeting_recordings', $report->getFirstMedia('video')->conversions_disk);
+        $this->assertSame($length + 5, $report->getFirstMedia('audio')->size);
+        $this->assertSame($header.'part2', Storage::disk('meeting_recordings')->get($report->audio_path));
+        $this->assertSame('private', Storage::disk('meeting_recordings')->getVisibility($report->video_path));
+        $this->assertSame([], Storage::disk('local')->allFiles());
+        $this->getJson($url.'?'.http_build_query($scope))->assertOk()->assertJsonPath('data.recording_open', true);
+        $this->get($url.'/media/audio?'.http_build_query($scope))->assertOk()->assertDownload('audio.webm')
+            ->assertHeader('Cache-Control', 'no-store, private')->assertStreamedContent($header.'part2');
+        $this->postJson($url.'/share', $consent + self::FLAGS)->assertNotFound();
+        $payload = ['recording_id' => (string) $id, 'kind' => 'live'] + $consent + $this->payload($user);
+        $this->post(self::URL, $payload + ['audio' => UploadedFile::fake()->create('a.webm', 10, 'audio/webm')])
+            ->assertJsonValidationErrors('audio');
+        $this->post(self::URL, $payload)->assertOk()->assertJsonPath('data.id', $id)
+            ->assertJsonPath('data.journal', self::JOURNAL)->assertJsonPath('data.has_video', true);
+        $this->assertNull($report->refresh()->recording_mode);
+        $this->assertDatabaseCount('meeting_reports', 1);
+        $this->post($url.'/recording-chunk', $chunk('extra', $length + 5))->assertNotFound();
+        $link = $this->postJson($url.'/share', $consent + self::FLAGS)->assertOk()->json('data.public_url');
+        $this->get($link.'/media/video')->assertOk()->assertHeader('Content-Type', 'video/webm');
+        $this->get($link.'/media/audio', ['Range' => 'bytes=2-5'])->assertStatus(206)
+            ->assertHeader('Content-Range', 'bytes 2-5/'.($length + 5))->assertStreamedContent(substr($header, 2, 4));
+        $this->get($link.'/media/video', ['Range' => 'bytes=-3'])->assertStatus(206)->assertStreamedContent('rt1');
+        $this->get($link.'/media/video', ['Range' => 'bytes=999-'])->assertStatus(416)->assertHeader('Content-Range', 'bytes */'.$length);
+        $this->postJson($url.'/revoke', $consent)->assertOk();
+        $this->get($link.'/media/video')->assertNotFound();
+        $report->delete();
+        $this->assertSame([], Storage::disk('recording-server')->allFiles());
+    }
+
+    public function test_capture_checks_consent_api_capacity_scope_and_video_permission(): void
+    {
+        $user = $this->manager();
+        $start = self::URL.'/start-recording';
+        $payload = $this->scope($user) + ['confirmed' => 1, 'video' => false];
+        $this->postJson($start, $payload)->assertJsonValidationErrors('recording_consent');
+        $payload['recording_consent'] = '1';
+        $this->postJson($start, $payload)->assertStatus(503);
+        $this->connectRecordingApi();
+        $this->reserve = 10 ** 18;
+        $this->postJson($start, $payload)->assertStatus(507);
+        $this->assertDatabaseCount('meeting_reports', 0);
+        $this->reserve = 0;
+        $id = $this->postJson($start, $payload)->assertOk()->json('data.id');
+        $url = self::URL.'/'.$id.'/recording-chunk';
+        $part = $payload + [
+            'offset' => '0', 'type' => 'audio', 'extension' => 'ogg',
+            'chunk' => UploadedFile::fake()->createWithContent('a.bin', 'OggSdata'),
+        ];
+        $this->post($url, ['type' => 'video', 'extension' => 'webm'] + $part)->assertForbidden();
+        $this->post($url, ['recording_consent' => '0'] + $part)->assertJsonValidationErrors('recording_consent');
+        $this->post($url, ['chunk' => UploadedFile::fake()->create('a.bin', 769)] + $part)->assertJsonValidationErrors('chunk');
+        $this->post($url, $part)->assertOk();
+        $this->offline = true;
+        $this->post($url, ['offset' => 8] + $part)->assertStatus(503);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+        $foreign = MeetingReport::factory()->create(['kind' => 'live', 'recording_mode' => 'audio']);
+        $this->post(self::URL.'/'.$foreign->id.'/recording-chunk', $part)->assertNotFound();
+        $this->get(self::URL.'/'.$foreign->id.'/media/audio?'.http_build_query($this->scope($user)))->assertNotFound();
+        $foreign->update(['team_id' => $user->current_team_id]);
+        $this->post(self::URL.'/'.$foreign->id.'/recording-chunk', $part)->assertNotFound();
+    }
+
+    public function test_chunk_uploads_have_an_independent_ip_budget(): void
+    {
+        $this->connectRecordingApi();
+        $user = $this->manager();
+        config(['app.api_rate_limit_per_minute' => 1]);
+        $payload = $this->scope($user) + ['confirmed' => 1, 'recording_consent' => '1'];
+        $id = $this->postJson(self::URL.'/start-recording', $payload + ['video' => false])->assertOk()->json('data.id');
+        $upload = $payload + [
+            'type' => 'audio', 'extension' => 'ogg', 'offset' => '0',
+            'chunk' => UploadedFile::fake()->createWithContent('chunk.bin', 'OggSdata'),
+        ];
+        $this->post(self::URL.'/'.$id.'/recording-chunk', $upload)->assertOk();
+        $this->post(self::URL.'/'.$id.'/recording-chunk', $upload)->assertTooManyRequests();
+    }
+
+    public function test_manual_live_upload_splits_blocks_and_never_falls_back_on_api_failure(): void
+    {
+        $this->connectRecordingApi();
+        $bytes = random_bytes(800000);
+        $payload = [
+            'kind' => 'live', 'recording_consent' => '1',
+            'audio' => UploadedFile::fake()->createWithContent('audio.webm', $bytes)->mimeType('audio/webm'),
+        ] + $this->payload($this->manager());
+        $this->post(self::URL, $payload)->assertOk();
+        $report = MeetingReport::query()->sole();
+        $this->assertSame('meeting_recordings', $report->getFirstMedia('audio')->disk);
+        $this->assertTrue(Storage::disk('meeting_recordings')->exists($report->audio_path));
+        $this->assertSame($bytes, Storage::disk('recording-server')->get($report->audio_path));
+        $this->offline = true;
+        $this->post(self::URL, $payload)->assertStatus(503);
+        $this->assertDatabaseCount('meeting_reports', 1);
+        $this->assertSame([], Storage::disk('local')->allFiles());
     }
 
     public function test_stores_private_media_and_exact_journal_without_ai_or_credits(): void
@@ -228,6 +450,173 @@ class MeetingReportTest extends TestCase
         $report = MeetingReport::query()->latest('id')->firstOrFail();
         $this->assertStringEndsWith('.webm', $report->audio_path);
         $this->assertStringEndsWith('.webm', $report->video_path);
+    }
+
+    public function test_live_voice_requires_consent_and_stores_topics_and_private_media_recorder_files(): void
+    {
+        $user = $this->manager();
+        $journal = self::JOURNAL;
+        $journal['snapshots'][0]['topics'] = [[
+            'title' => 'Plan', 'conclusion' => 'Ana lo revisará.', 'items' => $journal['snapshots'][0]['items'],
+        ]];
+        $payload = ['kind' => 'live', 'journal' => json_encode($journal)] + $this->payload($user);
+        $this->post(self::URL.'?recording_consent=1', $payload)->assertJsonValidationErrors('recording_consent');
+        $this->post(self::URL, $payload + [
+            'recording_consent' => '0',
+            'audio' => UploadedFile::fake()->create('audio.webm', 10, 'audio/webm'),
+            'video' => UploadedFile::fake()->create('video.mp4', 12, 'video/mp4'),
+        ])->assertJsonValidationErrors(['recording_consent', 'audio', 'video']);
+        $this->assertDatabaseCount('meeting_reports', 0);
+        $payload['recording_consent'] = '1';
+        $this->post(self::URL, $payload)->assertOk()->assertJsonPath('data.journal', $journal);
+        foreach (['mp4' => 'mp4', 'webm' => 'webm', 'ogg' => 'webm'] as $audio => $video)
+        {
+            $id = $this->post(self::URL, $payload + [
+                'audio' => UploadedFile::fake()->create('audio.bin', 10, 'audio/'.$audio),
+                'video' => UploadedFile::fake()->create('video.bin', 12, 'video/'.$video),
+            ])->assertOk()->assertJsonPath('data.kind', 'live')->assertJsonPath('data.journal', $journal)
+                ->assertJsonPath('data.share_media', false)->json('data.id');
+            $report = MeetingReport::query()->findOrFail($id);
+            $this->assertSame('private', Storage::disk('local')->getVisibility($report->audio_path));
+            $link = $this->postJson(self::URL.'/'.$id.'/share', $this->scope($user) + self::FLAGS + ['confirmed' => 1])
+                ->assertOk()->json('data.public_url');
+            $this->get($link.'/media/audio')->assertOk()->assertHeader('Content-Type', 'audio/'.$audio);
+            $this->get($link.'/media/video')->assertOk()->assertHeader('Content-Type', 'video/'.$video);
+        }
+        $this->assertSame(66 * 1024, TeamStorageUsageStatsService::bytesForTeam($user->current_team_id));
+        AnonymousAgent::assertNeverPrompted();
+    }
+
+    public function test_rejects_malformed_grouped_insights_and_topics(): void
+    {
+        $payload = $this->payload($this->manager());
+        $journal = self::JOURNAL;
+        $topic = ['title' => 'Plan', 'conclusion' => 'En revisión', 'items' => []];
+        $item = $journal['snapshots'][0]['items'][0];
+        foreach ([
+            null, (object) [], array_fill(0, 25, $topic), [['title' => ' '] + $topic],
+            [['conclusion' => null] + $topic], [['extra' => true] + $topic],
+            [['items' => [['at' => 50] + $item]] + $topic], [['items' => [['kind' => 'invalid'] + $item]] + $topic],
+        ] as $topics)
+        {
+            $journal['snapshots'][0]['topics'] = $topics;
+            $this->post(self::URL, ['journal' => json_encode($journal)] + $payload)->assertJsonValidationErrors('journal');
+        }
+        $this->assertDatabaseCount('meeting_reports', 0);
+    }
+
+    public function test_explicit_synthesis_bills_once_and_preserves_the_transcript_and_contributions(): void
+    {
+        $user = $this->manager();
+        $scope = $this->scope($user);
+        $this->mock(OpenRouterModelCatalog::class)->shouldReceive('find')->andReturn([
+            'prompt_per_million' => 1.0, 'completion_per_million' => 5.0,
+        ]);
+        app(AiWallet::class)->configure($scope['team_id'], 'prepaid', 500, $user->id, 'grant');
+        $report = MeetingReport::factory()->create($scope + ['journal' => self::JOURNAL]);
+        $url = self::URL.'/'.$report->id;
+        MeetingContribution::factory()->for($report)->create(['text' => '¿Está aprobado?', 'occurred_at' => now()->subHour()]);
+        MeetingContribution::factory()->create(['text' => 'Otro informe']);
+        $saved = $this->postJson($url.'/contributions', $scope + [
+            'confirmed' => 1, 'channel' => 'whatsapp', 'author' => 'Carlos', 'text' => 'Yo entrego el resultado.',
+        ])->assertOk()->json('data');
+        AnonymousAgent::assertNeverPrompted();
+        $task = ['kind' => 'task', 'text' => 'Entregar resultado', 'owner' => 'Carlos'];
+        $result = [
+            'summary' => 'Carlos entregará el resultado.', 'topic' => 'Plan', 'items' => [],
+            'topics' => [['title' => 'Plan', 'conclusion' => 'Carlos confirmó la entrega.', 'items' => [$task + ['source' => 4]]]],
+        ];
+        AnonymousAgent::fake([json_encode($result, JSON_THROW_ON_ERROR)]);
+        $expected = $saved;
+        $result['topics'][0]['items'][0] = $task + ['at' => 20.5];
+        $expected['journal']['snapshots'][0] = $result + ['final' => true, 'received' => 35];
+        $this->postJson($url.'/synthesize', $scope + ['confirmed' => true, 'turns' => ['ignored']])
+            ->assertOk()->assertHeader('Cache-Control', 'no-store, private')->assertExactJson(['data' => $expected]);
+        $this->getJson($url.'?'.http_build_query($scope))->assertOk()->assertExactJson(['data' => $expected]);
+        AnonymousAgent::assertPrompted(function (AgentPrompt $prompt): bool
+        {
+            $body = json_decode($prompt->prompt, true);
+            $turns = $body['turns'];
+
+            return $body['final'] && count($turns) === 5 && str_starts_with($turns[0]['text'], '[Resumen previo]')
+                && $turns[1]['text'] === 'Review' && $turns[2]['text'] === '[Chat] Hello'
+                && $turns[3]['contribution']['channel'] === 'public_chat' && $turns[4]['contribution']['channel'] === 'whatsapp'
+                && $turns[4]['speaker'] === 'Carlos' && $turns[4]['text'] === 'Yo entrego el resultado.';
+        });
+        $this->assertDatabaseCount('token_usage_logs', 1);
+        $this->assertDatabaseHas('token_wallet_entries', ['team_id' => $scope['team_id'], 'kind' => 'tokens']);
+        $this->assertDatabaseCount('tasks', 0);
+    }
+
+    public function test_synthesis_rejects_unconfirmed_empty_concurrent_and_unfunded_requests_before_prompting(): void
+    {
+        config(['services.stripe.growhit_credits.monthly_free' => 0]);
+        $user = $this->manager();
+        $scope = $this->scope($user);
+        $report = MeetingReport::factory()->create($scope);
+        $url = self::URL.'/'.$report->id.'/synthesize';
+        $this->postJson($url, $scope + ['confirmed' => false])->assertJsonValidationErrors('confirmed');
+        $this->postJson($url, $scope + ['confirmed' => true])->assertJsonValidationErrors('contributions');
+        MeetingContribution::factory()->for($report)->create();
+        $lock = Cache::lock('meeting-report-synthesis:'.$report->id, 120);
+        $this->assertTrue($lock->get());
+        $this->postJson($url, $scope + ['confirmed' => true])->assertConflict();
+        $lock->release();
+        app(AiWallet::class)->configure($scope['team_id'], 'prepaid', 0, $user->id, 'empty');
+        $this->postJson($url, $scope + ['confirmed' => true])->assertStatus(402);
+        AnonymousAgent::assertNeverPrompted();
+        $this->assertSame($report->journal, $report->fresh()->journal);
+        $this->assertDatabaseCount('meeting_contributions', 1);
+    }
+
+    public function test_long_synthesis_requires_prior_context_and_keeps_recent_and_original_evidence(): void
+    {
+        $scope = $this->scope($this->manager());
+        $journal = self::JOURNAL;
+        $journal['turns'] = array_fill(0, 30, ['speaker' => 'Ana', 'start' => 0, 'end' => 1, 'text' => str_repeat('x', 4000)]);
+        $journal['turns'][] = ['speaker' => 'Ana', 'start' => 17, 'end' => 19, 'text' => 'Última intervención'];
+        $report = MeetingReport::factory()->create($scope + ['journal' => ['snapshots' => []] + $journal]);
+        MeetingContribution::factory()->for($report)->create(['text' => 'Aporte posterior']);
+        $url = self::URL.'/'.$report->id.'/synthesize';
+        $this->postJson($url, $scope + ['confirmed' => true])->assertJsonValidationErrors('journal');
+        AnonymousAgent::assertNeverPrompted();
+
+        $journal['snapshots'][0]['final'] = false;
+        $report->update(['journal' => $journal]);
+        AnonymousAgent::fake([json_encode([
+            'summary' => 'Plan actualizado.', 'topic' => 'Plan', 'items' => [],
+            'topics' => [['title' => 'Plan', 'conclusion' => 'Plan confirmado.', 'items' => []]],
+        ], JSON_THROW_ON_ERROR)]);
+        $this->postJson($url, $scope + ['confirmed' => true])->assertOk()
+            ->assertJsonPath('data.journal.turns', $journal['turns'])
+            ->assertJsonPath('data.journal.snapshots.0', $journal['snapshots'][0])
+            ->assertJsonPath('data.journal.snapshots.1.final', true);
+        AnonymousAgent::assertPrompted(fn (AgentPrompt $prompt): bool => strlen($prompt->prompt) <= 96000
+            && str_contains($prompt->prompt, '[Resumen previo]') && str_contains($prompt->prompt, 'Última intervención')
+            && str_contains($prompt->prompt, 'Aporte posterior'));
+    }
+
+    public function test_failed_synthesis_keeps_chat_and_contributions_and_can_be_retried_without_a_snapshot(): void
+    {
+        $scope = $this->scope($this->manager());
+        $journal = ['turns' => [], 'speakers' => [], 'snapshots' => []] + self::JOURNAL;
+        $report = MeetingReport::factory()->create($scope + ['journal' => $journal]);
+        $url = self::URL.'/'.$report->id;
+        MeetingContribution::factory()->for($report)->create(['text' => 'Confirmado']);
+        $result = ['summary' => 'Se confirmó el plan.', 'topic' => 'Plan', 'items' => []];
+        $topics = [['title' => 'Plan', 'conclusion' => 'Plan confirmado.', 'items' => []]];
+        AnonymousAgent::fake(['bad-private-response', json_encode($result), json_encode($result + ['topics' => $topics])]);
+        foreach ([1, 2] as $attempt)
+        {
+            $this->postJson($url.'/synthesize', $scope + ['confirmed' => true])->assertStatus(502)->assertDontSee('bad-private-response');
+            $this->assertSame($journal, $report->fresh()->journal);
+            $this->assertDatabaseCount('meeting_contributions', 1);
+        }
+        $this->postJson($url.'/synthesize', $scope + ['confirmed' => true])->assertOk()
+            ->assertJsonPath('data.journal.snapshots.0.topics', $topics)->assertJsonPath('data.journal.snapshots.0.final', true)
+            ->assertJsonPath('data.journal.snapshots.0.received', 20.5)->assertJsonPath('data.contributions.0.text', 'Confirmado');
+        $link = $this->postJson($url.'/share', $scope + self::FLAGS + ['confirmed' => 1])->assertOk()->json('data.public_url');
+        $this->get($link)->assertOk()->assertSeeText('Acta del chat público')->assertSeeText('Plan confirmado.')->assertDontSeeText('Sin voz detectada');
     }
 
     public function test_validates_journal_shape_and_limits_upload_rate_independently(): void

@@ -206,6 +206,80 @@ class GrowhitLiveMeetingTest extends TestCase
         }
     }
 
+    public function test_topics_combine_prior_context_voice_and_chat_with_verified_sources_and_owners(): void
+    {
+        $scope = $this->scope($this->manager());
+        $prior = '[Resumen previo] '.str_repeat('Presupuesto. ', 300).'Pendiente.';
+        $turns = [
+            ['speaker' => 'Acta parcial', 'start' => 0, 'end' => 0, 'text' => $prior],
+            ...self::TURNS,
+            ['speaker' => 'Luis', 'start' => 7, 'end' => 7, 'text' => '[Chat] Aprobamos el plan.'],
+        ];
+        $topic = ['title' => 'Plan', 'conclusion' => 'Aprobado, pendiente de revisión.'];
+        $base = ['summary' => 'Se aprobó el plan.', 'topic' => 'Plan', 'items' => []];
+        AnonymousAgent::fake([json_encode($base + ['topics' => [
+            $topic + ['items' => [
+                ['kind' => 'task', 'text' => 'Revisar', 'owner' => 'Ana', 'source' => 2, 'at' => 123],
+                ['kind' => 'decision', 'text' => 'Aprobar', 'owner' => 'Luis', 'source' => 3],
+                ['kind' => 'task', 'text' => 'Preparar', 'owner' => 'Acta parcial', 'source' => 1],
+                ['kind' => 'task', 'text' => 'Sin fuente', 'source' => 88],
+                ['kind' => 'unknown', 'text' => 'Otro', 'source' => 1],
+            ]],
+            ['title' => '', 'conclusion' => 'No válido', 'items' => []],
+            ['title' => 'Otro', 'items' => []],
+        ]], JSON_THROW_ON_ERROR)]);
+
+        $this->postJson(self::ANALYSIS, $scope + ['turns' => $turns, 'final' => true])
+            ->assertOk()->assertExactJson($base + ['topics' => [$topic + ['items' => [
+                ['kind' => 'task', 'text' => 'Revisar', 'owner' => 'Ana', 'at' => 2.75],
+                ['kind' => 'decision', 'text' => 'Aprobar', 'at' => 7],
+                ['kind' => 'task', 'text' => 'Preparar', 'at' => 0],
+            ]]]]);
+        AnonymousAgent::assertPrompted(fn (AgentPrompt $prompt): bool => json_decode($prompt->prompt, true)['turns'][0]['text'] === $prior);
+        $this->assertDatabaseCount('token_usage_logs', 1);
+    }
+
+    public function test_only_closed_topics_share_positions_supported_by_the_actual_speaker_or_chat_author(): void
+    {
+        $scope = $this->scope($this->manager());
+        $turns = [
+            ['speaker' => 'Ana', 'start' => 0, 'end' => 1, 'text' => 'Prefiero el jueves.'],
+            ['speaker' => 'Luis', 'start' => 2, 'end' => 2, 'text' => '[Chat] No acepto el jueves.'],
+            ['speaker' => 'Ana', 'start' => 3, 'end' => 4, 'text' => 'Cambio de opinión. No acepto el jueves.'],
+            ['speaker' => 'Sol', 'start' => 5, 'end' => 6, 'text' => 'Yo sí acepto el jueves. Lo dejamos pendiente.'],
+            ['speaker' => 'Acta parcial', 'start' => 0, 'end' => 0, 'text' => '[Resumen previo] A favor.'],
+        ];
+        $topic = ['title' => 'Entrega', 'conclusion' => 'Sin acuerdo sobre la fecha.'];
+        $proposal = ['text' => 'Entregar el jueves'];
+        $items = [
+            $proposal + ['source' => 2, 'kind' => 'disagreement', 'quote' => 'No acepto el jueves'],
+            $proposal + ['source' => 0, 'kind' => 'agreement', 'quote' => 'Prefiero el jueves'],
+            $proposal + ['source' => 1, 'kind' => 'disagreement', 'quote' => 'No acepto el jueves', 'speaker' => 'Otro'],
+            $proposal + ['source' => 3, 'kind' => 'agreement', 'quote' => 'Yo sí acepto el jueves'],
+            $proposal + ['source' => 4, 'kind' => 'agreement', 'quote' => 'A favor'],
+            $proposal + ['source' => 3, 'kind' => 'disagreement', 'quote' => 'Cita inventada'],
+            $proposal + ['source' => 1, 'kind' => 'agreement'],
+        ];
+        AnonymousAgent::fake([json_encode([
+            'summary' => 'Acta interna', 'topic' => 'Costes', 'items' => [],
+            'topics' => [
+                $topic + ['closedBy' => 3, 'items' => $items],
+                ['title' => 'Costes', 'conclusion' => 'En discusión', 'closedBy' => null, 'items' => []],
+                $topic + ['closedBy' => 4, 'items' => []],
+                $topic + ['closedBy' => 99, 'items' => []],
+            ],
+        ], JSON_THROW_ON_ERROR)]);
+
+        $this->postJson(self::ANALYSIS, $scope + ['turns' => $turns, 'final' => false])
+            ->assertOk()->assertJsonCount(3, 'topics.0.items')
+            ->assertJsonPath('topics.0.items.0.text', 'Ana: Entregar el jueves')
+            ->assertJsonPath('closedTopics', [$topic + ['at' => 5, 'positions' => [
+                ['kind' => 'disagreement', 'at' => 3, 'text' => 'Entregar el jueves', 'speaker' => 'Ana'],
+                ['kind' => 'disagreement', 'at' => 2, 'text' => 'Entregar el jueves', 'speaker' => 'Luis'],
+                ['kind' => 'agreement', 'at' => 5, 'text' => 'Entregar el jueves', 'speaker' => 'Sol'],
+            ]]])->assertDontSee('Cita inventada');
+    }
+
     public function test_malformed_model_output_is_metered_but_never_returned(): void
     {
         $scope = $this->scope($this->manager());

@@ -19,6 +19,7 @@ class AxisMenuPreferenceController extends Controller
      */
     private const HREFS = [
         '/today',
+        '/reviews',
         '/contact/list',
         '/client/list',
         '/list60/list',

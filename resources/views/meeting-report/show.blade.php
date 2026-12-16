@@ -52,7 +52,8 @@
 
 @if ($chatOnly)
     <p class="alert alert-info">Acta del chat público desde que se inició el registro. No se grabaron el audio, la cámara ni la pantalla.</p>
-@else
+@endif
+@if (!$chatOnly || $summary)
 <section id="resumen" @class(['border-start border-4 border-info ps-3 mb-4', 'bg-white rounded-end p-4' => !$print])>
     <h2 class="h4">Resumen ejecutivo</h2>
     @if ($summary)

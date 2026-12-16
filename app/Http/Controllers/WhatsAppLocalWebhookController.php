@@ -9,6 +9,7 @@ use App\Models\Team;
 use App\Services\WhatsApp\LocalWhatsAppGateway;
 use App\Services\WhatsApp\WhatsAppChatArchiveService;
 use App\Services\WhatsApp\WhatsAppInboundMessageService;
+use App\Services\WhatsApp\WhatsAppMeetingContributionService;
 use App\Services\WhatsApp\WhatsAppProfilePhotoStore;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -34,13 +35,18 @@ class WhatsAppLocalWebhookController extends Controller
             return response('Unauthorized', 401);
         }
 
+        $payload = $request->all();
+        $meetings = app(WhatsAppMeetingContributionService::class);
+        if ($meetings->consume($request, $payload))
+        {
+            return response()->json(['status' => 'success']);
+        }
+
         $rawBody = $request->getContent();
         Log::info('WhatsApp webhook raw body (pre-parse)', [
             'bytes' => strlen($rawBody),
             'body' => $this->rawWebhookBodyForLog($rawBody),
         ]);
-
-        $payload = $request->all();
 
         Log::info('WhatsApp inbound payload', [
             'from' => $payload['from'] ?? null,
@@ -68,6 +74,10 @@ class WhatsAppLocalWebhookController extends Controller
                 $payload['body'] = '[Audio]: '.$transcript;
                 $payload['transcribed_audio'] = true;
                 $payload['transcription_usage'] = $this->estimateTranscriptionUsage($transcript);
+                if ($meetings->consume($request, $payload))
+                {
+                    return response()->json(['status' => 'success']);
+                }
             }
         }
 

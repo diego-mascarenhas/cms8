@@ -26,6 +26,7 @@ use App\Services\Fiscal\Cuentica\CuenticaFiscalExportAdapter;
 use App\Services\Fiscal\FiscalExportRouter;
 use App\Services\Fiscal\NullFiscalExportAdapter;
 use App\Services\Hosting\RehearsalChatOutbox;
+use App\Services\MeetingRecordingAdapter;
 use App\Services\Stripe\StripeCheckoutSessionRetriever;
 use App\Services\Stripe\StripeProductService;
 use App\Services\WhatsApp\CloudWhatsAppGateway;
@@ -33,11 +34,15 @@ use App\Services\WhatsApp\LocalWhatsAppGateway;
 use App\Services\WhatsApp\UnimplementedWhatsAppGateway;
 use App\Services\WhatsApp\WhatsAppMessageService;
 use App\Support\WhatsAppDriver;
+use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Ai\Events as AiEvents;
+use League\Flysystem\Filesystem;
 use Livewire\Livewire;
 use Stripe\StripeClient;
 use Yajra\DataTables\Html\Builder;
@@ -101,6 +106,13 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Storage::extend('meeting-api', static function (Application $app, array $config): FilesystemAdapter
+        {
+            $adapter = new MeetingRecordingAdapter((string) $config['endpoint'], (string) $config['api_key']);
+
+            return new FilesystemAdapter(new Filesystem($adapter), $adapter, $config);
+        });
+
         Builder::useVite();
         JsonResource::withoutWrapping();
 

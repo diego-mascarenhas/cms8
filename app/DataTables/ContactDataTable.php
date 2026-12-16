@@ -55,16 +55,14 @@ class ContactDataTable extends DataTable
 
                 return '<span style="font-size: 1.5em;">🤔</span>';
             })
-            ->addColumn('current_intent', function ($row)
+            ->addColumn('current_intent', function (Contact $row): string
             {
-                if ($row->currentSentiment?->intent)
-                {
-                    $intent = $row->currentSentiment->intent;
+                $intent = $row->currentSentiment?->intent;
+                $emoji = $intent?->emoji ?? '❔';
+                $title = $intent?->displayName() ?? __('contact_intents.unclear');
+                $size = $emoji === '❔' ? '' : ' style="font-size: 1.5em;"';
 
-                    return '<span style="font-size: 1.5em;" title="'.e($intent->displayName()).'">'.$intent->emoji.'</span>';
-                }
-
-                return '<span style="font-size: 1.5em;" title="'.e(__('contact_intents.unclear')).'">❔</span>';
+                return '<span'.$size.' title="'.e($title).'">'.$emoji.'</span>';
             })
             ->filterColumn('current_sentiment', function ($query, $keyword)
             {
@@ -171,7 +169,7 @@ class ContactDataTable extends DataTable
         return $this->builder()
             ->setTableId('contact-table')
             ->columns($this->getColumns())
-            ->minifiedAjax('', "data.archived = window.contactListArchived || '0';")
+            ->minifiedAjax('', "data.archived = $('#contact-archive-filter').val() || '0';")
             ->dom('frtip')
             ->orderBy(1, 'asc')
             ->responsive(true)
@@ -179,13 +177,16 @@ class ContactDataTable extends DataTable
             ->language(['url' => '/js/datatables/'.strtolower(substr((string) session()->get('locale', app()->getLocale()), 0, 2)).'.json'])
             ->parameters([
                 'initComplete' => "function() {
-					var filter = document.getElementById('contact-table_filter');
-					var archiveFilter = document.getElementById('contact-archive-filter');
-					if (filter && archiveFilter) {
-						filter.prepend(archiveFilter);
-						archiveFilter.classList.remove('d-none');
-					}
 					var api = this.api();
+					var filter = document.getElementById('contact-table_filter');
+					var archiveWrapper = document.getElementById('contact-archive-filter-wrapper');
+					if (filter && archiveWrapper) {
+						filter.prepend(archiveWrapper);
+						archiveWrapper.classList.remove('d-none');
+						$('#contact-archive-filter').off('change.contactFilter').on('change.contactFilter', function() {
+							api.draw();
+						});
+					}
 
 					function syncContactListToolbarSelect2() {
 						var emotionalVal = $('#EmotionalState').val();
