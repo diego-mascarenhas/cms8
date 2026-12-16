@@ -2,12 +2,15 @@
 
 namespace Tests\Feature\Api;
 
+use App\Models\CalendarEvent;
 use App\Models\MeetingContribution;
 use App\Models\MeetingReport;
+use App\Models\MeetingVote;
 use App\Models\User;
 use App\Services\Billing\AiWallet;
 use App\Services\OpenRouterModelCatalog;
 use App\Services\TeamStorageUsageStatsService;
+use App\Support\MeetRoomLink;
 use Closure;
 use GuzzleHttp\Promise\PromiseInterface;
 use Idoneo\Meetings\RecordingApi;
@@ -17,7 +20,9 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Laravel\Ai\AnonymousAgent;
 use Laravel\Ai\Prompts\AgentPrompt;
 use RuntimeException;
@@ -425,6 +430,96 @@ class MeetingReportTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_report_tables_include_discussion_fields_independently_of_votes(): void
+    {
+        $report = MeetingReport::factory()->create(['journal' => self::JOURNAL]);
+        $votes = require database_path('migrations/2026_12_16_000003_create_meeting_votes_table.php');
+        $votes->down();
+        $this->assertFalse(Schema::hasTable('meeting_votes'));
+        $this->assertTrue(Schema::hasColumns('meeting_reports', ['calendar_event_id', 'discussion', 'allow_votes']));
+        $this->assertTrue(Schema::hasIndex('meeting_reports', 'mr_calendar_event'));
+        $this->assertTrue(Schema::hasColumns('meeting_contributions', ['topic', 'point']));
+        $votes->up();
+        $votes->up();
+        $this->assertTrue(Schema::hasIndex('meeting_votes', 'mv_one_vote', 'unique'));
+        $this->assertSame(self::JOURNAL, $report->refresh()->journal);
+        $this->assertFalse($report->allow_votes);
+    }
+
+    public function test_private_discussion_links_to_a_finished_event_without_joining_the_room(): void
+    {
+        $user = $this->manager();
+        $room = (string) Str::uuid();
+        $event = CalendarEvent::query()->create([
+            'team_id' => $user->current_team_id, 'meeting_room' => $room, 'title' => 'Plan',
+            'start' => now()->subDays(2), 'end' => now()->subDay(), 'url' => MeetRoomLink::scheduled($room),
+        ]);
+        $discussion = [
+            ['speaker' => 'Ana', 'at' => 1.5, 'kind' => 'intent', 'topic' => 'Private intent', 'point' => 'Document', 'quote' => 'Review'],
+            ['speaker' => 'Luis', 'at' => 2, 'kind' => 'opinion', 'topic' => 'Chat', 'quote' => 'Hello'],
+        ];
+        $payload = ['kind' => 'live', 'room' => $room, 'discussion' => json_encode($discussion), 'recording_consent' => '1'] + $this->payload($user);
+        $this->post(self::URL, ['room' => (string) Str::uuid()] + $payload)->assertForbidden();
+        $id = $this->post(self::URL, $payload)->assertOk()->assertJsonPath('data.calendar_event_id', $event->id)
+            ->assertJsonPath('data.discussion', $discussion)->assertJsonPath('data.journal', self::JOURNAL)->json('data.id');
+        $report = $event->meetingReports()->sole();
+        $this->assertSame($id, $report->id);
+        $this->assertTrue($report->calendarEvent->is($event));
+        $this->assertArrayNotHasKey('discussion', $report->toArray());
+        $scope = $this->scope($user) + ['confirmed' => 1];
+        $url = self::URL.'/'.$id;
+        $link = $this->postJson($url.'/share', $scope + self::FLAGS + ['allow_votes' => true])
+            ->assertOk()->assertJsonPath('data.allow_votes', true)->json('data.public_url');
+        $this->get($link)->assertOk()->assertDontSee('Private intent')->assertSee('Votación por tema');
+        $this->get($link.'/imprimir')->assertOk()->assertDontSee('Private intent')->assertDontSee('Votación por tema');
+        MeetingVote::factory()->for($report)->create(['vote' => 'yes']);
+        $this->postJson($url.'/revoke', $scope)->assertOk()->assertJsonPath('data.allow_votes', false)
+            ->assertJsonPath('data.votes.0.vote', 'yes')->assertJsonPath('data.votes.0.author', $user->name)
+            ->assertJsonMissingPath('data.votes.0.user_id');
+        $this->get($link)->assertNotFound();
+        $event->forceDelete();
+        $this->assertNull($report->fresh()->calendar_event_id);
+        $report->delete();
+        $this->assertDatabaseCount('meeting_votes', 0);
+        AnonymousAgent::assertNeverPrompted();
+    }
+
+    public function test_rejects_cross_team_rooms_and_unsupported_or_unattributed_statements(): void
+    {
+        $foreign = MeetingReport::factory()->create();
+        $room = (string) Str::uuid();
+        CalendarEvent::query()->create([
+            'team_id' => $foreign->team_id, 'meeting_room' => $room, 'title' => 'Other team',
+            'start' => now(), 'end' => now()->addHour(), 'url' => MeetRoomLink::scheduled($room),
+        ]);
+        $user = $this->manager();
+        $payload = ['kind' => 'live', 'recording_consent' => '1'] + $this->payload($user);
+        $this->post(self::URL, ['room' => $room] + $payload)->assertForbidden();
+        $this->post(self::URL, ['room' => $room] + $this->payload($user))->assertJsonValidationErrors('room');
+        $entry = ['speaker' => 'Ana', 'at' => 1.5, 'kind' => 'opinion', 'topic' => 'Plan', 'quote' => 'Review'];
+        foreach ([['speaker' => 'Luis'], ['at' => 1], ['quote' => 'invented'], ['kind' => 'vote'], ['vote' => 'yes'], ['point' => []]] as $bad)
+        {
+            $this->post(self::URL, ['discussion' => json_encode([$bad + $entry])] + $payload)->assertJsonValidationErrors('discussion');
+        }
+        $this->assertDatabaseCount('meeting_reports', 1);
+    }
+
+    public function test_discussion_size_limits_and_chat_only_evidence(): void
+    {
+        $user = $this->manager();
+        $journal = ['turns' => [], 'speakers' => []] + self::JOURNAL;
+        $payload = ['kind' => 'live', 'journal' => json_encode($journal)] + $this->payload($user);
+        $entry = ['speaker' => 'Luis', 'at' => 2, 'kind' => 'opinion', 'topic' => 'Plan', 'quote' => 'Hello'];
+        $oversized = json_encode(array_fill(0, 240, ['point' => str_repeat('á', 200)] + $entry));
+        foreach (['{}', 'invalid', $oversized, json_encode(array_fill(0, 241, $entry))] as $bad)
+        {
+            $this->post(self::URL, ['discussion' => $bad] + $payload)->assertJsonValidationErrors('discussion');
+        }
+        $this->post(self::URL, ['discussion' => json_encode([$entry])] + $payload)->assertOk()
+            ->assertJsonPath('data.discussion', [$entry])->assertJsonPath('data.votes', []);
+        $this->assertDatabaseCount('meeting_reports', 1);
+    }
+
     public function test_accepts_chat_only_live_reports_and_webm_recordings(): void
     {
         $user = $this->manager();
@@ -515,11 +610,15 @@ class MeetingReportTest extends TestCase
         app(AiWallet::class)->configure($scope['team_id'], 'prepaid', 500, $user->id, 'grant');
         $report = MeetingReport::factory()->create($scope + ['journal' => self::JOURNAL]);
         $url = self::URL.'/'.$report->id;
+        $target = array_key_first($report->feedbackTargets());
+        $this->postJson($url.'/contributions', $scope + [
+            'confirmed' => 1, 'channel' => 'chat', 'text' => 'Ignored', 'target' => str_repeat('0', 64),
+        ])->assertUnprocessable();
         MeetingContribution::factory()->for($report)->create(['text' => '¿Está aprobado?', 'occurred_at' => now()->subHour()]);
         MeetingContribution::factory()->create(['text' => 'Otro informe']);
         $saved = $this->postJson($url.'/contributions', $scope + [
-            'confirmed' => 1, 'channel' => 'whatsapp', 'author' => 'Carlos', 'text' => 'Yo entrego el resultado.',
-        ])->assertOk()->json('data');
+            'confirmed' => 1, 'channel' => 'whatsapp', 'author' => 'Carlos', 'text' => 'Yo entrego el resultado.', 'target' => $target,
+        ])->assertOk()->assertJsonPath('data.contributions.1.point', 'Review')->json('data');
         AnonymousAgent::assertNeverPrompted();
         $task = ['kind' => 'task', 'text' => 'Entregar resultado', 'owner' => 'Carlos'];
         $result = [
@@ -530,8 +629,11 @@ class MeetingReportTest extends TestCase
         $expected = $saved;
         $result['topics'][0]['items'][0] = $task + ['at' => 20.5];
         $expected['journal']['snapshots'][0] = $result + ['final' => true, 'received' => 35];
-        $this->postJson($url.'/synthesize', $scope + ['confirmed' => true, 'turns' => ['ignored']])
-            ->assertOk()->assertHeader('Cache-Control', 'no-store, private')->assertExactJson(['data' => $expected]);
+        $response = $this->postJson($url.'/synthesize', $scope + ['confirmed' => true, 'turns' => ['ignored']])
+            ->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+        $expected['targets'] = $report->refresh()->feedbackTargets();
+        $this->assertArrayNotHasKey($target, $expected['targets']);
+        $response->assertExactJson(['data' => $expected]);
         $this->getJson($url.'?'.http_build_query($scope))->assertOk()->assertExactJson(['data' => $expected]);
         AnonymousAgent::assertPrompted(function (AgentPrompt $prompt): bool
         {
@@ -541,6 +643,7 @@ class MeetingReportTest extends TestCase
             return $body['final'] && count($turns) === 5 && str_starts_with($turns[0]['text'], '[Resumen previo]')
                 && $turns[1]['text'] === 'Review' && $turns[2]['text'] === '[Chat] Hello'
                 && $turns[3]['contribution']['channel'] === 'public_chat' && $turns[4]['contribution']['channel'] === 'whatsapp'
+                && $turns[4]['contribution']['point'] === 'Review'
                 && $turns[4]['speaker'] === 'Carlos' && $turns[4]['text'] === 'Yo entrego el resultado.';
         });
         $this->assertDatabaseCount('token_usage_logs', 1);

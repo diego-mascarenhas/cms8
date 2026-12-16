@@ -1,10 +1,10 @@
-@props(['id', 'label' => null, 'options', 'value', 'placeholder' => null, 'required' => false, 'helpText' => null, 'disabled' => false, 'allowClear' => null])
+@props(['id', 'label' => null, 'options', 'value', 'placeholder' => null, 'required' => false, 'helpText' => null, 'disabled' => false, 'allowClear' => null, 'relative' => false])
 
 @php
     $allowClearResolved = $allowClear !== null ? (bool) $allowClear : ! $required;
 @endphp
 
-<div class="form-group">
+<div @class(['form-group', 'position-relative' => $relative])>
     @if($label)
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-1" style="min-height: 2.25rem;">
             <label for="{{ $id }}" class="form-label mb-0">{{ $label }}@if($required) <span class="text-danger">*</span>@endif</label>

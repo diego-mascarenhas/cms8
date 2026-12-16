@@ -53,7 +53,13 @@ class GrowhitLiveMeetingRequest extends FormRequest
             ];
         }
 
+        if ($this->routeIs('api.growhit-game.meetings.scheduled'))
+        {
+            return $scope + ['room' => ['required', 'uuid']];
+        }
+
         return $scope + [
+            'room' => ['sometimes', 'required', 'uuid'],
             'final' => ['required', 'boolean:strict'],
             'turns' => ['required', 'array', 'list'],
             'turns.*' => ['required', 'array:speaker,start,end,text'],
@@ -96,6 +102,7 @@ class GrowhitLiveMeetingRequest extends FormRequest
         return [
             'language.in' => 'Solo se admite audio en español.',
             'audio.required' => 'Enviá el audio de una intervención.',
+            'room.uuid' => 'El identificador de la sala no es válido.',
             'turns.required' => 'Enviá al menos una intervención.',
             'turns.*.end.gte' => 'El final de la intervención no puede ser anterior a su inicio.',
         ];

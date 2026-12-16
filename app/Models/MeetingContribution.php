@@ -12,7 +12,7 @@ class MeetingContribution extends Model
     use HasFactory;
 
     protected $fillable = [
-        'meeting_report_id', 'team_id', 'user_id', 'channel', 'author', 'text', 'occurred_at',
+        'meeting_report_id', 'team_id', 'user_id', 'channel', 'author', 'text', 'occurred_at', 'topic', 'point',
     ];
 
     protected $casts = ['occurred_at' => 'datetime'];

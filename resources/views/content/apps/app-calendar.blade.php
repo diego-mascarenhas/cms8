@@ -20,7 +20,6 @@
 <script src="{{ asset('assets/vendor/libs/@form-validation/umd/bundle/popular.min.js') }}"></script>
 <script src="{{ asset('assets/vendor/libs/@form-validation/umd/plugin-bootstrap5/index.min.js') }}"></script>
 <script src="{{ asset('assets/vendor/libs/@form-validation/umd/plugin-auto-focus/index.min.js') }}"></script>
-<script src="{{ asset('assets/vendor/libs/select2/select2.js') }}"></script>
 <script src="{{ asset('assets/vendor/libs/flatpickr/flatpickr.js') }}"></script>
 <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/es.js"></script>
 <script src="{{ asset('assets/vendor/libs/moment/moment.js') }}"></script>
@@ -67,7 +66,8 @@
   };
 </script>
 <script src="{{ asset('assets/js/app-calendar-events.js') }}"></script>
-<script src="{{ asset('assets/js/app-calendar.js') }}"></script>
+<script src="{{ asset('assets/js/app-calendar.js') }}?v={{ @filemtime(public_path('assets/js/app-calendar.js')) ?: time() }}"></script>
+@unless($managedMeetings ?? false)
 <script>
   document.addEventListener('DOMContentLoaded', function () {
     var button = document.getElementById('eventMeetRoom');
@@ -118,6 +118,7 @@
     }
   });
 </script>
+@endunless
 @endsection
 
 @section('content')
@@ -252,12 +253,18 @@
                 $meetBase = auth()->user()?->currentTeam?->publicSiteUrl();
                 $meetBase = is_string($meetBase) && $meetBase !== '' ? $meetBase.'/meet' : '';
               @endphp
+              @if($managedMeetings ?? false)
+              <input type="url" class="form-control" id="eventURL" name="eventURL" placeholder="Enlace externo (opcional)" />
+              <a class="btn btn-sm btn-label-secondary mt-2 d-none" id="eventManagedMeetOpen" target="_blank" rel="noopener noreferrer">Abrir sala</a>
+              <small class="text-muted d-block mt-2" id="eventMeetingHint"></small>
+              @else
               <input type="url" class="form-control" id="eventURL" name="eventURL" placeholder="{{ $meetBase !== '' ? $meetBase.'/sala' : '' }}" />
               <div class="d-flex flex-wrap gap-2 mt-2">
                 <button type="button" class="btn btn-sm btn-label-primary" id="eventMeetRoom" data-meet-base="{{ $meetBase }}">Crear sala</button>
                 <a class="btn btn-sm btn-label-secondary d-none" id="eventMeetOpen" href="#" target="_blank" rel="noopener">Abrir sala</a>
               </div>
               <small class="text-muted d-block mt-2">La sala se abre en el sitio del negocio y es pública: quien tenga el enlace entra.</small>
+              @endif
             </div>
             <div class="mb-3 select2-primary">
               <label class="form-label" for="eventGuests">{{ __('Add Guests') }}</label>
@@ -278,7 +285,41 @@
             <div class="mb-3">
               <label class="form-label" for="eventDescription">{{ __('Notes') }}</label>
               <textarea class="form-control" name="eventDescription" id="eventDescription"></textarea>
+              @if($canGenerateObjectives ?? false)
+              <div id="eventNotesWarning" class="alert alert-warning d-flex align-items-center mt-2 mb-0 d-none" role="alert">
+                <span class="alert-icon text-warning me-2"><i class="ti ti-alert-triangle ti-xs" aria-hidden="true"></i></span>
+                <span id="eventNotesWarningText"></span>
+              </div>
+              @endif
             </div>
+            @if($managedMeetings ?? false)
+            <div class="mb-3 d-none" id="eventAgenda">
+              @if($canGenerateObjectives ?? false)
+              @php
+                $meetingTemplates = collect(config('calendar.meeting_templates'));
+                $templateLabels = $meetingTemplates->map(fn (array $template): string => $template['label']);
+                $templatePrompts = $meetingTemplates->map(fn (array $template): string => $template['prompt']);
+              @endphp
+              <div class="mb-3 d-flex flex-column gap-2">
+                <x-input-select id="eventMeetingTemplate" label="Tipo de reunión"
+                  :options="$templateLabels" value="general" :allow-clear="false" :relative="true" />
+                <small class="text-muted" id="eventTemplatePreview" aria-live="polite"
+                       data-prompts="{{ $templatePrompts->toJson() }}">{{ $templatePrompts['general'] }}</small>
+                <button type="button" class="btn btn-label-primary" id="eventGenerateObjectives"
+                        data-url="{{ route('app-calendar-meeting-objectives') }}"
+                        data-team="{{ auth()->user()->current_team_id }}" data-user="{{ auth()->id() }}">
+                  <i class="ti ti-sparkles me-1" aria-hidden="true"></i> Generar objetivos con IA
+                </button>
+                <small class="form-text">Al generar, se envían las notas a la IA (hasta 16.000 caracteres) y se consume saldo del equipo.</small>
+              </div>
+              @endif
+              <label class="form-label" for="eventMeetingObjectives">Objetivos de la reunión</label>
+              <textarea class="form-control" rows="4" id="eventMeetingObjectives" aria-describedby="eventAgendaHelp" placeholder="Un objetivo por línea"></textarea>
+              <small class="form-text d-block" id="eventAgendaHelp">Escribí hasta 12 objetivos, uno por línea, de hasta 240 caracteres cada uno. Revisalos antes de guardar: la sala verá los objetivos, no las notas. Dejá el campo vacío para borrarlos.</small>
+              <small class="text-muted d-block" id="eventAgendaStatus" role="status"></small>
+            </div>
+            @endif
+            <div class="alert alert-danger d-none" role="alert" id="eventFormError"></div>
             <div class="mb-3 d-flex justify-content-sm-between justify-content-start my-4">
               <div>
                 <button type="submit" class="btn btn-primary btn-add-event me-sm-3 me-1">{{ __('Add') }}</button>

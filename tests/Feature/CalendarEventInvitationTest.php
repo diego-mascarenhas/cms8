@@ -3,13 +3,18 @@
 namespace Tests\Feature;
 
 use App\Mail\CalendarEventInvitationMail;
+use App\Models\CalendarEvent;
 use App\Models\Contact;
 use App\Models\User;
+use App\Services\Billing\AiWallet;
 use Database\Seeders\ContactStatusSeeder;
 use Database\Seeders\CountrySeeder;
 use Database\Seeders\LanguageSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
+use Laravel\Ai\AnonymousAgent;
+use Laravel\Ai\Prompts\AgentPrompt;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -112,6 +117,91 @@ class CalendarEventInvitationTest extends TestCase
                 && str_contains($html, 'Nuevo horario');
         });
         Mail::assertSentCount(2);
+    }
+
+    public function test_personal_links_only_admit_current_guests_to_their_scheduled_room(): void
+    {
+        Mail::fake();
+        $this->travelTo(now()->setDate(2026, 10, 26)->setTime(9, 5));
+        $user = $this->calendarUser();
+        $this->enableTeamModules($user->currentTeam, ['meetings']);
+        $ana = $this->guest($user, 'ana@example.com', 'Ana');
+        $luis = $this->guest($user, 'luis@example.com', 'Luis');
+        $created = $this->actingAs($user)->postJson(route('app-calendar-events-store'), [
+            'title' => 'Planificación',
+            'start' => '2026-10-26 10:00:00',
+            'end' => '2026-10-26 11:00:00',
+            'guests' => [$ana->id, $luis->id],
+            'description' => 'Información interna',
+            'meeting_objectives' => ['Definir fecha'],
+        ])->assertCreated();
+        $event = CalendarEvent::findOrFail($created->json('id'));
+        $this->assertSame(config('calendar.meet_url').'#calendar.'.$event->meeting_room, $created->json('url'));
+        $this->travelTo($event->start->copy()->addMinutes(5));
+        $links = [];
+        foreach ([$ana, $luis] as $guest)
+        {
+            $mail = Mail::sent(CalendarEventInvitationMail::class, fn ($mail) => $mail->hasTo($guest->email))->sole();
+            $this->assertEmpty($mail->bcc);
+            $this->assertStringStartsWith(config('calendar.meet_url').'#guest.', $mail->url);
+            $this->assertStringNotContainsString('Información interna', $mail->render());
+            $links[] = ['invitation' => explode('#guest.', $mail->url)[1]];
+        }
+        $this->assertNotSame(...$links);
+        Mail::assertSent(CalendarEventInvitationMail::class, fn ($mail) => $mail->hasBcc($user->email) && $mail->url === $event->url);
+
+        auth()->logout();
+        $endpoint = route('api.growhit-game.meetings.invitation');
+        $this->postJson($endpoint, $links[0] + ['name' => 'Otro'])
+            ->assertOk()->assertHeader('Cache-Control', 'no-store, private')
+            ->assertExactJson(['room' => $event->meeting_room, 'name' => trim($ana->name.' '.$ana->surname)]);
+        $this->postJson($endpoint, ['invitation' => 'invalid'])->assertForbidden();
+        $this->postJson($endpoint, ['invitation' => $event->meeting_room])->assertForbidden();
+        $event->guests()->detach($ana->id);
+        $this->postJson($endpoint, $links[0])->assertForbidden();
+        $event->guests()->attach($ana->id);
+        $this->postJson($endpoint, $links[0])->assertForbidden();
+        $this->postJson($endpoint, $links[1])->assertOk();
+        $this->travelTo($event->start->copy()->subHour());
+        $this->postJson($endpoint, $links[1])->assertForbidden();
+        $this->travelTo($event->end->copy()->addHours(3));
+        $this->postJson($endpoint, $links[1])->assertForbidden();
+        $this->travelTo($event->start);
+        $event->update(['end' => $event->end->copy()->addHour()]);
+        $this->postJson($endpoint, $links[1])->assertForbidden();
+    }
+
+    public function test_host_loads_only_the_active_teams_objectives_and_analysis_ignores_client_goals(): void
+    {
+        $user = $this->calendarUser();
+        $this->enableTeamModules($user->currentTeam, ['meetings']);
+        $room = (string) Str::uuid();
+        $event = CalendarEvent::create([
+            'team_id' => $user->current_team_id, 'start' => now(), 'end' => now()->addHour(),
+            'title' => 'Planificación', 'notes' => 'Nota privada', 'meeting_objectives' => ['Definir fecha'],
+            'meeting_room' => $room, 'url' => config('calendar.meet_url').'#calendar.'.$room,
+        ]);
+        $endpoint = route('api.growhit-game.meetings.scheduled');
+        $scope = ['team_id' => $user->current_team_id, 'user_id' => $user->id, 'room' => $room];
+        $this->postJson($endpoint, $scope)->assertUnauthorized();
+        $this->withToken($user->createToken('test')->plainTextToken);
+        $this->postJson($endpoint, $scope)->assertOk()->assertExactJson([
+            'room' => $room, 'name' => $user->name, 'objectives' => ['Definir fecha'],
+        ]);
+        $this->postJson($endpoint, ['team_id' => $user->current_team_id + 1] + $scope)->assertConflict();
+        $this->postJson($endpoint, ['room' => (string) Str::uuid()] + $scope)->assertForbidden();
+        app(AiWallet::class)->configure($user->current_team_id, 'prepaid', 500, $user->id, 'grant');
+        AnonymousAgent::fake(['{"summary":"Fecha pendiente","topic":"Fecha","items":[]}']);
+        $analysis = route('api.growhit-game.meetings.live-analysis');
+        $body = $scope + [
+            'turns' => [['speaker' => 'Ana', 'start' => 0, 'end' => 1, 'text' => '¿Cuándo entregamos?']],
+            'final' => false, 'objectives' => ['Otro objetivo'],
+        ];
+        $this->postJson($analysis, $body)->assertOk()->assertJsonPath('guidance.objectives.0.title', 'Definir fecha');
+        AnonymousAgent::assertPrompted(fn (AgentPrompt $prompt): bool => json_decode($prompt->prompt, true)['objectives'] === ['Definir fecha']
+            && ! str_contains($prompt->prompt, 'Nota privada'));
+        $event->delete();
+        $this->postJson($analysis, $body)->assertForbidden();
     }
 
     private function calendarUser(): User

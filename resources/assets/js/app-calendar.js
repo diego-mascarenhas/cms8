@@ -47,7 +47,7 @@ document.addEventListener('DOMContentLoaded', function () {
       },
       offcanvasTitle = document.querySelector('.offcanvas-title'),
       btnToggleSidebar = document.querySelector('.btn-toggle-sidebar'),
-      btnSubmit = document.querySelector('button[type="submit"]'),
+      btnSubmit = addEventSidebar.querySelector('button[type="submit"]'),
       btnDeleteEvent = document.querySelector('.btn-delete-event'),
       btnCancel = document.querySelector('.btn-cancel'),
       eventTitle = document.querySelector('#eventTitle'),
@@ -58,6 +58,14 @@ document.addEventListener('DOMContentLoaded', function () {
       eventGuests = $('#eventGuests'), // ! Using jquery vars due to select2 jQuery dependency
       eventLocation = document.querySelector('#eventLocation'),
       eventDescription = document.querySelector('#eventDescription'),
+      notesWarning = document.getElementById('eventNotesWarning'),
+      meetingTemplate = $('#eventMeetingTemplate'),
+      templatePreview = document.getElementById('eventTemplatePreview'),
+      agenda = document.getElementById('eventAgenda'),
+      objectives = document.getElementById('eventMeetingObjectives'),
+      generateObjectives = document.getElementById('eventGenerateObjectives'),
+      agendaStatus = document.getElementById('eventAgendaStatus'),
+      formError = document.getElementById('eventFormError'),
       allDaySwitch = document.querySelector('.allDay-switch'),
       selectAll = document.querySelector('.select-all'),
       filterInput = [].slice.call(document.querySelectorAll('.input-filter')),
@@ -72,6 +80,155 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // Init event Offcanvas
     const bsAddEventSidebar = new bootstrap.Offcanvas(addEventSidebar);
+
+    let generation = null;
+    let formVersion = 0;
+
+    function showError(message = '') {
+      if (!formError) return;
+      formError.textContent = message;
+      formError.classList.toggle('d-none', !message);
+    }
+
+    function showNotesWarning(message = '') {
+      if (!notesWarning) return;
+      notesWarning.querySelector('#eventNotesWarningText').textContent = message;
+      notesWarning.classList.toggle('d-none', !message);
+      if (message) {
+        eventDescription.setAttribute('aria-describedby', notesWarning.id);
+        eventDescription.focus();
+      } else {
+        eventDescription.removeAttribute('aria-describedby');
+      }
+    }
+
+    function hasManagedRoom() {
+      return !allDaySwitch.checked && (eventToUpdate
+        ? eventToUpdate.extendedProps.managedMeeting && eventUrl.value.trim() === eventToUpdate.url
+        : !eventUrl.value.trim());
+    }
+
+    function syncAgenda() {
+      if (!agenda) return;
+      const available = Boolean(hasManagedRoom());
+      const open = document.getElementById('eventManagedMeetOpen');
+      const hint = document.getElementById('eventMeetingHint');
+      const canOpen = available && eventToUpdate && /^https?:\/\//i.test(eventToUpdate.url);
+      open.classList.toggle('d-none', !canOpen);
+      if (canOpen) open.href = eventToUpdate.url;
+      else open.removeAttribute('href');
+      hint.textContent = available
+        ? eventToUpdate ? 'Si cambiás el enlace, se revocará la sala y se borrarán sus objetivos.'
+          : 'Dejá la URL vacía para crear una sala gestionada con objetivos al guardar.'
+        : eventToUpdate?.extendedProps.managedMeeting
+          ? 'Al guardar se revocará la sala y se borrarán sus objetivos.'
+          : 'Los objetivos solo están disponibles en salas gestionadas. Creá un evento con hora y sin URL.';
+      agenda.classList.toggle('d-none', !available);
+      if (!available) showNotesWarning();
+    }
+
+    function cancelGeneration() {
+      generation?.abort();
+      generation = null;
+      if (generateObjectives) generateObjectives.disabled = false;
+      if (agendaStatus) agendaStatus.textContent = '';
+    }
+
+    function loadAgenda() {
+      formVersion++;
+      cancelGeneration();
+      showNotesWarning();
+      meetingTemplate.val('general').trigger('change');
+      showError();
+      btnSubmit.disabled = false;
+      if (objectives) objectives.value = (eventToUpdate?.extendedProps.meetingObjectives || []).join('\n');
+      syncAgenda();
+    }
+
+    function readObjectives() {
+      return objectives.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    }
+
+    if (templatePreview) {
+      const prompts = JSON.parse(templatePreview.dataset.prompts);
+      meetingTemplate.on('change', function () {
+        cancelGeneration();
+        templatePreview.textContent = prompts[this.value] || '';
+      });
+      eventDescription.addEventListener('input', () => showNotesWarning());
+    }
+
+    if (agenda) {
+      eventUrl.addEventListener('input', syncAgenda);
+      allDaySwitch.addEventListener('change', syncAgenda);
+      [eventDescription, objectives, eventUrl, allDaySwitch].forEach(field => {
+        field.addEventListener('input', cancelGeneration);
+      });
+      syncAgenda();
+    }
+
+    generateObjectives?.addEventListener('click', async function () {
+      if (generation || !hasManagedRoom() || btnSubmit.disabled) return;
+      const notes = eventDescription.value.trim();
+      showError();
+      showNotesWarning();
+      if (!notes || Array.from(notes).length > 16000) {
+        showNotesWarning(notes
+          ? 'Para generar objetivos usá hasta 16.000 caracteres en las notas.'
+          : 'Para generar los objetivos, escribí al menos una frase en Notas.');
+        return;
+      }
+      if (readObjectives().length && !window.confirm('¿Reemplazar los objetivos actuales por una propuesta de IA?')) return;
+
+      const request = new AbortController();
+      generation = request;
+      generateObjectives.disabled = true;
+      agendaStatus.textContent = 'Generando objetivos…';
+      try {
+        const response = await calendarApiFetch('POST', generateObjectives.dataset.url, {
+          team_id: Number(generateObjectives.dataset.team),
+          user_id: Number(generateObjectives.dataset.user),
+          event_id: eventToUpdate ? Number(eventToUpdate.id) : null,
+          all_day: allDaySwitch.checked,
+          url: eventUrl.value.trim(),
+          template: meetingTemplate.val(),
+          notes
+        }, request.signal);
+        const body = await response.json();
+        if (request.signal.aborted || !hasManagedRoom()) return;
+        agendaStatus.textContent = '';
+        if (!response.ok) {
+          if (body.errors?.notes?.[0]) {
+            showNotesWarning(body.errors.notes[0]);
+            return;
+          }
+          const messages = {
+            402: 'El equipo no tiene saldo suficiente para generar objetivos.',
+            403: 'No tenés permiso para usar la IA en este equipo.',
+            409: 'Cambió el usuario o el equipo. Recargá el calendario.',
+            429: 'Esperá un minuto antes de volver a generar objetivos.',
+            503: 'No se pudo verificar el saldo de IA. Avisá al administrador o escribí los objetivos manualmente.'
+          };
+          showError(messages[response.status] || 'No se pudieron generar objetivos. Podés escribirlos manualmente.');
+        } else if (body.objectives?.length) {
+          objectives.value = body.objectives.join('\n');
+          agendaStatus.textContent = 'Revisá y editá la propuesta antes de guardar.';
+          objectives.focus();
+        } else {
+          agendaStatus.textContent = 'No se identificaron objetivos. Probá con más detalles o escribilos manualmente.';
+        }
+      } catch {
+        if (!request.signal.aborted) {
+          agendaStatus.textContent = '';
+          showError('No se pudieron generar objetivos. Podés escribirlos manualmente.');
+        }
+      } finally {
+        if (generation === request) {
+          generation = null;
+          generateObjectives.disabled = false;
+        }
+      }
+    });
 
     //! TODO: Update Event label and guest code to JS once select removes jQuery dependency
     // Event Label (select2)
@@ -397,6 +554,7 @@ document.addEventListener('DOMContentLoaded', function () {
         ? eventGuests.val(eventToUpdate.extendedProps.guests).trigger('change')
         : eventGuests.val([]).trigger('change');
       eventDescription.value = (eventToUpdate.extendedProps && eventToUpdate.extendedProps.description !== undefined) ? eventToUpdate.extendedProps.description : '';
+      loadAgenda();
 
       // // Call removeEvent function
       // btnDeleteEvent.addEventListener('click', e => {
@@ -484,6 +642,8 @@ document.addEventListener('DOMContentLoaded', function () {
                   calendar: ev.extendedProps?.calendar || 'Business',
                   location: ev.extendedProps?.location || '',
                   description: ev.extendedProps?.description || '',
+                  managedMeeting: ev.extendedProps?.managedMeeting === true,
+                  meetingObjectives: ev.extendedProps?.meetingObjectives || [],
                   guests: Array.isArray(ev.extendedProps?.guests) ? ev.extendedProps.guests : []
                 }
               };
@@ -597,6 +757,12 @@ document.addEventListener('DOMContentLoaded', function () {
       var payload = buildPayloadFromFcEvent(fcEvent);
       var eventId = parseInt(fcEvent.id, 10);
       var base = calendarApiBaseUrl();
+
+      if (fcEvent.allDay && fcEvent.extendedProps.managedMeeting &&
+          !window.confirm('Pasar a todo el día revocará la sala y borrará sus objetivos. ¿Continuar?')) {
+        info.revert();
+        return;
+      }
 
       if (base && eventId > 0 && !isNaN(eventId)) {
         calendarApiFetch('PUT', base + '/' + eventId, {
@@ -789,46 +955,7 @@ document.addEventListener('DOMContentLoaded', function () {
         isFormValid = true;
         if (!submitRequested) return;
         submitRequested = false;
-        if (btnSubmit.classList.contains('btn-add-event')) {
-          const eventDates = readEventDateRangeFromForm();
-          const newEvent = {
-            id: calendar.getEvents().length + 1,
-            title: eventTitle.value,
-            start: eventDates.start,
-            end: eventDates.end,
-            startStr: eventDates.start,
-            endStr: eventDates.end,
-            display: 'block',
-            extendedProps: {
-              location: eventLocation.value,
-              guests: eventGuests.val(),
-              calendar: eventLabel.val(),
-              description: eventDescription.value
-            }
-          };
-          if (eventUrl.value) newEvent.url = eventUrl.value;
-          newEvent.allDay = allDaySwitch.checked;
-          addEvent(newEvent);
-        } else {
-          const eventDates = readEventDateRangeFromForm();
-          const eventData = {
-            id: eventToUpdate.id,
-            title: eventTitle.value,
-            start: eventDates.start,
-            end: eventDates.end,
-            url: eventUrl.value,
-            extendedProps: {
-              location: eventLocation.value,
-              guests: eventGuests.val(),
-              calendar: eventLabel.val(),
-              description: eventDescription.value
-            },
-            display: 'block',
-            allDay: allDaySwitch.checked
-          };
-          updateEvent(eventData);
-        }
-        bsAddEventSidebar.hide();
+        saveEvent();
       })
       .on('core.form.invalid', function () {
         isFormValid = false;
@@ -846,9 +973,10 @@ document.addEventListener('DOMContentLoaded', function () {
       return String(window.calendarEventsApiUrl).split('?')[0];
     }
 
-    function calendarApiFetch(method, url, body) {
+    function calendarApiFetch(method, url, body, signal) {
       const opts = {
         method,
+        signal,
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
         credentials: 'same-origin'
       };
@@ -860,63 +988,74 @@ document.addEventListener('DOMContentLoaded', function () {
       return fetch(url, opts);
     }
 
-    // Add Event
-    // ------------------------------------------------
-    function addEvent(eventData) {
-      const base = calendarApiBaseUrl();
-      if (base) {
-        calendarApiFetch('POST', base, {
-          title: eventData.title,
-          start: eventData.start,
-          end: eventData.end,
-          all_day: Boolean(eventData.allDay),
-          url: eventData.url || '',
-          label: (eventData.extendedProps && eventData.extendedProps.calendar) || 'Business',
-          location: (eventData.extendedProps && eventData.extendedProps.location) || '',
-          description: (eventData.extendedProps && eventData.extendedProps.description) || '',
-          guests: (eventData.extendedProps && eventData.extendedProps.guests) || []
-        }).then(function (res) {
-          if (res.ok) {
-            calendar.refetchEvents();
-            return;
-          }
-          res.json().then(function (body) {
-            console.warn('Calendar create failed:', res.status, body);
-          }).catch(function () {
-            console.warn('Calendar create failed:', res.status);
-          });
-        }).catch(function (err) {
-          console.error('Calendar create error:', err);
-        });
+    async function saveEvent() {
+      if (btnSubmit.disabled) return;
+      showError();
+      if (generation) {
+        showError('Esperá a que termine la generación para revisar los objetivos.');
         return;
       }
-      currentEvents.push(eventData);
-      calendar.refetchEvents();
-    }
+      const lines = objectives ? readObjectives() : [];
+      const managed = hasManagedRoom();
+      if (managed && (lines.length > 12 || lines.some(line => Array.from(line).length > 240))) {
+        showError('Usá hasta 12 objetivos de 240 caracteres como máximo, uno por línea.');
+        return;
+      }
+      if (!managed && (eventToUpdate?.extendedProps.managedMeeting || lines.length) &&
+          !window.confirm('Se perderán los objetivos y se revocará la sala gestionada si existe. ¿Continuar?')) return;
 
-    // Update Event
-    // ------------------------------------------------
-    function updateEvent(eventData) {
-      eventData.id = parseInt(eventData.id, 10);
+      const dates = readEventDateRangeFromForm();
       const base = calendarApiBaseUrl();
-      if (base && eventData.id > 0 && !isNaN(eventData.id)) {
-        calendarApiFetch('PUT', base + '/' + eventData.id, {
-          title: eventData.title,
-          start: eventData.start,
-          end: eventData.end,
-          all_day: Boolean(eventData.allDay),
-          url: eventData.url || '',
-          label: (eventData.extendedProps && eventData.extendedProps.calendar) || 'Business',
-          location: (eventData.extendedProps && eventData.extendedProps.location) || '',
-          description: (eventData.extendedProps && eventData.extendedProps.description) || '',
-          guests: (eventData.extendedProps && eventData.extendedProps.guests) || []
-        }).then(function (res) {
-          if (res.ok) calendar.refetchEvents();
-        }).catch(function () { calendar.refetchEvents(); });
+      const payload = {
+        title: eventTitle.value,
+        ...dates,
+        all_day: allDaySwitch.checked,
+        url: eventUrl.value.trim(),
+        label: eventLabel.val() || 'Business',
+        location: eventLocation.value,
+        description: eventDescription.value,
+        guests: eventGuests.val() || []
+      };
+      if (!base) {
+        const localEvent = {
+          id: eventToUpdate?.id || calendar.getEvents().length + 1,
+          title: payload.title, ...dates, startStr: dates.start, endStr: dates.end,
+          allDay: payload.all_day, url: payload.url, display: 'block',
+          extendedProps: {
+            calendar: payload.label, location: payload.location, description: payload.description, guests: payload.guests
+          }
+        };
+        if (eventToUpdate) currentEvents[currentEvents.findIndex(el => String(el.id) === String(localEvent.id))] = localEvent;
+        else currentEvents.push(localEvent);
+        calendar.refetchEvents();
+        bsAddEventSidebar.hide();
         return;
       }
-      currentEvents[currentEvents.findIndex(el => el.id === eventData.id)] = eventData;
-      calendar.refetchEvents();
+
+      if (eventToUpdate && !(Number(eventToUpdate.id) > 0)) return;
+      const originalLines = eventToUpdate?.extendedProps.meetingObjectives || [];
+      if (objectives && managed && lines.join('\n') !== originalLines.join('\n')) {
+        payload.meeting_objectives = lines;
+      }
+      const version = formVersion;
+      btnSubmit.disabled = true;
+      try {
+        const response = eventToUpdate
+          ? await calendarApiFetch('PUT', base + '/' + eventToUpdate.id, payload)
+          : await calendarApiFetch('POST', base, payload);
+        if (response.ok) {
+          calendar.refetchEvents();
+          if (formVersion === version) bsAddEventSidebar.hide();
+        } else {
+          const body = await response.json();
+          const message = Object.values(body.errors || {}).flat()[0];
+          if (formVersion === version) showError(message || 'No se pudo guardar el evento.');
+        }
+      } catch {
+        if (formVersion === version) showError('No se pudo guardar el evento.');
+      } finally {
+        if (formVersion === version) btnSubmit.disabled = false;
+      }
     }
 
     // Remove Event
@@ -1038,6 +1177,8 @@ document.addEventListener('DOMContentLoaded', function () {
       applyFlatpickrAllDayMode(false);
       eventGuests.val('').trigger('change');
       eventDescription.value = '';
+      eventToUpdate = null;
+      loadAgenda();
     }
 
     // When modal hides reset input values

@@ -20,6 +20,8 @@ return new class extends Migration
             $table->dateTime('end');
             $table->boolean('all_day')->default(false);
             $table->text('notes')->nullable();
+            $table->text('meeting_objectives')->nullable();
+            $table->uuid('meeting_room')->nullable()->unique('calendar_meeting_room_unique');
             $table->string('url')->nullable();
             $table->string('label')->nullable();
             $table->string('location')->nullable();

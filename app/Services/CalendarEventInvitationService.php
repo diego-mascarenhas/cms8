@@ -12,12 +12,20 @@ use Illuminate\Support\Facades\Mail;
 
 class CalendarEventInvitationService
 {
+    public function __construct(private readonly ScheduledMeetingService $meetings) {}
+
     /**
      * @param  list<int>|null  $onlyContactIds
      */
     public function notify(CalendarEvent $event, string $kind, ?array $onlyContactIds = null): int
     {
-        $event->loadMissing('guests');
+        if ($event->meeting_room)
+        {
+            $event->load(['guests' => fn ($guests) => $guests->withPivot('id')]);
+        } else
+        {
+            $event->loadMissing('guests');
+        }
         $guests = $event->guests;
         if ($onlyContactIds !== null)
         {
@@ -62,7 +70,7 @@ class CalendarEventInvitationService
             try
             {
                 $message = Mail::to($email, $name !== '' ? $name : null);
-                if (! $copied && $copies !== [])
+                if (! $event->meeting_room && ! $copied && $copies !== [])
                 {
                     $message->bcc($copies);
                     $copied = true;
@@ -72,7 +80,9 @@ class CalendarEventInvitationService
                     guestName: $name,
                     title: (string) $event->title,
                     when: $when,
-                    url: filled($event->url) ? (string) $event->url : null,
+                    url: $event->meeting_room
+                        ? $this->meetings->invitation($event, $guest)
+                        : (filled($event->url) ? (string) $event->url : null),
                     kind: $kind,
                     fromAddress: $sender['from_address'],
                     fromName: $sender['from_name'],
@@ -83,8 +93,27 @@ class CalendarEventInvitationService
                 Log::warning('Calendar invitation email failed', [
                     'event_id' => $event->id,
                     'email' => $email,
-                    'error' => $exception->getMessage(),
+                    'error' => $event->meeting_room ? $exception::class : $exception->getMessage(),
                 ]);
+            }
+        }
+
+        if ($event->meeting_room && $sent && $copies !== [])
+        {
+            try
+            {
+                Mail::bcc($copies)->send(new CalendarEventInvitationMail(
+                    guestName: '',
+                    title: (string) $event->title,
+                    when: $when,
+                    url: $event->url,
+                    kind: $kind,
+                    fromAddress: $sender['from_address'],
+                    fromName: $sender['from_name'],
+                ));
+            } catch (\Throwable $exception)
+            {
+                Log::warning('Calendar administrator copy failed', ['event_id' => $event->id, 'error' => $exception::class]);
             }
         }
 

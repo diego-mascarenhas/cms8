@@ -345,6 +345,7 @@ Route::prefix('informe-reunion/{token}')->name('meeting-report.')
         Route::get('aportes', 'contributions')->name('contributions');
         Route::post('desbloquear', 'unlock')->name('unlock');
         Route::post('mensajes', 'comment')->name('comment');
+        Route::post('votar', 'vote')->name('vote');
     });
 
 Route::get('/certificate/{survey}', [SurveyCertificateController::class, 'create'])->whereNumber('survey')->name('survey.certificate');
@@ -1402,6 +1403,8 @@ Route::get('/today', function ()
 Route::middleware(['auth'])->prefix('app')->group(function ()
 {
     Route::get('/calendar', [Calendar::class, 'index'])->name('app-calendar');
+    Route::post('/calendar/meeting-objectives', [Calendar::class, 'generateObjectives'])
+        ->middleware('throttle:12,1,calendar-meeting-objectives-')->name('app-calendar-meeting-objectives');
     Route::get('/calendar/events', [Calendar::class, 'events'])->name('app-calendar-events');
     Route::post('/calendar/events', [Calendar::class, 'store'])->name('app-calendar-events-store');
     Route::put('/calendar/events/{event}', [Calendar::class, 'update'])->name('app-calendar-events-update');

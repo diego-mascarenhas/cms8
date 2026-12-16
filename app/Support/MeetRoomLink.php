@@ -6,6 +6,11 @@ use App\Models\Team;
 
 class MeetRoomLink
 {
+    public static function scheduled(string $room): string
+    {
+        return rtrim(config('calendar.meet_url'), '/').'#calendar.'.$room;
+    }
+
     public static function forNewRoom(Team $team): ?string
     {
         return self::url($team, self::slug());

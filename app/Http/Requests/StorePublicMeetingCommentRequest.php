@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StorePublicMeetingCommentRequest extends FormRequest
 {
@@ -21,6 +22,7 @@ class StorePublicMeetingCommentRequest extends FormRequest
         return [
             'author' => ['bail', 'required', 'string', 'max:100', 'not_regex:/\x00/'],
             'text' => ['bail', 'required', 'string', 'max:2000', 'not_regex:/\x00/'],
+            'target' => ['bail', 'nullable', 'string', Rule::in(array_keys($this->attributes->get('meetingReport')->feedbackTargets()))],
         ];
     }
 
@@ -35,6 +37,7 @@ class StorePublicMeetingCommentRequest extends FormRequest
             'text.string' => 'El mensaje no es válido.',
             'text.not_regex' => 'El mensaje no es válido.',
             'text.max' => 'El mensaje admite hasta 2000 caracteres.',
+            'target.*' => 'Elegí un tema o punto vigente de esta reunión.',
         ];
     }
 }

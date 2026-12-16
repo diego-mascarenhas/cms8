@@ -16,6 +16,11 @@
                 {{ $message->occurred_at->format('d/m/Y · H:i T') }}
             </time>
         </header>
+        @if ($message->topic !== null)
+            <p class="border-start border-3 border-info ps-2 mb-2 small">
+                <strong>{{ $message->topic }}</strong>@if ($message->point !== null) · {{ $message->point }}@endif
+            </p>
+        @endif
         <p class="mb-0">{!! nl2br(e($message->text)) !!}</p>
     </article>
 @empty
