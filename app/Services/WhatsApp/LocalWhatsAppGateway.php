@@ -47,6 +47,21 @@ class LocalWhatsAppGateway implements WhatsAppGateway
         return $payload;
     }
 
+    /** Confirm a pending diagnostic on the originating socket, without creating a chat message. */
+    public function acknowledgePing(string $to, string $messageId): void
+    {
+        $response = Http::timeout(10)
+            ->post(rtrim($this->baseUrl, '/').'/send-message', $this->sendBody([
+                'to' => $to,
+                'ping_id' => $messageId,
+            ]));
+
+        if (! $response->successful() || $response->json('ping') !== true)
+        {
+            throw new \RuntimeException('WhatsApp ping acknowledgement failed: HTTP '.$response->status());
+        }
+    }
+
     public function sendMessage(string $to, string $message, ?array $metadata = null, ?int $userId = null): mixed
     {
         if (! $this->isConfigured())

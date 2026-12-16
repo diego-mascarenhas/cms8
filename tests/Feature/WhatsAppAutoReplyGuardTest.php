@@ -63,9 +63,10 @@ class WhatsAppAutoReplyGuardTest extends TestCase
         $this->receive('bot', "*Asistente Virtual*\n¿En qué puedo ayudarte?")->assertJsonPath('duplicate', true);
         $this->travel(63)->minutes();
         $this->receive('again', 'Espero haber resuelto tus dudas.')->assertJsonPath('auto_ai_skipped', 'auto_reply_paused');
-        $this->receive('ping', '/ping')->assertJsonPath('auto_ai_skipped', 'auto_reply_paused');
+        $this->receive('ping', '/ping', ['is_direct_chat' => true])->assertJsonPath('auto_ai_skipped', 'auto_reply_paused');
 
-        $this->assertSame(4, Conversation::query()->where('direction', 'inbound')->count());
+        $this->assertSame(3, Conversation::query()->where('direction', 'inbound')->count());
+        $this->assertDatabaseMissing('conversations', ['message_sid' => 'ping']);
         Http::assertSentCount(1);
         Mail::assertQueued(WhatsAppAutoReplyPaused::class, 1);
         Mail::assertQueued(WhatsAppAutoReplyPaused::class, function (WhatsAppAutoReplyPaused $mail): bool

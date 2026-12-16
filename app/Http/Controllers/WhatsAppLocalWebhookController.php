@@ -101,13 +101,21 @@ class WhatsAppLocalWebhookController extends Controller
             return response()->json(['status' => 'ignored', 'reason' => 'unresolved_team'], 202);
         }
 
+        $isPing = WhatsAppInboundMessageService::isWhatsAppPing($normalized['Body'], (int) $normalized['NumMedia']);
+        if ($isPing && (($payload['is_direct_chat'] ?? null) !== true
+            || ! empty($payload['from_me']) || ! empty($payload['is_group'])
+            || ! $team->usesLocalWhatsApp() || (string) $team->id !== (string) ($payload['team_id'] ?? '')))
+        {
+            return response()->json(['status' => 'ignored', 'reason' => 'invalid_ping']);
+        }
+
         if (filter_var($payload['from_me'] ?? false, FILTER_VALIDATE_BOOLEAN))
         {
             return $this->storePhoneSentMessage($team, $payload);
         }
 
         $cleanFrom = preg_replace('/[^0-9]/', '', (string) str_replace('whatsapp:', '', $normalized['From'] ?? ''));
-        if (strlen($cleanFrom) >= 8 && $team)
+        if (! $isPing && strlen($cleanFrom) >= 8 && $team)
         {
             Prospect::captureFromWhatsApp($cleanFrom, $team->id);
             $this->persistWhatsAppProfilePhoto($team, $cleanFrom, $payload);
