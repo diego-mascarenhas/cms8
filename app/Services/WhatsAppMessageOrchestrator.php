@@ -813,6 +813,28 @@ class WhatsAppMessageOrchestrator implements WhatsAppGateway
                 }
             }
 
+            if ($channel === 'whatsapp' && $this->team?->usesLocalWhatsApp() && self::isWhatsAppPing((string) $body, $numMedia))
+            {
+                if (app(WhatsAppAutoReplyGuard::class)->isDisabled($this->team->id, $cleanFrom))
+                {
+                    return response()->json(['status' => 'success', 'auto_ai_skipped' => 'auto_reply_paused']);
+                }
+
+                if ($this->shouldSkipLinkedPeerAutoReply($request, $cleanFrom))
+                {
+                    return response()->json(['status' => 'ignored', 'reason' => 'linked_peer']);
+                }
+
+                if (! $gateway instanceof LocalWhatsAppGateway || ! $gateway->isConfigured() || empty($messageSid))
+                {
+                    return response()->json(['status' => 'ignored', 'reason' => 'missing_ping_route'], 202);
+                }
+
+                $gateway->acknowledgePing($cleanFrom, (string) $messageSid);
+
+                return response()->json(['status' => 'success', 'ping' => true]);
+            }
+
             if ($channel === 'whatsapp' && $resolvedInboundTeamId !== null && strlen($cleanFrom) >= 8)
             {
                 \App\Models\Prospect::captureFromWhatsApp($cleanFrom, $resolvedInboundTeamId);
@@ -1010,7 +1032,7 @@ class WhatsAppMessageOrchestrator implements WhatsAppGateway
 
             if (! $skipAutoReply && $channel === 'whatsapp'
                 && ! $this->shouldSkipLinkedPeerAutoReply($request, $cleanFrom)
-                && $this->isWhatsAppPing((string) $body))
+                && self::isWhatsAppPing((string) $body, $numMedia))
             {
                 $this->sendWhatsApp($cleanFrom, 'pong');
 
@@ -1694,9 +1716,9 @@ class WhatsAppMessageOrchestrator implements WhatsAppGateway
             ?->id;
     }
 
-    private function isWhatsAppPing(string $body): bool
+    public static function isWhatsAppPing(string $body, int $numMedia): bool
     {
-        return preg_match('/^\/ping\s*$/iu', trim($body)) === 1;
+        return $numMedia === 0 && preg_match('/^\s*\/ping\s*$/iu', $body) === 1;
     }
 
     private function inboundAssistantMayAutoReply(string $fromPhone, ?string $toPhone = null): bool
