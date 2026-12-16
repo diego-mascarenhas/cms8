@@ -6,6 +6,7 @@ use App\Http\Middleware\EnsureGrowhitWorkspace;
 use App\Models\CalendarEvent;
 use App\Models\User;
 use App\Support\AssignableTeamUsers;
+use App\Support\MeetRoomLink;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -62,7 +63,8 @@ class CalendarMeetingObjectivesRequest extends FormRequest
         {
             abort_unless($user->can('update', $event), 403);
         }
-        if (($event && ($event->all_day || ! $event->meeting_room)) || $this->validated('url') !== $event?->url)
+        $url = $this->validated('url');
+        if (! MeetRoomLink::draftRoom($user, $url) && (($event && ($event->all_day || ! $event->meeting_room)) || $url !== $event?->url))
         {
             throw ValidationException::withMessages(['url' => 'Los objetivos requieren una sala gestionada.']);
         }

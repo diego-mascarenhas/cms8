@@ -53,6 +53,15 @@ class Calendar extends Controller
         ]);
     }
 
+    public function draftRoom(Request $request): JsonResponse
+    {
+        $this->authorize('create', CalendarEvent::class);
+        $user = $request->user();
+        abort_unless($user->currentTeam && CalendarEvent::supportsManagedMeetings($user->currentTeam), 403);
+
+        return response()->json(['url' => MeetRoomLink::draft($user)])->header('Cache-Control', 'private, no-store');
+    }
+
     public function generateObjectives(
         CalendarMeetingObjectivesRequest $request,
         AiWallet $wallet,
@@ -130,7 +139,8 @@ class Calendar extends Controller
         $teamId = $team->id;
         $validated = $request->validated();
         $allDay = $request->boolean('all_day');
-        $room = $request->canUseObjectives() ? (string) Str::uuid() : null;
+        $draftRoom = $request->draftRoom();
+        $room = $draftRoom ?? ($request->canUseObjectives() ? (string) Str::uuid() : null);
         [$eventStart, $eventEnd] = $this->resolveEventDateRange($validated['start'], $validated['end'], $allDay);
 
         $event = CalendarEvent::withoutGlobalScopes()->create([
@@ -147,6 +157,10 @@ class Calendar extends Controller
             'notes' => $validated['description'] ?? null,
         ]);
 
+        if ($draftRoom)
+        {
+            MeetRoomLink::forgetDraft($draftRoom);
+        }
         $this->syncEventGuests($event, $teamId, $validated['guests'] ?? []);
 
         PushCalendarEventToGoogleJob::dispatch($event->id, 'created');
@@ -165,7 +179,12 @@ class Calendar extends Controller
         $allDay = $request->boolean('all_day', $event->all_day);
         $beforeUrl = $event->url;
         $url = $request->validated('url', $beforeUrl);
-        if ($event->meeting_room && ($allDay || $url !== $beforeUrl))
+        $draftRoom = $request->draftRoom();
+        if ($draftRoom)
+        {
+            $event->meeting_room = $draftRoom;
+            $url = MeetRoomLink::scheduled($draftRoom);
+        } elseif ($event->meeting_room && ($allDay || $url !== $beforeUrl))
         {
             $event->meeting_room = null;
             $event->meeting_objectives = null;
@@ -204,6 +223,10 @@ class Calendar extends Controller
             'notes' => array_key_exists('description', $validated) ? ($validated['description'] ?: null) : $event->notes,
         ]);
         $event->save();
+        if ($draftRoom)
+        {
+            MeetRoomLink::forgetDraft($draftRoom);
+        }
 
         if (array_key_exists('guests', $validated))
         {

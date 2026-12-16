@@ -95,6 +95,60 @@ class CalendarMeetingObjectivesTest extends TestCase
         AnonymousAgent::assertNeverPrompted();
     }
 
+    public function test_create_room_previews_the_link_without_saving_or_inviting_and_uses_it_only_once(): void
+    {
+        $user = $this->manager();
+        $url = $this->postJson(route('app-calendar-meeting-room'))->assertOk()->json('url');
+        $this->assertStringStartsWith('https://meet.example.test/meet#calendar.', $url);
+        $this->assertDatabaseCount('calendar_events', 0);
+        Mail::assertNothingSent();
+        Queue::assertNothingPushed();
+        $store = route('app-calendar-events-store');
+        $payload = ['url' => $url, 'meeting_objectives' => ['Acordar el alcance']] + self::EVENT;
+        $this->postJson($store, ['all_day' => true] + $payload)->assertJsonValidationErrors('url');
+        $this->postJson($store, ['url' => $url.'-other'] + $payload)->assertJsonValidationErrors('url');
+        $this->postJson($store, $payload)->assertCreated()->assertJsonPath('url', $url)
+            ->assertJsonPath('extendedProps.managedMeeting', true)
+            ->assertJsonPath('extendedProps.meetingObjectives', ['Acordar el alcance']);
+        $this->assertSame($user->current_team_id, CalendarEvent::query()->sole()->team_id);
+        $this->postJson($store, $payload)->assertJsonValidationErrors('url');
+        AnonymousAgent::assertNeverPrompted();
+    }
+
+    public function test_room_preview_can_replace_an_external_link_and_renew_a_room_without_losing_objectives(): void
+    {
+        $user = $this->manager();
+        $id = $this->postJson(route('app-calendar-events-store'), self::EVENT + ['url' => 'https://other.example.test/'])
+            ->assertCreated()->json('id');
+        $update = route('app-calendar-events-update', $id);
+        $url = $this->postJson(route('app-calendar-meeting-room'))->assertOk()->json('url');
+        app(AiWallet::class)->configure($user->current_team_id, 'prepaid', 0, $user->id, 'empty');
+        $this->postJson(route('app-calendar-meeting-objectives'), $this->draft($user) + ['event_id' => $id, 'url' => $url])
+            ->assertStatus(402);
+        $this->assertSame('https://other.example.test/', CalendarEvent::query()->findOrFail($id)->url);
+        $this->putJson($update, ['url' => $url, 'meeting_objectives' => ['Plan']])->assertOk()
+            ->assertJsonPath('url', $url)->assertJsonPath('extendedProps.managedMeeting', true);
+        $replacement = $this->postJson(route('app-calendar-meeting-room'))->assertOk()->json('url');
+        $this->assertNotSame($url, $replacement);
+        $this->putJson($update, ['url' => $replacement])->assertOk()->assertJsonPath('url', $replacement)
+            ->assertJsonPath('extendedProps.meetingObjectives', ['Plan']);
+        $this->putJson($update, ['url' => $url])->assertJsonValidationErrors('url');
+        AnonymousAgent::assertNeverPrompted();
+    }
+
+    public function test_room_drafts_require_the_module_and_cannot_transfer_between_teams(): void
+    {
+        $route = route('app-calendar-meeting-room');
+        $this->postJson($route)->assertUnauthorized();
+        $user = $this->manager(false);
+        $this->postJson($route)->assertForbidden();
+        $this->enableTeamModules($user->currentTeam, ['meetings']);
+        $url = $this->postJson($route)->assertOk()->json('url');
+        $this->manager();
+        $this->postJson(route('app-calendar-events-store'), self::EVENT + ['url' => $url])->assertJsonValidationErrors('url');
+        $this->assertDatabaseCount('calendar_events', 0);
+    }
+
     public function test_invalid_objectives_and_copied_room_links_are_rejected(): void
     {
         $this->manager();
@@ -304,7 +358,8 @@ class CalendarMeetingObjectivesTest extends TestCase
             ->assertSee('id="eventGenerateObjectives"', false)->assertSee('assets/js/app-calendar.js')
             ->assertSeeInOrder(['id="eventDescription"', 'id="eventNotesWarning"', 'ti-alert-triangle',
                 'id="eventMeetingTemplate" class="form-control select2', 'id="eventTemplatePreview"', 'id="eventGenerateObjectives"'], false)
-            ->assertDontSee('id="eventMeetRoom"', false);
+            ->assertSeeInOrder(['id="eventURL"', 'id="eventMeetRoom"', 'Crear sala', 'id="eventManagedMeetOpen"', 'Abrir sala'], false)
+            ->assertSee('data-url="'.route('app-calendar-meeting-room').'"', false)->assertDontSee('data-meet-base=', false);
         $this->assertMatchesRegularExpression('/<option value="general"\s+selected>/', $page->getContent());
         foreach (config('calendar.meeting_templates') as $key => $template)
         {
@@ -315,6 +370,7 @@ class CalendarMeetingObjectivesTest extends TestCase
         $employee->assignRole('admin');
         $user->currentTeam->users()->attach($employee->id, ['role' => 'employee']);
         $this->actingAs($employee)->get(route('app-calendar'))->assertOk()->assertSee('id="eventMeetingObjectives"', false)
+            ->assertSee('id="eventMeetRoom"', false)
             ->assertDontSee('id="eventGenerateObjectives"', false)->assertDontSee('id="eventMeetingTemplate"', false);
         $this->assertFileEquals(resource_path('assets/js/app-calendar.js'), public_path('assets/js/app-calendar.js'));
         AnonymousAgent::assertNeverPrompted();
