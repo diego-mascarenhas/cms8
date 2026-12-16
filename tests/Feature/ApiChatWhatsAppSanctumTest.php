@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\FetchWhatsAppProfilePhotoJob;
 use App\Models\AgentConversation;
 use App\Models\AgentConversationMessage;
 use App\Models\Contact;
@@ -19,6 +20,7 @@ use Database\Seeders\LanguageSeeder;
 use Database\Seeders\ModuleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -56,6 +58,11 @@ class ApiChatWhatsAppSanctumTest extends TestCase
             $this->markTestSkipped('Jetstream team features disabled.');
         }
 
+        Storage::fake('public');
+        Bus::fake([FetchWhatsAppProfilePhotoJob::class]);
+        Config::set('whatsapp.driver', 'local');
+        Config::set('whatsapp.local.base_url', 'http://localhost:3000');
+        Config::set('queue.default', 'database');
         Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'web']);
         $this->seed([CountrySeeder::class, LanguageSeeder::class]);
 
@@ -86,6 +93,8 @@ class ApiChatWhatsAppSanctumTest extends TestCase
 
         $response->assertOk();
         $response->assertJsonStructure(['contacts']);
+        Http::assertNotSent(fn ($request): bool => str_ends_with($request->url(), '/profile-pictures'));
+        Bus::assertDispatched(FetchWhatsAppProfilePhotoJob::class, fn (FetchWhatsAppProfilePhotoJob $job): bool => $job->teamId === (int) $team->id && $job->phone === $clientPhone);
         $contacts = $response->json('contacts');
         $this->assertNotEmpty($contacts);
         $first = $contacts[0];
@@ -105,6 +114,9 @@ class ApiChatWhatsAppSanctumTest extends TestCase
         }
 
         Storage::fake('public');
+        Bus::fake([FetchWhatsAppProfilePhotoJob::class]);
+        Config::set('whatsapp.driver', 'local');
+        Config::set('whatsapp.local.base_url', 'http://localhost:3000');
         Http::fake([
             '*' => Http::response(['pictures' => []], 200),
         ]);
@@ -138,6 +150,7 @@ class ApiChatWhatsAppSanctumTest extends TestCase
         $first = $response->json('contacts.0');
         $this->assertIsArray($first);
         $this->assertStringContainsString('whatsapp/avatars/'.$team->id.'/'.$clientPhone.'.jpg', (string) $first['user_photo']);
+        Bus::assertNotDispatched(FetchWhatsAppProfilePhotoJob::class);
     }
 
     public function test_whatsapp_messages_returns_messages_when_authenticated(): void

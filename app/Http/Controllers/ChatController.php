@@ -14,6 +14,7 @@ use App\Http\Requests\UpdateWhatsAppChatReadRequest;
 use App\Http\Requests\UpdateWhatsAppContactAssistantRequest;
 use App\Http\Requests\UpdateWhatsAppContactCategoriesRequest;
 use App\Http\Requests\UpdateWhatsAppInboxContactRequest;
+use App\Jobs\FetchWhatsAppProfilePhotoJob;
 use App\Jobs\SendScheduledMessageJob;
 use App\Models\AgentConversationMessage;
 use App\Models\Category;
@@ -792,36 +793,26 @@ class ChatController extends Controller
 
         $store = app(WhatsAppProfilePhotoStore::class);
         $teamId = (int) $team->id;
-        $missing = $contacts
-            ->pluck('from')
-            ->filter(fn ($phone) => is_string($phone) && $phone !== '' && ! $store->isFresh($teamId, $phone))
-            ->values()
-            ->all();
-
-        $gateway = $this->getLocalGatewayForCurrentTeam();
-        if ($missing !== [] && $gateway instanceof LocalWhatsAppGateway)
-        {
-            try
-            {
-                $store->hydrateFromGateway($gateway, $teamId, $missing);
-            } catch (\Throwable $exception)
-            {
-                report($exception);
-            }
-        }
+        $remaining = $this->getLocalGatewayForCurrentTeam() instanceof LocalWhatsAppGateway ? 8 : 0;
 
         foreach ($contacts as $contact)
         {
-            $url = $store->publicUrl($teamId, (string) ($contact->from ?? ''));
+            $phone = (string) ($contact->from ?? '');
+            $url = $store->publicUrl($teamId, $phone);
             if ($url === null)
             {
+                if ($remaining > 0 && FetchWhatsAppProfilePhotoJob::dispatchForPhone($teamId, $phone))
+                {
+                    $remaining--;
+                }
+
                 continue;
             }
 
             $contact->whatsapp_photo_url = $url;
             if (empty($contact->user_photo))
             {
-                $contact->user_photo = $store->relativePath($teamId, (string) $contact->from);
+                $contact->user_photo = $store->relativePath($teamId, $phone);
             }
         }
     }

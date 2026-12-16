@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Contracts\WhatsAppGateway;
+use App\Jobs\FetchWhatsAppProfilePhotoJob;
 use App\Models\Conversation;
 use App\Models\Prospect;
 use App\Models\Team;
@@ -443,7 +444,7 @@ class WhatsAppLocalWebhookController extends Controller
         $url = $payload['profile_pic_url'] ?? $payload['profilePicUrl'] ?? null;
         if (is_string($url) && trim($url) !== '')
         {
-            $store->storeFromUrl((int) $team->id, $phone, $url);
+            FetchWhatsAppProfilePhotoJob::dispatchForPhone((int) $team->id, $phone, $url);
         }
     }
 

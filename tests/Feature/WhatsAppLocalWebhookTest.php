@@ -312,6 +312,39 @@ class WhatsAppLocalWebhookTest extends TestCase
         Storage::disk('public')->assertExists('whatsapp/avatars/'.$team->id.'/34600000099.jpg');
     }
 
+    public function test_webhook_defers_photo_download_and_skips_a_denied_url_for_a_day(): void
+    {
+        Storage::fake('public');
+        Bus::fake([FetchWhatsAppProfilePhotoJob::class]);
+        $team = Team::factory()->create();
+        $team->setSetting('whatsapp_from', '34600000001');
+        $team->setSetting('assistant_auto_respond', '0');
+        $phone = '34600000099';
+        $url = 'https://example.test/avatar.jpg';
+        Http::fake([
+            $url => Http::response('', 403),
+            '*' => Http::response(['success' => true]),
+        ]);
+
+        $this->postJson(route('webhook.whatsapp-local'), [
+            'from' => $phone,
+            'to' => '34600000001',
+            'body' => 'Hola',
+            'id' => 'msg_private_avatar',
+            'profile_pic_url' => $url,
+        ])->assertOk();
+
+        Http::assertNotSent(fn ($request): bool => $request->url() === $url);
+        Bus::assertDispatchedAfterResponse(FetchWhatsAppProfilePhotoJob::class, fn (FetchWhatsAppProfilePhotoJob $job): bool => $job->photoUrl === $url);
+        $store = app(\App\Services\WhatsApp\WhatsAppProfilePhotoStore::class);
+        $job = new FetchWhatsAppProfilePhotoJob((int) $team->id, $phone, $url);
+        $job->handle($store);
+        $this->travel(23)->hours();
+        $job->handle($store);
+        $this->assertCount(1, Http::recorded(fn ($request): bool => $request->url() === $url));
+        $this->assertFalse($store->exists((int) $team->id, $phone));
+    }
+
     public function test_webhook_does_not_fetch_avatar_when_payload_has_no_photo(): void
     {
         Bus::fake();

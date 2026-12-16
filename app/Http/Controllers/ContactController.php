@@ -569,9 +569,9 @@ class ContactController extends Controller
 
         $contactTickets = $this->contactTickets($data);
 
-        if (! $data->trashed() && ! app()->runningUnitTests())
+        if (! $data->trashed())
         {
-            $data->refreshWhatsAppAvatar();
+            FetchWhatsAppProfilePhotoJob::dispatchForContact($data);
         }
 
         $mergedInto = null;

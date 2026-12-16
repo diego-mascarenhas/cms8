@@ -11,9 +11,7 @@ class WhatsAppProfilePhotoStore
 {
     private const DISK = 'public';
 
-    private const FRESH_SECONDS = 604800;
-
-    private const ATTEMPT_SECONDS = 600;
+    private const CACHE_SECONDS = 86400;
 
     public function relativePath(int $teamId, string $phone): string
     {
@@ -35,18 +33,10 @@ class WhatsAppProfilePhotoStore
 
     public function isFresh(int $teamId, string $phone): bool
     {
-        $digits = preg_replace('/[^0-9]/', '', $phone) ?? '';
-        if ($digits === '' || ! $this->exists($teamId, $digits))
-        {
-            return false;
-        }
-
-        $mtime = Storage::disk(self::DISK)->lastModified($this->relativePath($teamId, $digits));
-
-        return $mtime !== false && (time() - $mtime) < self::FRESH_SECONDS;
+        return $this->freshTimestamp($teamId, $phone) !== null;
     }
 
-    public function publicUrl(int $teamId, string $phone): ?string
+    private function freshTimestamp(int $teamId, string $phone): ?int
     {
         $digits = preg_replace('/[^0-9]/', '', $phone) ?? '';
         if ($digits === '' || ! $this->exists($teamId, $digits))
@@ -54,10 +44,23 @@ class WhatsAppProfilePhotoStore
             return null;
         }
 
-        $relative = $this->relativePath($teamId, $digits);
-        $mtime = Storage::disk(self::DISK)->lastModified($relative);
+        $mtime = Storage::disk(self::DISK)->lastModified($this->relativePath($teamId, $digits));
 
-        return asset('storage/'.$relative).($mtime ? '?t='.$mtime : '');
+        return $mtime !== false && now()->timestamp - $mtime < self::CACHE_SECONDS ? $mtime : null;
+    }
+
+    public function publicUrl(int $teamId, string $phone): ?string
+    {
+        $digits = preg_replace('/[^0-9]/', '', $phone) ?? '';
+        $mtime = $this->freshTimestamp($teamId, $digits);
+        if ($mtime === null)
+        {
+            return null;
+        }
+
+        $relative = $this->relativePath($teamId, $digits);
+
+        return asset('storage/'.$relative).'?t='.$mtime;
     }
 
     private function attemptKey(int $teamId, string $digits): string
@@ -65,14 +68,15 @@ class WhatsAppProfilePhotoStore
         return 'wa-avatar-fetch:'.$teamId.':'.$digits;
     }
 
-    private function wasRecentlyAttempted(int $teamId, string $digits): bool
+    public function shouldFetch(int $teamId, string $digits): bool
     {
-        return Cache::has($this->attemptKey($teamId, $digits));
+        return $digits !== '' && ! Cache::has($this->attemptKey($teamId, $digits)) && ! $this->isFresh($teamId, $digits);
     }
 
-    private function markAttempted(int $teamId, string $digits): void
+    private function claimFetch(int $teamId, string $digits): bool
     {
-        Cache::put($this->attemptKey($teamId, $digits), 1, self::ATTEMPT_SECONDS);
+        return $digits !== '' && ! $this->isFresh($teamId, $digits)
+            && Cache::add($this->attemptKey($teamId, $digits), true, self::CACHE_SECONDS);
     }
 
     public function storeFromBase64(int $teamId, string $phone, string $base64, ?string $contentType = null): ?string
@@ -81,6 +85,12 @@ class WhatsAppProfilePhotoStore
         if ($digits === '')
         {
             return null;
+        }
+
+        $existing = $this->publicUrl($teamId, $digits);
+        if ($existing !== null)
+        {
+            return $existing;
         }
 
         $decoded = base64_decode($base64, true);
@@ -105,11 +115,16 @@ class WhatsAppProfilePhotoStore
     public function storeFromUrl(int $teamId, string $phone, string $url): ?string
     {
         $digits = preg_replace('/[^0-9]/', '', $phone) ?? '';
-        if ($digits === '' || trim($url) === '')
+        if (trim($url) === '' || ! $this->claimFetch($teamId, $digits))
         {
             return null;
         }
 
+        return $this->downloadFromUrl($teamId, $digits, $url);
+    }
+
+    private function downloadFromUrl(int $teamId, string $digits, string $url): ?string
+    {
         try
         {
             $response = Http::timeout(8)->get($url);
@@ -163,28 +178,25 @@ class WhatsAppProfilePhotoStore
      */
     public function hydrateFromGateway(LocalWhatsAppGateway $gateway, int $teamId, array $phones): void
     {
-        $needed = [];
+        $batch = [];
         foreach ($phones as $phone)
         {
             $digits = preg_replace('/[^0-9]/', '', (string) $phone) ?? '';
-            if ($digits === '' || $this->isFresh($teamId, $digits) || $this->wasRecentlyAttempted($teamId, $digits))
+            if (! $this->claimFetch($teamId, $digits))
             {
                 continue;
             }
 
-            $needed[] = $digits;
+            $batch[] = $digits;
+            if (count($batch) === 8)
+            {
+                break;
+            }
         }
 
-        $needed = array_values(array_unique($needed));
-        if ($needed === [])
+        if ($batch === [])
         {
             return;
-        }
-
-        $batch = array_slice($needed, 0, 8);
-        foreach ($batch as $digits)
-        {
-            $this->markAttempted($teamId, $digits);
         }
 
         $pictures = $gateway->fetchProfilePictures($batch);
@@ -211,7 +223,7 @@ class WhatsAppProfilePhotoStore
             $url = $picture['profile_pic_url'] ?? $picture['url'] ?? null;
             if (is_string($url) && $url !== '')
             {
-                $this->storeFromUrl($teamId, (string) $digits, $url);
+                $this->downloadFromUrl($teamId, (string) $digits, $url);
             }
         }
     }
