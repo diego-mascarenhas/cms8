@@ -16,6 +16,8 @@ return new class extends Migration
             $table->foreignId('user_id')->nullable()->constrained('users')->nullOnDelete();
             $table->enum('channel', ['public_chat', 'chat', 'email', 'whatsapp', 'phone', 'other']);
             $table->string('author');
+            $table->text('topic')->nullable();
+            $table->text('point')->nullable();
             $table->text('text');
             $table->timestamp('occurred_at');
             $table->timestamps();

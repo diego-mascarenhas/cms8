@@ -6,9 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\MeetingReportRequest;
 use App\Models\MeetingContribution;
 use App\Models\MeetingReport;
+use App\Models\MeetingVote;
 use App\Services\Billing\AiWallet;
 use App\Services\GrowhitMeetingAnalysisService;
 use App\Services\MeetingRecordingStorage;
+use App\Services\ScheduledMeetingService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Carbon;
@@ -93,10 +95,20 @@ class MeetingReportController extends Controller
         return $this->recordings->response($this->reports($request)->findOrFail($id), $type, true);
     }
 
-    public function store(MeetingReportRequest $request): JsonResponse
+    public function store(MeetingReportRequest $request, ScheduledMeetingService $meetings): JsonResponse
     {
         $attributes = $request->safe()->only(['team_id', 'user_id', 'title', 'kind']);
         $attributes['journal'] = json_decode($request->validated('journal'), true, 12, JSON_THROW_ON_ERROR);
+        if ($room = $request->validated('room'))
+        {
+            $event = $meetings->scheduledEvent($attributes['team_id'], $room);
+            $this->authorize('view', $event);
+            $attributes['calendar_event_id'] = $event->id;
+        }
+        if ($request->validated('discussion') !== null)
+        {
+            $attributes['discussion'] = json_decode($request->validated('discussion'), true, 4, JSON_THROW_ON_ERROR);
+        }
         if ($id = $request->validated('recording_id'))
         {
             $report = (new MeetingReport)->getConnection()->transaction(function () use ($request, $id, $attributes): MeetingReport
@@ -164,12 +176,19 @@ class MeetingReportController extends Controller
     public function share(MeetingReportRequest $request, int $id): JsonResponse
     {
         $password = $request->validated('password');
-        $this->reports($request)->whereNull('recording_mode')->findOrFail($id)->update([
+        $report = $this->reports($request)->whereNull('recording_mode')->findOrFail($id);
+        $allowVotes = $request->validated('allow_votes', false);
+        if ($allowVotes && ! $report->feedbackTargets())
+        {
+            return $this->respond(['message' => 'Para votar hace falta un acta en vivo con temas o puntos en la síntesis.'], 422);
+        }
+        $report->update([
             'public_token' => Str::random(64),
             'password_hash' => $password === null ? null : Hash::make($password),
             'expires_at' => $this->timestamp($request->validated('expires_at')),
             'share_media' => $request->validated('share_media'),
             'allow_comments' => $request->validated('allow_comments'),
+            'allow_votes' => $allowVotes,
         ]);
 
         return $this->show($request, $id);
@@ -183,6 +202,7 @@ class MeetingReportController extends Controller
             'expires_at' => null,
             'share_media' => false,
             'allow_comments' => false,
+            'allow_votes' => false,
         ]);
 
         return $this->show($request, $id);
@@ -192,7 +212,14 @@ class MeetingReportController extends Controller
     {
         $report = $this->reports($request)->findOrFail($id);
         $chat = $request->validated('channel') === 'chat';
+        $target = $request->validated('target');
+        $context = $target ? ($report->feedbackTargets()[$target] ?? null) : [];
+        if ($context === null)
+        {
+            return $this->respond(['message' => 'El tema cambió. Actualizá el informe y elegí el punto de nuevo.'], 422);
+        }
         $report->contributions()->create([
+            ...$context,
             'team_id' => $report->team_id,
             'user_id' => $request->user()->id,
             'channel' => $request->validated('channel'),
@@ -240,6 +267,7 @@ class MeetingReportController extends Controller
                 return $this->respond(['message' => 'La IA no devolvió conclusiones por tema. Se conserva el informe anterior.'], 502);
             }
 
+            unset($result['discussion']);
             $snapshots[] = $result + ['received' => $received, 'final' => true];
             $journal['snapshots'] = $snapshots;
             if (strlen(json_encode($journal, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) > MeetingReportRequest::MAX_JOURNAL_BYTES)
@@ -271,6 +299,8 @@ class MeetingReportController extends Controller
                 'author' => $entry->author,
                 'channel' => $entry->channel,
                 'text' => $entry->text,
+                ...($entry->topic !== null ? ['topic' => $entry->topic] : []),
+                ...($entry->point !== null ? ['point' => $entry->point] : []),
                 'occurred_at' => $entry->occurred_at->toISOString(),
             ]);
         $journal = $report->journal;
@@ -278,6 +308,19 @@ class MeetingReportController extends Controller
         return $this->respond(['data' => $this->row($report, $journal, $contributions->count()) + [
             'journal' => $journal,
             'contributions' => $contributions,
+            ...($report->kind === 'live' ? [
+                'calendar_event_id' => $report->calendar_event_id,
+                'targets' => $report->feedbackTargets(),
+                'discussion' => $report->discussion ?? [],
+                'allow_votes' => (bool) $report->allow_votes,
+                'votes' => $report->votes()->with('user:id,name')->orderBy('id')->get()
+                    ->map(fn (MeetingVote $vote): array => [
+                        'topic' => $vote->topic,
+                        ...($vote->point !== null ? ['point' => $vote->point] : []),
+                        'author' => $vote->user?->name ?? 'Cuenta eliminada',
+                        'vote' => $vote->vote,
+                    ]),
+            ] : []),
         ]]);
     }
 

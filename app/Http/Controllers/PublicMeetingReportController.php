@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StoreMeetingVoteRequest;
 use App\Http\Requests\StorePublicMeetingCommentRequest;
 use App\Http\Requests\UnlockPublicMeetingReportRequest;
 use App\Models\MeetingReport;
+use App\Models\MeetingVote;
 use App\Services\MeetingRecordingStorage;
 use Closure;
 use Illuminate\Http\RedirectResponse;
@@ -38,11 +40,12 @@ class PublicMeetingReportController extends Controller
     {
         $request->attributes->set('reportNonce', base64_encode(random_bytes(18)));
         $token = $request->route('token');
-        $report = MeetingReport::withoutGlobalScope('team')
-            ->when(
-                ! $request->routeIs('meeting-report.public', 'meeting-report.print'),
-                fn ($query) => $query->select(['id', 'team_id', 'public_token', 'password_hash', 'expires_at', 'allow_comments', 'share_media', 'audio_path', 'video_path']),
-            )
+        $columns = ['id', 'team_id', 'public_token', 'password_hash', 'expires_at', 'allow_comments', 'share_media', 'audio_path', 'video_path'];
+        if ($request->routeIs('meeting-report.public', 'meeting-report.print', 'meeting-report.comment', 'meeting-report.vote'))
+        {
+            array_push($columns, 'title', 'kind', 'journal', 'allow_votes', 'calendar_event_id');
+        }
+        $report = MeetingReport::withoutGlobalScope('team')->select($columns)
             ->where('public_token', $token)->first();
 
         if (! $report || ! hash_equals($report->public_token, $token) || $report->expires_at?->lte(now()))
@@ -61,6 +64,10 @@ class PublicMeetingReportController extends Controller
         if ($request->routeIs('meeting-report.comment') && ! $report->allow_comments)
         {
             return response('La conversación está cerrada.', 403);
+        }
+        if ($request->routeIs('meeting-report.vote') && ! $report->canVote($request->user()))
+        {
+            return response('No podés votar en este informe.', 403);
         }
 
         $request->attributes->set('meetingReport', $report);
@@ -99,7 +106,9 @@ class PublicMeetingReportController extends Controller
     public function comment(StorePublicMeetingCommentRequest $request, string $token): RedirectResponse
     {
         $report = $request->attributes->get('meetingReport');
+        $target = $request->validated('target');
         $report->contributions()->create([
+            ...($target ? $report->feedbackTargets()[$target] : []),
             'team_id' => $report->team_id,
             'user_id' => null,
             'channel' => 'public_chat',
@@ -109,6 +118,23 @@ class PublicMeetingReportController extends Controller
         ]);
 
         return redirect()->to(route('meeting-report.public', $token).'#continuacion');
+    }
+
+    public function vote(StoreMeetingVoteRequest $request, string $token): RedirectResponse
+    {
+        $report = $request->attributes->get('meetingReport');
+        $target = $request->validated('target');
+        $report->votes()->updateOrCreate([
+            'user_id' => $request->user()->id,
+            'target' => $target,
+        ], [
+            ...$report->feedbackTargets()[$target],
+            'team_id' => $report->team_id,
+            'vote' => $request->validated('vote'),
+        ]);
+
+        return redirect()->to(route('meeting-report.public', $token).'#vote-'.$target)
+            ->with('saved_vote', $target);
     }
 
     public function contributions(Request $request): View
@@ -141,6 +167,7 @@ class PublicMeetingReportController extends Controller
         $report = $request->attributes->get('meetingReport');
         $journal = $report->journal;
         $print = $request->routeIs('meeting-report.print');
+        $canVote = ! $print && $report->canVote($request->user());
         $snapshots = collect($journal['snapshots'])->sortBy('received')->values();
         $events = collect($journal['turns'])->concat($journal['chat'] ?? [])
             ->sortBy(fn (array $event): float => $event['start'] ?? $event['at']);
@@ -151,7 +178,11 @@ class PublicMeetingReportController extends Controller
             'print' => $print,
             'journal' => $journal,
             'chatOnly' => $report->kind === 'live' && ! $journal['turns'] && ! $report->audio_path && ! $report->video_path,
-            'summary' => $snapshots->last(fn (array $snapshot): bool => $snapshot['final']) ?? $snapshots->last(),
+            'summary' => $report->currentSummary(),
+            'targets' => ! $print && ($report->allow_comments || $report->allow_votes) ? $report->feedbackTargets() : [],
+            'canVote' => $canVote,
+            'voteOptions' => MeetingVote::OPTIONS,
+            'myVotes' => $canVote ? $report->votes()->where('user_id', $request->user()->id)->pluck('vote', 'target') : [],
             'snapshots' => $snapshots,
             'events' => $events,
             'stats' => $this->participation($journal),
@@ -185,20 +216,14 @@ class PublicMeetingReportController extends Controller
         {
             $name = $turn['speaker'];
             $speakers[$name] ??= ['name' => $name, 'role' => '', 'seconds' => 0.0, 'count' => 0];
-            $speakers[$name]['seconds'] += $turn['end'] - $turn['start'];
             $speakers[$name]['count']++;
             $edges[] = [$turn['start'], $name, 1];
             $edges[] = [$turn['end'], $name, -1];
         }
 
-        $total = array_sum(array_column($speakers, 'seconds'));
-        foreach ($speakers as $name => $speaker)
-        {
-            $speakers[$name]['share'] = $total ? round(100 * $speaker['seconds'] / $total, 1) : 0;
-        }
-
         usort($edges, static fn (array $a, array $b): int => $a[0] <=> $b[0]);
         $active = [];
+        $starts = [];
         $overlaps = [];
         $silence = $last = 0.0;
         foreach ($edges as [$time, $name, $delta])
@@ -211,14 +236,24 @@ class PublicMeetingReportController extends Controller
                 $overlaps[] = ['start' => $last, 'end' => $time, 'speakers' => array_keys($active)];
             }
 
+            if (! isset($active[$name]))
+            {
+                $starts[$name] = $time;
+            }
             $active[$name] = ($active[$name] ?? 0) + $delta;
             if ($active[$name] === 0)
             {
+                $speakers[$name]['seconds'] += $time - $starts[$name];
                 unset($active[$name]);
             }
             $last = $time;
         }
         $silence += max(0, $journal['duration'] - $last);
+        $total = array_sum(array_column($speakers, 'seconds'));
+        foreach ($speakers as $name => $speaker)
+        {
+            $speakers[$name]['share'] = $total ? round(100 * $speaker['seconds'] / $total, 1) : 0;
+        }
 
         return compact('speakers', 'silence', 'overlaps');
     }

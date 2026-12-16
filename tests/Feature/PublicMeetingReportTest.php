@@ -2,9 +2,16 @@
 
 namespace Tests\Feature;
 
+use App\Models\CalendarEvent;
+use App\Models\Contact;
 use App\Models\MeetingContribution;
 use App\Models\MeetingReport;
+use App\Models\MeetingVote;
 use App\Models\User;
+use Database\Seeders\ContactStatusSeeder;
+use Database\Seeders\CountrySeeder;
+use Database\Seeders\LanguageSeeder;
+use Database\Seeders\MeetingVoteSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
@@ -171,6 +178,89 @@ class PublicMeetingReportTest extends TestCase
         $this->assertPrivate($response);
         $response->assertOk()->assertSee('Nombre no verificado')->assertSee($text)->assertDontSee($text, false);
         $this->assertSame($original, $report->fresh()->journal);
+    }
+
+    private function votingReport(): MeetingReport
+    {
+        $this->seed(MeetingVoteSeeder::class);
+        $report = MeetingReport::query()->sole();
+        $report->update(['public_token' => Str::random(64), 'allow_comments' => true]);
+
+        return $report;
+    }
+
+    public function test_votes_require_verified_identity_and_keep_one_choice_per_person_and_target(): void
+    {
+        $report = $this->votingReport();
+        $url = route('meeting-report.public', $report->public_token);
+        $vote = route('meeting-report.vote', $report->public_token);
+        [$topic, $point] = array_keys($report->feedbackTargets());
+        $choice = ['target' => $point, 'vote' => 'yes', 'user_id' => 999, 'author' => 'Fake'];
+        $this->get($url)->assertOk()->assertDontSee('name="vote"', false);
+        $this->post($vote, $choice)->assertForbidden();
+        $this->actingAs(User::factory()->withPersonalTeam()->create())->post($vote, $choice)->assertForbidden();
+        $owner = $report->user;
+        $owner->forceFill(['email_verified_at' => null])->save();
+        $this->actingAs($owner)->post($vote, $choice)->assertForbidden();
+        $owner->forceFill(['email_verified_at' => now()])->save();
+        $this->get($url)->assertOk()->assertSee('name="vote"', false)->assertSee('Abstención');
+        $this->post($vote, ['target' => 'wrong'] + $choice)->assertSessionHasErrors('target');
+        $this->post($vote, ['vote' => 'inferred'] + $choice)->assertSessionHasErrors('vote');
+        $this->post($vote, $choice)->assertRedirect($url.'#vote-'.$point);
+        $this->post($vote, ['vote' => 'no'] + $choice)->assertRedirect();
+        $this->assertDatabaseCount('meeting_votes', 1);
+        $this->assertDatabaseHas('meeting_votes', [
+            'user_id' => $owner->id, 'vote' => 'no', 'team_id' => $report->team_id, 'point' => 'Aprobar el presupuesto',
+        ]);
+        $this->post($vote, ['target' => $topic] + $choice)->assertRedirect();
+        $this->assertDatabaseCount('meeting_votes', 2);
+        $report->update(['allow_votes' => false]);
+        $this->post($vote, $choice)->assertForbidden();
+        $report->update(['allow_votes' => true, 'password_hash' => Hash::make('shared secret')]);
+        $this->post($vote, $choice)->assertForbidden();
+        $report->update(['expires_at' => now()]);
+        $this->post($vote, $choice)->assertNotFound();
+    }
+
+    public function test_verified_guest_can_vote_only_while_invited_to_the_linked_event(): void
+    {
+        $this->seed([ContactStatusSeeder::class, CountrySeeder::class, LanguageSeeder::class]);
+        $report = $this->votingReport();
+        $guest = User::factory()->withPersonalTeam()->create();
+        $contact = Contact::factory()->create(['team_id' => $report->team_id, 'email' => strtoupper($guest->email)]);
+        $event = CalendarEvent::query()->create([
+            'team_id' => $report->team_id, 'title' => 'Acta', 'start' => now()->subHours(8), 'end' => now()->subHours(7),
+        ]);
+        $report->update(['calendar_event_id' => $event->id]);
+        $vote = route('meeting-report.vote', $report->public_token);
+        $choice = ['target' => array_key_first($report->feedbackTargets()), 'vote' => 'abstain'];
+        $this->actingAs($guest)->post($vote, $choice)->assertForbidden();
+        $event->guests()->attach($contact);
+        $this->post($vote, $choice)->assertRedirect();
+        $this->assertTrue(MeetingVote::query()->where('user_id', $guest->id)->sole()->meetingReport->is($report));
+        $event->guests()->detach($contact);
+        $this->post($vote, $choice)->assertForbidden();
+    }
+
+    public function test_targeted_comments_keep_the_original_wording_and_cannot_cast_votes(): void
+    {
+        $report = $this->votingReport();
+        $comment = route('meeting-report.comment', $report->public_token);
+        $point = array_key_last($report->feedbackTargets());
+        $message = ['author' => 'Ana', 'text' => 'Cambiar la fecha.', 'vote' => 'no', 'target' => $point];
+        $this->post($comment, ['target' => 'elsewhere'] + $message)->assertSessionHasErrors('target');
+        $this->post($comment, $message)->assertRedirect();
+        $this->assertDatabaseHas('meeting_contributions', [
+            'topic' => 'Presupuesto', 'point' => 'Aprobar el presupuesto', 'author' => 'Ana', 'user_id' => null,
+        ]);
+        $journal = $report->journal;
+        $journal['snapshots'][0]['items'][0]['text'] = 'Rechazar el presupuesto';
+        $journal['turns'][] = ['speaker' => 'Ana', 'start' => 2, 'end' => 5];
+        $report->update(['journal' => $journal]);
+        $this->post($comment, $message)->assertSessionHasErrors('target');
+        $this->get(route('meeting-report.public', $report->public_token))->assertOk()->assertSee('4,0 s')
+            ->assertSeeTextInOrder(['Rechazar el presupuesto', 'Nombre no verificado', 'Aprobar el presupuesto', 'Cambiar la fecha.']);
+        $this->assertSame('abstain', $report->votes()->sole()->vote);
     }
 
     public function test_recordings_are_private_seekable_and_only_available_when_shared(): void

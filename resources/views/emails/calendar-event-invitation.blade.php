@@ -20,6 +20,9 @@
 			<strong>{{ $kind === 'updated' ? 'Nuevo horario' : 'Horario' }}:</strong> {{ $when }}
 		</p>
 		@if ($url)
+			@if (str_contains($url, '#guest.'))
+				<p>Este enlace es personal. No lo reenvíes. Podés entrar sin cuenta desde 30 minutos antes de la reunión y hasta dos horas después de la hora de finalización.</p>
+			@endif
 			<p style="margin: 0 0 8px 0">
 				<a href="{{ $url }}" style="display: inline-block; background: #e31013; color: #ffffff; font-size: 16px; font-weight: 700; text-decoration: none; padding: 12px 18px; border-radius: 6px">Entrar a la sala</a>
 			</p>

@@ -6,6 +6,7 @@ use App\Http\Middleware\EnsureGrowhitWorkspace;
 use App\Support\AssignableTeamUsers;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\ValidationException;
 use stdClass;
 
 class MeetingReportRequest extends FormRequest
@@ -80,6 +81,8 @@ class MeetingReportRequest extends FormRequest
                 'title' => ['required', 'string', 'max:255', 'not_regex:/\x00/'],
                 'kind' => ['required', 'string', $attaching ? 'in:live' : 'in:simulation,live'],
                 'journal' => ['bail', 'required', 'string', $this->validateJournal(...)],
+                'room' => ['sometimes', 'required', 'prohibited_unless:kind,live', 'uuid'],
+                'discussion' => ['sometimes', 'required', 'prohibited_unless:kind,live', 'string'],
                 'recording_consent' => $attaching ? $consent : ['sometimes', ...$consent],
                 'recording_id' => ['sometimes', 'integer:strict', 'min:1'],
                 'audio' => [...$recording, 'mimetypes:audio/wav,audio/x-wav,audio/wave,audio/vnd.wave,audio/webm,video/webm,audio/mp4,video/mp4,audio/ogg'],
@@ -88,11 +91,13 @@ class MeetingReportRequest extends FormRequest
             'share' => [
                 'share_media' => ['required', 'boolean:strict'],
                 'allow_comments' => ['required', 'boolean:strict'],
+                'allow_votes' => ['sometimes', 'boolean:strict'],
                 'password' => ['nullable', 'string', 'min:8', 'regex:/\A[^\x00]{8,72}\z/'],
                 'expires_at' => [...$date, 'after:now'],
             ],
             'contribute' => [
                 'channel' => ['required', 'string', 'in:email,whatsapp,phone,other,chat'],
+                'target' => ['sometimes', 'required', 'string', 'regex:/\A[a-f0-9]{64}\z/'],
                 'author' => ['nullable', 'string', 'max:255', 'not_regex:/\x00/'],
                 'text' => ['required', 'string', 'max:2000', 'not_regex:/\x00/'],
                 'occurred_at' => $date,
@@ -112,6 +117,44 @@ class MeetingReportRequest extends FormRequest
     {
         abort_unless($this->validated('team_id') === (int) $this->user()->current_team_id
             && $this->validated('user_id') === (int) $this->user()->id, 409);
+
+        if ($this->validated('discussion') !== null)
+        {
+            $this->validateDiscussion($this->validated('discussion'));
+        }
+    }
+
+    private function validateDiscussion(string $value): void
+    {
+        $entries = strlen($value) <= 262144 ? json_decode($value, false, 4) : null;
+        if (! $this->entries($entries, 240))
+        {
+            throw ValidationException::withMessages(['discussion' => 'El análisis por persona no es válido o es demasiado extenso.']);
+        }
+
+        $journal = json_decode($this->validated('journal'), true, 12, JSON_THROW_ON_ERROR);
+        $sources = [];
+        foreach ([$journal['turns'], $journal['chat']] as $events)
+        {
+            foreach ($events as $event)
+            {
+                $sources[$event['speaker'] ?? $event['author']][(string) ($event['start'] ?? $event['at'])][] = $event['text'] ?? '';
+            }
+        }
+        foreach ($entries as $entry)
+        {
+            if (! $this->hasOnly($entry, ['speaker', 'at', 'quote', 'kind', 'topic', 'point'])
+                || ! $this->label($entry->speaker ?? null)
+                || ! $this->seconds($entry->at ?? null, $journal['duration'])
+                || ! $this->label($entry->quote ?? null, 500)
+                || ! $this->label($entry->topic ?? null, 200)
+                || (property_exists($entry, 'point') && ! $this->label($entry->point, 200))
+                || ! in_array($entry->kind ?? null, ['opinion', 'agreement', 'disagreement', 'state', 'intent'], true)
+                || ! array_any($sources[$entry->speaker][(string) $entry->at] ?? [], fn (string $text): bool => str_contains($text, $entry->quote)))
+            {
+                throw ValidationException::withMessages(['discussion' => 'Cada opinión debe citar una intervención o mensaje de esa persona en el momento indicado.']);
+            }
+        }
     }
 
     /** @return array<string, string> */
@@ -119,6 +162,7 @@ class MeetingReportRequest extends FormRequest
     {
         return [
             'confirmed.in' => 'Confirmá la operación.',
+            'room.uuid' => 'El identificador de la sala no es válido.',
             'recording_consent.required' => 'Confirmá el permiso para guardar la grabación en el historial privado.',
             'recording_consent.in' => 'Confirmá el consentimiento para guardar la grabación.',
             'chunk.max' => 'El fragmento de grabación supera 768 KiB.',

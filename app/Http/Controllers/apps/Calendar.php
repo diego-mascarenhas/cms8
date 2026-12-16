@@ -3,17 +3,25 @@
 namespace App\Http\Controllers\apps;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\CalendarEventRequest;
+use App\Http\Requests\CalendarMeetingObjectivesRequest;
 use App\Jobs\PushCalendarEventToGoogleJob;
 use App\Models\CalendarEvent;
 use App\Models\Contact;
 use App\Models\Message;
+use App\Services\Billing\AiWallet;
 use App\Services\CalendarEventInvitationService;
+use App\Services\CalendarMeetingObjectivesService;
 use App\Services\MeetingCalendarSync;
 use App\Services\PaidAds\PaidAdCampaignCalendarSyncer;
 use App\Support\CalendarEventDateTimeParser;
 use App\Support\MeetRoomLink;
+use Illuminate\Database\QueryException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
+use Throwable;
 
 class Calendar extends Controller
 {
@@ -33,11 +41,43 @@ class Calendar extends Controller
             $initialView = 'dayGridMonth';
         }
 
+        $team = $request->user()->currentTeam;
+        $managedMeetings = $team && CalendarEvent::supportsManagedMeetings($team);
+
         return view('content.apps.app-calendar', [
             'calendarEventsApiUrl' => $eventsUrl,
             'calendarContacts' => $contacts,
             'calendarInitialView' => $initialView,
+            'managedMeetings' => $managedMeetings,
+            'canGenerateObjectives' => $managedMeetings && CalendarMeetingObjectivesRequest::canGenerate($request->user()),
         ]);
+    }
+
+    public function generateObjectives(
+        CalendarMeetingObjectivesRequest $request,
+        AiWallet $wallet,
+        CalendarMeetingObjectivesService $service,
+    ): JsonResponse {
+        $teamId = $request->validated('team_id');
+        try
+        {
+            $wallet->assertCanSpend($teamId);
+        } catch (QueryException $exception)
+        {
+            report($exception);
+
+            return response()->json(['message' => 'No se pudo verificar el saldo de IA. Avisá al administrador o escribí los objetivos manualmente.'], 503);
+        }
+
+        try
+        {
+            $objectives = $service->generate($teamId, $request->validated('notes'), $request->validated('template', 'general'));
+        } catch (Throwable)
+        {
+            return response()->json(['message' => 'No se pudieron generar objetivos. Podés escribirlos manualmente.'], 502);
+        }
+
+        return response()->json(['objectives' => $objectives])->header('Cache-Control', 'private, no-store');
     }
 
     /**
@@ -84,32 +124,13 @@ class Calendar extends Controller
     /**
      * Store a new calendar event (from the calendar form).
      */
-    public function store(Request $request)
+    public function store(CalendarEventRequest $request): JsonResponse
     {
-        $this->authorize('create', CalendarEvent::class);
-
-        $team = auth()->user()?->currentTeam;
-        if ($team === null)
-        {
-            return response()->json(['error' => 'No team selected'], 403);
-        }
-
+        $team = $request->user()->currentTeam;
         $teamId = $team->id;
-
-        $validated = $request->validate([
-            'title' => 'required|string|max:255',
-            'start' => 'required|date',
-            'end' => ['required', 'date', $request->boolean('all_day') ? 'after_or_equal:start' : 'after:start'],
-            'all_day' => 'boolean',
-            'url' => 'nullable|string|max:2048',
-            'label' => 'nullable|string|max:64',
-            'location' => 'nullable|string|max:255',
-            'description' => 'nullable|string',
-            'guests' => 'nullable|array',
-            'guests.*' => 'integer|exists:contacts,id',
-        ]);
-
-        $allDay = $request->has('all_day') ? $request->boolean('all_day') : false;
+        $validated = $request->validated();
+        $allDay = $request->boolean('all_day');
+        $room = $request->canUseObjectives() ? (string) Str::uuid() : null;
         [$eventStart, $eventEnd] = $this->resolveEventDateRange($validated['start'], $validated['end'], $allDay);
 
         $event = CalendarEvent::withoutGlobalScopes()->create([
@@ -118,7 +139,9 @@ class Calendar extends Controller
             'start' => $eventStart,
             'end' => $eventEnd,
             'all_day' => $allDay,
-            'url' => filled($validated['url'] ?? null) ? $validated['url'] : ($allDay ? null : MeetRoomLink::forNewRoom($team)),
+            'url' => $room ? MeetRoomLink::scheduled($room) : ($validated['url'] ?? ($allDay ? null : MeetRoomLink::forNewRoom($team))),
+            'meeting_room' => $room,
+            'meeting_objectives' => ($validated['meeting_objectives'] ?? []) ?: null,
             'label' => $validated['label'] ?? 'Business',
             'location' => $validated['location'] ?? null,
             'notes' => $validated['description'] ?? null,
@@ -135,32 +158,30 @@ class Calendar extends Controller
     /**
      * Update an existing calendar event.
      */
-    public function update(Request $request, CalendarEvent $event)
+    public function update(CalendarEventRequest $request, CalendarEvent $event): JsonResponse
     {
-        $this->authorize('update', $event);
-
-        $teamId = auth()->user()?->currentTeam?->id;
-        if (! $teamId || $event->team_id != $teamId)
+        $teamId = $request->user()->currentTeam->id;
+        $validated = $request->validated();
+        $allDay = $request->boolean('all_day', $event->all_day);
+        $beforeUrl = $event->url;
+        $url = $request->validated('url', $beforeUrl);
+        if ($event->meeting_room && ($allDay || $url !== $beforeUrl))
         {
-            return response()->json(['error' => 'Unauthorized'], 403);
+            $event->meeting_room = null;
+            $event->meeting_objectives = null;
+            if ($url === $beforeUrl)
+            {
+                $url = null;
+            }
+        } elseif (! $event->meeting_room && ! $allDay && blank($url))
+        {
+            $url = $beforeUrl;
+        }
+        if ($event->meeting_room && array_key_exists('meeting_objectives', $validated))
+        {
+            $event->meeting_objectives = $validated['meeting_objectives'] ?: null;
         }
 
-        $allDayForValidation = $request->has('all_day') ? $request->boolean('all_day') : $event->all_day;
-
-        $validated = $request->validate([
-            'title' => 'sometimes|required|string|max:255',
-            'start' => 'sometimes|required|date',
-            'end' => ['sometimes', 'required', 'date', $allDayForValidation ? 'after_or_equal:start' : 'after:start'],
-            'all_day' => 'boolean',
-            'url' => 'nullable|string|max:2048',
-            'label' => 'nullable|string|max:64',
-            'location' => 'nullable|string|max:255',
-            'description' => 'nullable|string',
-            'guests' => 'nullable|array',
-            'guests.*' => 'integer|exists:contacts,id',
-        ]);
-
-        $allDay = $request->has('all_day') ? $request->boolean('all_day') : $event->all_day;
         $beforeStart = $event->start->copy();
         $beforeEnd = $event->end->copy();
         $beforeGuestIds = $event->guests()->pluck('contacts.id')->map(fn ($id) => (int) $id)->all();
@@ -177,9 +198,7 @@ class Calendar extends Controller
             'start' => $eventStart,
             'end' => $eventEnd,
             'all_day' => $allDay,
-            'url' => array_key_exists('url', $validated)
-                ? (filled($validated['url']) ? $validated['url'] : ($allDay ? null : $event->url))
-                : $event->url,
+            'url' => $url,
             'label' => $validated['label'] ?? $event->label,
             'location' => array_key_exists('location', $validated) ? ($validated['location'] ?: null) : $event->location,
             'notes' => array_key_exists('description', $validated) ? ($validated['description'] ?: null) : $event->notes,
@@ -188,14 +207,14 @@ class Calendar extends Controller
 
         if (array_key_exists('guests', $validated))
         {
-            $this->syncEventGuests($event, $teamId, $validated['guests']);
+            $this->syncEventGuests($event, $teamId, $validated['guests'] ?? []);
         }
 
         PushCalendarEventToGoogleJob::dispatch($event->id, 'updated');
 
         $event->refresh()->load('guests');
         $scheduleChanged = ! $event->start->equalTo($beforeStart) || ! $event->end->equalTo($beforeEnd);
-        if ($scheduleChanged)
+        if ($scheduleChanged || $event->url !== $beforeUrl)
         {
             $this->invitations->notify($event, 'updated');
         } else
@@ -291,6 +310,8 @@ class Calendar extends Controller
                 'calendar' => $event->label ?? 'Business',
                 'location' => $event->location ?? '',
                 'description' => $event->notes ?? '',
+                'managedMeeting' => filled($event->meeting_room),
+                'meetingObjectives' => $event->meeting_room ? ($event->meeting_objectives ?? []) : [],
                 'guests' => $guests,
             ],
         ];
