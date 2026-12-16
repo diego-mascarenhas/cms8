@@ -5,6 +5,7 @@ namespace Tests\Feature\Api;
 use App\Contracts\WhatsAppGateway;
 use App\Enums\GrowhitDepartmentKey;
 use App\Jobs\RunGrowhitAgent;
+use App\Models\Attendance;
 use App\Models\Brand;
 use App\Models\CalendarEvent;
 use App\Models\Contact;
@@ -748,6 +749,67 @@ class GrowhitGameApiTest extends TestCase
         $this->getJson($url.'?'.http_build_query(['userId' => $client->id] + $scope))->assertForbidden();
     }
 
+    public function test_workday_uses_only_the_current_players_schedule_and_excludes_breaks(): void
+    {
+        $owner = $this->manager();
+        $peer = $this->teammate($owner, 'collaborator');
+        config(['organization.revision_alpha_team_id' => $owner->current_team_id]);
+        $owner->forceFill(['name' => 'Diego'])->save();
+        $peer->forceFill(['name' => 'Leticia'])->save();
+        $url = '/api/growhit-game/presence?teamId='.$owner->current_team_id.'&userId=';
+        $this->travelTo(now('Europe/Madrid')->setDate(2026, 12, 16)->setTime(13, 30));
+        $this->getJson($url.$owner->id)->assertOk()->assertJsonPath('workday.state', 'paused')
+            ->assertJsonPath('workday.totalSeconds', 19800)->assertJsonPath('workday.remainingSeconds', 7200)
+            ->assertJsonPath('workday.activeSeconds', 0)->assertJsonMissingPath('people.0.workday');
+        $this->travel(1)->hour();
+        $this->getJson($url.$owner->id)->assertOk()->assertJsonPath('workday.remainingSeconds', 5400);
+        $this->travel(2)->hours();
+        $this->getJson($url.$owner->id)->assertOk()->assertJsonPath('workday.state', 'finished')
+            ->assertJsonPath('workday.remainingSeconds', 0);
+
+        Auth::forgetGuards();
+        $this->withToken($peer->createToken('game-test')->plainTextToken);
+        $this->patchJson($url.$peer->id, ['presence' => 'office'])->assertOk()->assertJsonPath('workday.state', 'upcoming')
+            ->assertJsonPath('workday.remainingSeconds', 18000);
+        $this->travel(3)->hours();
+        $this->getJson($url.$peer->id)->assertOk()->assertJsonPath('workday.remainingSeconds', 14400);
+    }
+
+    public function test_workday_uses_the_players_timezone_and_weekend_schedule(): void
+    {
+        $owner = $this->manager();
+        $owner->forceFill(['name' => 'Germán'])->save();
+        config(['organization.revision_alpha_team_id' => $owner->current_team_id, 'calendar.wall_clock_timezone' => 'Europe/Madrid']);
+        $this->travelTo(now('Europe/Madrid')->setDate(2026, 12, 19)->setTime(16, 0));
+        $url = '/api/growhit-game/presence?teamId='.$owner->current_team_id.'&userId='.$owner->id;
+        $this->getJson($url)->assertOk()->assertJsonPath('zone', 'Europe/Madrid')
+            ->assertJsonPath('workday.state', 'active')->assertJsonPath('workday.remainingSeconds', 18000);
+        config(['organization.revision_alpha_team_id' => 0]);
+        $this->getJson($url)->assertOk()->assertJsonPath('workday.state', 'off');
+    }
+
+    public function test_workday_respects_local_weekdays_attendance_pauses_and_a_new_day(): void
+    {
+        $this->seed([ContactStatusSeeder::class, CountrySeeder::class, LanguageSeeder::class]);
+        $owner = $this->manager();
+        config(['organization.revision_alpha_team_id' => 0, 'calendar.wall_clock_timezone' => 'Europe/Madrid']);
+        $this->travelTo(now('Europe/Madrid')->setDate(2026, 12, 16)->setTime(11, 0));
+        $scope = ['team_id' => $owner->current_team_id, 'user_id' => $owner->id];
+        $url = '/api/growhit-game/presence?teamId='.$owner->current_team_id.'&userId='.$owner->id;
+        $this->getJson($url)->assertOk()->assertJsonPath('workday.remainingSeconds', 21600);
+        Attendance::query()->create($scope + [
+            'start_at' => now()->utc()->subMinutes(90), 'paused_at' => now()->utc()->subMinutes(20), 'paused_seconds' => 600,
+        ]);
+        $this->getJson($url)->assertOk()->assertJsonPath('workday.state', 'paused')
+            ->assertJsonPath('workday.remainingSeconds', 25200);
+        $person = Contact::factory()->create($scope);
+        $person->weeklyAvailability()->create(['team_id' => $owner->current_team_id, 'wednesday' => false]);
+        $this->getJson($url)->assertOk()->assertJsonPath('workday.state', 'off');
+        $this->travelTo(now('Europe/Madrid')->addDay()->setTime(9, 0));
+        $this->getJson($url)->assertOk()->assertJsonPath('workday.state', 'active')
+            ->assertJsonPath('workday.remainingSeconds', 28800);
+    }
+
     public function test_presence_uses_timed_team_events_and_excludes_private_guest_data(): void
     {
         $this->seed([ContactStatusSeeder::class, CountrySeeder::class, LanguageSeeder::class]);
@@ -769,6 +831,7 @@ class GrowhitGameApiTest extends TestCase
         }
         $url = '/api/growhit-game/presence?teamId='.$owner->current_team_id.'&userId='.$owner->id;
         $response = $this->getJson($url)->assertOk()->assertJsonCount(1, 'meetings')
+            ->assertJsonPath('workday.state', 'off')
             ->assertJsonPath('meetings.0.title', 'Planning')->assertJsonPath('meetings.0.guests', ['Ana Gil'])
             ->assertJsonFragment(['id' => $owner->id, 'presence' => 'away'])
             ->assertDontSee('Private')->assertDontSee($guest->email);
