@@ -181,6 +181,26 @@ class Contact extends Model implements HasMedia
         return filter_var($data['chat_assistant_ai_enabled'], FILTER_VALIDATE_BOOLEAN);
     }
 
+    public function setInboundChatAssistantPreference(bool $enabled, ?string $promptKey = null): void
+    {
+        $data = $this->chatAssistantData();
+        $data['chat_assistant_ai_enabled'] = $enabled;
+        $key = trim((string) $promptKey);
+        if ($enabled && $key !== '')
+        {
+            $data['chat_assistant_prompt_key'] = $key;
+        } else
+        {
+            unset($data['chat_assistant_prompt_key']);
+        }
+
+        $this->data = (object) $data;
+        if ($this->exists)
+        {
+            $this->save();
+        }
+    }
+
     /**
      * Forced team prompt for inbound WhatsApp replies. Empty means team default / router.
      */
@@ -202,21 +222,9 @@ class Contact extends Model implements HasMedia
      */
     public function pinInboundChatAssistantPrompt(?string $routingKey): void
     {
-        $data = $this->chatAssistantData();
-        $key = $routingKey !== null ? trim($routingKey) : '';
-        if ($key !== '')
+        if ($this->allowsInboundChatAssistant())
         {
-            $data['chat_assistant_prompt_key'] = $key;
-            $data['chat_assistant_ai_enabled'] = true;
-        } else
-        {
-            unset($data['chat_assistant_prompt_key']);
-        }
-
-        $this->data = (object) $data;
-        if ($this->exists)
-        {
-            $this->save();
+            $this->setInboundChatAssistantPreference(true, $routingKey);
         }
     }
 

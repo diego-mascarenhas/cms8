@@ -30,6 +30,7 @@ use App\Services\Billing\BilledUsage;
 use App\Services\Billing\McpClientDiscount;
 use App\Services\Billing\SubscriptionCatalogText;
 use App\Services\WhatsApp\LocalWhatsAppGateway;
+use App\Services\WhatsApp\WhatsAppAutoReplyGuard;
 use App\Services\WhatsApp\WhatsAppContactSheetImportService;
 use App\Services\WhatsApp\WhatsAppCustomerServiceWindow;
 use App\Services\WhatsApp\WhatsAppInvoiceSheetImportService;
@@ -906,8 +907,9 @@ class WhatsAppMessageOrchestrator implements WhatsAppGateway
                 }
             }
 
+            $guard = $channel === 'whatsapp' && $resolvedInboundTeamId !== null ? app(WhatsAppAutoReplyGuard::class) : null;
             $isMediaPlaceholderBody = preg_match('/^\s*\[(image|imagen|photo|foto|document|documento|video|sticker)\]\s*$/iu', (string) $body) === 1;
-            if ($channel === 'whatsapp' && $media === [] && $isMediaPlaceholderBody)
+            if ($channel === 'whatsapp' && $media === [] && $isMediaPlaceholderBody && ! $guard?->isDisabled($resolvedInboundTeamId, $cleanFrom))
             {
                 Log::warning('WhatsApp inbound media placeholder without retrievable media URL', [
                     'message_sid' => $messageSid,
@@ -991,7 +993,22 @@ class WhatsAppMessageOrchestrator implements WhatsAppGateway
                 ]);
             }
 
-            if ($channel === 'whatsapp'
+            if (! $conversation->wasRecentlyCreated)
+            {
+                return response()->json(['status' => 'success', 'conversation_id' => $conversation->id, 'duplicate' => true]);
+            }
+
+            $skipAutoReply = $guard?->shouldSkipAutoReply($resolvedInboundTeamId, $conversation) ?? false;
+            if ($skipAutoReply && $media === [])
+            {
+                return response()->json([
+                    'status' => 'success',
+                    'conversation_id' => $conversation->id,
+                    'auto_ai_skipped' => 'auto_reply_paused',
+                ]);
+            }
+
+            if (! $skipAutoReply && $channel === 'whatsapp'
                 && ! $this->shouldSkipLinkedPeerAutoReply($request, $cleanFrom)
                 && $this->isWhatsAppPing((string) $body))
             {
@@ -1064,7 +1081,7 @@ class WhatsAppMessageOrchestrator implements WhatsAppGateway
                     );
                 }
 
-                if ($channel === 'whatsapp' && ! $this->shouldSkipLinkedPeerAutoReply($request, $cleanFrom) && $this->inboundAssistantMayAutoReply($cleanFrom, $cleanTo))
+                if (! $skipAutoReply && $channel === 'whatsapp' && ! $this->shouldSkipLinkedPeerAutoReply($request, $cleanFrom) && $this->inboundAssistantMayAutoReply($cleanFrom, $cleanTo))
                 {
                     try
                     {
