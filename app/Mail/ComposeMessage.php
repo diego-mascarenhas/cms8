@@ -6,6 +6,7 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
+use Illuminate\Mail\Mailables\Headers;
 use Illuminate\Queue\SerializesModels;
 
 class ComposeMessage extends Mailable
@@ -15,7 +16,19 @@ class ComposeMessage extends Mailable
     public function __construct(
         public string $subjectLine,
         public string $plainBody,
+        public ?string $originalMessageId = null,
     ) {}
+
+    public function headers(): Headers
+    {
+        $id = trim((string) $this->originalMessageId, ' <>');
+        if (! filter_var($id, FILTER_VALIDATE_EMAIL))
+        {
+            return new Headers;
+        }
+
+        return new Headers(references: [$id], text: ['In-Reply-To' => '<'.$id.'>']);
+    }
 
     public function envelope(): Envelope
     {

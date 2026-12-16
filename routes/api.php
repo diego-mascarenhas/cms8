@@ -884,6 +884,8 @@ Route::middleware('auth.api')->group(function ()
         ->name('api.growhit-game.show');
     Route::get('growhit-game/member', [\App\Http\Controllers\Api\GrowhitGameController::class, 'member'])
         ->name('api.growhit-game.member');
+    Route::get('growhit-game/experience', \App\Http\Controllers\Api\GameExperienceController::class)
+        ->middleware('throttle:60,1')->name('api.growhit-game.experience');
     Route::get('growhit-game/credits', [\App\Http\Controllers\Api\GrowhitCreditController::class, 'show'])
         ->name('api.growhit-game.credits');
     Route::post('growhit-game/credits', [\App\Http\Controllers\Api\GrowhitCreditController::class, 'checkout'])
@@ -971,9 +973,17 @@ Route::middleware('auth.api')->group(function ()
             ->middleware('throttle:12,1')->name('api.growhit-game.mailer');
         Route::get('inbox', \App\Http\Controllers\Api\GrowhitInboxController::class);
         Route::get('emails', [MailInboxController::class, 'index'])->name('api.growhit-game.emails');
+        Route::post('emails/{id}/response', [MailInboxController::class, 'reply'])
+            ->whereNumber('id')->middleware('throttle:12,1')->name('api.growhit-game.emails.reply');
+        Route::post('emails/{id}/suggest', \App\Http\Controllers\Api\GameReplySuggestionController::class)
+            ->whereNumber('id')->middleware('throttle:6,1')->name('api.growhit-game.emails.suggest');
         Route::get('tickets', [ApiTicketController::class, 'index']);
         Route::get('tickets/{id}', [ApiTicketController::class, 'show'])->whereNumber('id');
         Route::post('tickets/{id}/response', [ApiTicketController::class, 'addResponse'])->whereNumber('id')->middleware('throttle:12,1');
+        Route::post('tickets/{id}/suggest', \App\Http\Controllers\Api\GameReplySuggestionController::class)
+            ->whereNumber('id')->middleware('throttle:6,1')->name('api.growhit-game.tickets.suggest');
+        Route::post('whatsapp/suggest', \App\Http\Controllers\Api\GameReplySuggestionController::class)
+            ->middleware('throttle:6,1')->name('api.growhit-game.whatsapp.suggest');
         Route::get('whatsapp', [ChatController::class, 'getChatList']);
         Route::post('whatsapp/open/{phone}', [ChatController::class, 'getMessages'])->whereNumber('phone');
         Route::post('whatsapp/send', [ChatController::class, 'sendMessage'])

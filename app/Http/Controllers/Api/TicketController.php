@@ -17,6 +17,7 @@ use App\Models\TicketRating;
 use App\Models\TicketResponse;
 use App\Models\User;
 use App\Services\Tickets\TicketActivityMailer;
+use App\Services\Tickets\TicketExperience;
 use App\Support\SearchNormalizer;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -245,6 +246,7 @@ class TicketController extends Controller
             {
                 $ticket->update(['status' => 'waiting_client']);
             }
+            TicketExperience::replied($ticket, $response, $request->user());
         }
 
         return response()->json([
@@ -272,6 +274,7 @@ class TicketController extends Controller
         }
 
         $ticket->update($data);
+        TicketExperience::resolved($ticket, $request->user());
 
         return response()->json([
             'success' => true,
@@ -306,6 +309,7 @@ class TicketController extends Controller
             'assigned_to' => $assignedTo ?: null,
             'status' => $assignedTo ? 'in_progress' : 'open',
         ]);
+        TicketExperience::assigned($ticket, $request->user());
 
         return response()->json([
             'success' => true,
@@ -345,6 +349,7 @@ class TicketController extends Controller
             'status' => 'closed',
             'closed_at' => now(),
         ]);
+        TicketExperience::resolved($ticket, $request->user());
 
         return response()->json([
             'success' => true,
@@ -378,7 +383,7 @@ class TicketController extends Controller
             ], 422);
         }
 
-        TicketRating::create([
+        $rating = TicketRating::create([
             'ticket_id' => $ticket->id,
             'user_id' => $request->user()->id,
             'tiempo_respuesta' => $request->integer('tiempo_respuesta'),
@@ -386,6 +391,7 @@ class TicketController extends Controller
             'solucion' => $request->integer('solucion'),
             'comentarios' => $request->input('comentarios'),
         ]);
+        TicketExperience::rated($ticket, $rating, $request->user());
 
         return response()->json([
             'success' => true,

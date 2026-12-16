@@ -8,6 +8,7 @@ use App\Models\Email;
 use App\Models\Mailbox;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\GameExperienceService;
 use Database\Seeders\ContactStatusSeeder;
 use Database\Seeders\CountrySeeder;
 use Database\Seeders\LanguageSeeder;
@@ -62,8 +63,12 @@ class MailInboxAssistTest extends TestCase
             'body_text' => "Final-Recipient: rfc822; gone@example.test\nStatus: 5.1.1\nDiagnostic-Code: smtp; 550 5.1.1 No such user",
         ]);
 
+        $this->mock(GameExperienceService::class)->shouldReceive('award')->once()
+            ->with($team->id, $user->id, 'email_archive', 'email:'.$email->id);
+
         Livewire::actingAs($user)
             ->test(MailInbox::class)
+            ->call('assistEmail', $email->id)
             ->call('assistEmail', $email->id)
             ->assertNotDispatched('open-mail-compose')
             ->assertSet('statusType', 'success');
@@ -86,7 +91,7 @@ class MailInboxAssistTest extends TestCase
         Livewire::actingAs($user)
             ->test(MailInbox::class)
             ->call('assistEmail', $email->id)
-            ->assertDispatched('open-mail-compose', recipients: ['ana@example.com'], subject: 'Re: Consulta', suggest: true);
+            ->assertDispatched('open-mail-compose', recipients: ['ana@example.com'], subject: 'Re: Consulta', suggest: true, replyToId: $email->id);
     }
 
     public function test_assistant_on_an_invoice_opens_the_expense_form(): void

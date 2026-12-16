@@ -34,6 +34,7 @@ use App\Services\AssistantPromptCatalog;
 use App\Services\Billing\BilledUsage;
 use App\Services\ChatAssistantReplyService;
 use App\Services\DocumentIngestionService;
+use App\Services\GameExperienceService;
 use App\Services\InboxContactAccessService;
 use App\Services\InboxQuickReplyService;
 use App\Services\InboxReplyTargetService;
@@ -1400,7 +1401,7 @@ class ChatController extends Controller
     /**
      * @param  array{key: string, argument: ?string}  $quickReply
      */
-    private function sendInboxQuickReply(Request $request, WhatsAppGateway $gateway, array $quickReply): \Illuminate\Http\JsonResponse
+    private function sendInboxQuickReply(Request $request, WhatsAppGateway $gateway, array $quickReply, ?Conversation $inbound): \Illuminate\Http\JsonResponse
     {
         $team = auth()->user()?->currentTeam;
         if ($team === null)
@@ -1441,6 +1442,7 @@ class ChatController extends Controller
         $to = (string) $request->input('to');
         $mediaPath = trim((string) ($resolved['media'] ?? ''));
         $sent = 0;
+        $accepted = false;
 
         foreach ($resolved['messages'] as $index => $bubble)
         {
@@ -1452,12 +1454,13 @@ class ChatController extends Controller
             if ($index === 0 && $mediaPath !== '' && $gateway->sendMedia($to, $mediaPath, $bubble))
             {
                 $this->recordInboxQuickReplyMedia($team, $to, $bubble, $mediaPath, $quickReply['key']);
+                $accepted = true;
                 $sent++;
 
                 continue;
             }
 
-            $gateway->sendMessage(
+            $result = $gateway->sendMessage(
                 $to,
                 $bubble,
                 [
@@ -1466,7 +1469,13 @@ class ChatController extends Controller
                 ],
                 auth()->id(),
             );
+            $accepted = $accepted || $this->whatsAppSendAccepted($result);
             $sent++;
+        }
+
+        if ($accepted)
+        {
+            $this->awardWhatsAppReply($inbound);
         }
 
         return response()->json([
@@ -3942,6 +3951,8 @@ class ChatController extends Controller
 
         try
         {
+            $inbound = $request->boolean('use_ai') ? null : $this->latestWhatsAppInbound($request->to);
+
             // Send as media (audio) when audio file is provided
             if ($hasAudio)
             {
@@ -3965,18 +3976,26 @@ class ChatController extends Controller
                     $contextService->persistAgentReply($contextUser->id, $message);
                 }
 
+                $this->awardWhatsAppReply($inbound);
+
                 return response()->json(['success' => true, 'message' => __('Mensaje de voz enviado.')]);
             }
 
             if ($hasAttachments)
             {
-                return $this->sendWhatsAppAttachments($request, $gateway, $userResolver, $contextService, $message);
+                $response = $this->sendWhatsAppAttachments($request, $gateway, $userResolver, $contextService, $message);
+                if ($response->isSuccessful())
+                {
+                    $this->awardWhatsAppReply($inbound);
+                }
+
+                return $response;
             }
 
             $quickReply = app(InboxQuickReplyService::class)->parse($message);
             if ($quickReply !== null)
             {
-                return $this->sendInboxQuickReply($request, $gateway, $quickReply);
+                return $this->sendInboxQuickReply($request, $gateway, $quickReply, $inbound);
             }
 
             // Check if AI assistance was requested
@@ -4020,7 +4039,11 @@ class ChatController extends Controller
             }
 
             // Send original message (agent's reply when toggle is OFF)
-            $gateway->sendMessage($request->to, $message, null, auth()->id());
+            $result = $gateway->sendMessage($request->to, $message, null, auth()->id());
+            if ($message !== '' && $this->whatsAppSendAccepted($result))
+            {
+                $this->awardWhatsAppReply($inbound);
+            }
 
             // Persist agent's reply into conversation context so the AI has it for future turns
             $contextUser = $userResolver->resolveUserForConversation($request->to, $request->input('contact_id'));
@@ -4057,6 +4080,44 @@ class ChatController extends Controller
                 'success' => false,
                 'error' => WhatsAppSendExceptionPresenter::messageForUser($e),
             ], 500);
+        }
+    }
+
+    private function latestWhatsAppInbound(string $to): ?Conversation
+    {
+        $phone = preg_replace('/\D/', '', $this->normalizePhoneForList($to));
+        $teamPhone = preg_replace('/\D/', '', (string) auth()->user()?->currentTeam?->getWhatsAppFrom());
+        if (! $phone || ! $teamPhone || $phone === $teamPhone)
+        {
+            return null;
+        }
+
+        return rescue(fn (): ?Conversation => Conversation::query()->whatsapp()->inbound()
+            ->where(fn ($query) => $query->where('from', $phone)->orWhere('from', 'like', $phone.':%'))
+            ->where(fn ($query) => $query->where('to', $teamPhone)->orWhere('to', 'like', $teamPhone.':%'))
+            ->whereNotIn('status', ['failed', 'undelivered', 'deleted'])
+            ->latest()->orderByDesc('id')->first(['id', 'created_at']));
+    }
+
+    private function whatsAppSendAccepted(mixed $result): bool
+    {
+        if (! is_array($result))
+        {
+            return (bool) $result;
+        }
+
+        $confirmed = $result['success'] ?? $result['ok'] ?? (! empty($result['id']) || ! empty($result['messageId']));
+
+        return filter_var($confirmed, FILTER_VALIDATE_BOOLEAN)
+            && ! filter_var($result['skipped'] ?? false, FILTER_VALIDATE_BOOLEAN)
+            && empty($result['error']);
+    }
+
+    private function awardWhatsAppReply(?Conversation $inbound): void
+    {
+        if ($inbound)
+        {
+            app(GameExperienceService::class)->award(auth()->user()->currentTeam->id, auth()->id(), 'whatsapp_reply', 'whatsapp:'.$inbound->id, $inbound->created_at);
         }
     }
 

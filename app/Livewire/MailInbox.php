@@ -7,6 +7,7 @@ use App\Enums\MailboxInboundKind;
 use App\Models\Email;
 use App\Models\Enterprise;
 use App\Models\Team;
+use App\Services\GameExperienceService;
 use App\Services\Imap\MailboxConnectionService;
 use App\Services\Mail\MailboxInboundActionService;
 use App\Services\Mail\MailboxInboundClassifier;
@@ -220,7 +221,7 @@ class MailInbox extends Component
             return;
         }
 
-        $this->inboxService->moveToFolder($team, $this->selectedIds, EmailFolder::Archive);
+        $this->classifySelected($team, EmailFolder::Archive);
         $this->flashStatus(__('Mensajes archivados.'), 'success');
         $this->afterBulkAction();
     }
@@ -233,9 +234,27 @@ class MailInbox extends Component
             return;
         }
 
-        $this->inboxService->moveToFolder($team, $this->selectedIds, EmailFolder::Spam);
+        $this->classifySelected($team, EmailFolder::Spam);
         $this->flashStatus(__('Mensajes movidos a spam.'), 'success');
         $this->afterBulkAction();
+    }
+
+    private function classifySelected(Team $team, EmailFolder $folder): void
+    {
+        $classified = $team->getConnection()->transaction(function () use ($team, $folder): array
+        {
+            $ids = $this->inboxService->baseQuery($team, auth()->user())
+                ->whereKey($this->selectedIds)
+                ->where('folder', EmailFolder::Inbox->value)
+                ->lockForUpdate()->pluck('id')->all();
+
+            return $this->inboxService->moveToFolder($team, $this->selectedIds, $folder) ? $ids : [];
+        });
+
+        foreach ($classified as $id)
+        {
+            app(GameExperienceService::class)->award($team->id, auth()->id(), 'email_archive', 'email:'.$id);
+        }
     }
 
     public function moveSelectedFromSpam(): void
@@ -335,6 +354,7 @@ class MailInbox extends Component
         }
 
         $payload = MailComposeReplyForward::replyPayload($email, $this->folder);
+        $payload['replyToId'] = $email['id'];
         $this->dispatch('open-mail-compose', ...$payload);
     }
 
@@ -350,6 +370,10 @@ class MailInbox extends Component
 
         $summary = app(MailboxInboundActionService::class)->handle($email);
         $email->refresh();
+        if ($summary !== '' && $email->inbound_handled_at !== null)
+        {
+            app(GameExperienceService::class)->award($email->team_id, auth()->id(), 'email_archive', 'email:'.$email->id);
+        }
         $body = trim((string) ($email->body_text ?: strip_tags((string) $email->body_html)));
         $kind = app(MailboxInboundClassifier::class)->classify(
             (string) $email->from_address,
@@ -388,6 +412,7 @@ class MailInbox extends Component
         }
 
         $payload = MailComposeReplyForward::replyPayload($formatted, $this->folder);
+        $payload['replyToId'] = $email->id;
         $payload['suggest'] = true;
         if ($summary !== '')
         {

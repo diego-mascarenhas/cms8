@@ -29,6 +29,7 @@ final class TokenUsageLogService
         ?string $model = null,
         ?string $label = null,
         ?int $meetingId = null,
+        ?int $actorId = null,
     ): void {
         if ($totalTokens <= 0)
         {
@@ -57,6 +58,10 @@ final class TokenUsageLogService
         {
             $billed['meeting_id'] = $meetingId;
         }
+        if ($actorId !== null)
+        {
+            $billed['actor_id'] = $actorId;
+        }
 
         try
         {
@@ -79,6 +84,10 @@ final class TokenUsageLogService
                 'team_id' => $teamId,
                 'error' => $e->getMessage(),
             ]);
+            if ($actorId !== null)
+            {
+                throw $e;
+            }
         }
     }
 
@@ -100,6 +109,7 @@ final class TokenUsageLogService
         ?string $model = null,
         ?string $label = null,
         ?int $meetingId = null,
+        ?int $actorId = null,
     ): void {
         $totalTokens = self::totalTokensFromUsage($usage);
         if ($totalTokens <= 0)
@@ -140,6 +150,7 @@ final class TokenUsageLogService
             model: $resolvedModel,
             label: $label,
             meetingId: $meetingId,
+            actorId: $actorId,
         );
     }
 

@@ -9,6 +9,7 @@ use App\Models\Team;
 use App\Models\User;
 use App\Services\Imap\MailboxConnectionService;
 use App\Support\ApplicationDateTime;
+use App\Support\MailComposeReplyForward;
 use App\Support\SearchNormalizer;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
@@ -44,6 +45,21 @@ class MailInboxService
         }
 
         return $query;
+    }
+
+    public function replyAddress(Email $email): ?string
+    {
+        $address = MailComposeReplyForward::extractEmailAddress((string) $email->from_address);
+
+        return $email->folder === EmailFolder::Inbox && filter_var($address, FILTER_VALIDATE_EMAIL) ? $address : null;
+    }
+
+    public function emailForReply(User $user, int $id): Email
+    {
+        $email = $this->baseQuery($user->currentTeam, $user)->findOrFail($id);
+        abort_unless($this->replyAddress($email), 422);
+
+        return $email;
     }
 
     public function applyFolderFilter(Builder $query, string $folderKey): Builder

@@ -36,6 +36,10 @@ Artisan::command('tasks:cap-timers', function ()
 | resolves schedules from this file.
 |
 */
+Schedule::command('game:award-clear-day')
+    ->dailyAt('23:59')
+    ->withoutOverlapping();
+
 Schedule::command('purchases:issue-proformas')
     ->dailyAt('06:30')
     ->timezone('Europe/Madrid')

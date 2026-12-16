@@ -180,10 +180,16 @@
                 $sel.val(recipients).trigger('change');
             }
 
+            var replyToId = null;
+            document.getElementById('emailComposeSidebar')?.addEventListener('hidden.bs.modal', function () {
+                replyToId = null;
+            });
+
             function openMailCompose(payload) {
                 if (!payload) {
                     return;
                 }
+                replyToId = payload.replyToId || null;
                 setMailComposeRecipients(payload.recipients || []);
                 var subj = document.getElementById('email-subject');
                 if (subj) {
@@ -317,6 +323,7 @@
                             to: to,
                             cc: cc,
                             bcc: bcc,
+                            reply_to_id: replyToId,
                             subject: String(subject).trim(),
                             body: body
                         })

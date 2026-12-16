@@ -4,14 +4,22 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Api\Concerns\ChecksTeamModule;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\GameEmailReplyRequest;
+use App\Mail\ComposeMessage;
 use App\Models\Email;
+use App\Services\GameExperienceService;
 use App\Services\Mail\MailInboxService;
+use App\Support\MailComposeReplyForward;
+use App\Traits\ConfiguresTeamMail;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 
 class MailInboxController extends Controller
 {
     use ChecksTeamModule;
+    use ConfiguresTeamMail;
 
     public function __construct(
         private MailInboxService $mailInbox,
@@ -48,7 +56,8 @@ class MailInboxController extends Controller
         $paginator->appends($request->query());
 
         $items = $paginator->getCollection()
-            ->map(fn (Email $email) => $this->mailInbox->formatForList($email))
+            ->map(fn (Email $email): array => $this->mailInbox->formatForList($email)
+                + ($viewer ? ['reply_address' => $this->mailInbox->replyAddress($email)] : []))
             ->values()
             ->all();
 
@@ -64,6 +73,26 @@ class MailInboxController extends Controller
                 'label' => $this->mailInbox->paginationLabel($paginator),
             ],
         ]);
+    }
+
+    public function reply(GameEmailReplyRequest $request, int $id, GameExperienceService $experience): JsonResponse
+    {
+        $user = $request->user();
+        $email = $this->mailInbox->emailForReply($user, $id);
+        $reply = MailComposeReplyForward::replyPayload([
+            'from' => $email->from_address,
+            'subject' => Str::squish((string) $email->subject),
+        ], 'inbox');
+        $this->configureMailForTeam($user->currentTeam);
+        $sent = Mail::to($reply['recipients'])->send(new ComposeMessage(
+            Str::limit($reply['subject'], 255, ''),
+            trim($request->validated('message')),
+            $email->message_id,
+        ));
+        abort_unless($sent, 502);
+        $experience->award($email->team_id, $user->id, 'email_reply', 'email:'.$email->id, $email->message_date);
+
+        return response()->json(['success' => true]);
     }
 
     public function show(Request $request, int $id): JsonResponse
