@@ -794,6 +794,24 @@ class WhatsAppMessageOrchestrator implements WhatsAppGateway
 
                     return response()->json(['status' => 'ignored', 'reason' => 'unresolved_route'], 202);
                 }
+
+                if (self::isWhatsAppPing((string) $body, $numMedia))
+                {
+                    if (! $gateway instanceof LocalWhatsAppGateway || ! $gateway->isConfigured() || empty($messageSid))
+                    {
+                        return response()->json(['status' => 'ignored', 'reason' => 'missing_ping_route'], 202);
+                    }
+
+                    $failure = $gateway->acknowledgePing($cleanFrom, (string) $messageSid);
+                    if ($failure !== null)
+                    {
+                        Log::warning('WhatsApp ping callback failed', ['team_id' => $this->team->id, 'reason' => $failure]);
+
+                        return response()->json(['status' => 'error', 'reason' => $failure], 502);
+                    }
+
+                    return response()->json(['status' => 'success', 'ping' => true]);
+                }
             }
 
             if ($channel === 'whatsapp' && $this->team !== null)
@@ -811,28 +829,6 @@ class WhatsAppMessageOrchestrator implements WhatsAppGateway
 
                     return response()->json(['status' => 'ignored', 'reason' => 'blacklisted_sender'], 200);
                 }
-            }
-
-            if ($channel === 'whatsapp' && $this->team?->usesLocalWhatsApp() && self::isWhatsAppPing((string) $body, $numMedia))
-            {
-                if (app(WhatsAppAutoReplyGuard::class)->isDisabled($this->team->id, $cleanFrom))
-                {
-                    return response()->json(['status' => 'success', 'auto_ai_skipped' => 'auto_reply_paused']);
-                }
-
-                if ($this->shouldSkipLinkedPeerAutoReply($request, $cleanFrom))
-                {
-                    return response()->json(['status' => 'ignored', 'reason' => 'linked_peer']);
-                }
-
-                if (! $gateway instanceof LocalWhatsAppGateway || ! $gateway->isConfigured() || empty($messageSid))
-                {
-                    return response()->json(['status' => 'ignored', 'reason' => 'missing_ping_route'], 202);
-                }
-
-                $gateway->acknowledgePing($cleanFrom, (string) $messageSid);
-
-                return response()->json(['status' => 'success', 'ping' => true]);
             }
 
             if ($channel === 'whatsapp' && $resolvedInboundTeamId !== null && strlen($cleanFrom) >= 8)

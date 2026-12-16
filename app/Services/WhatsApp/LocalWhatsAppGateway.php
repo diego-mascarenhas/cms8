@@ -7,6 +7,7 @@ use App\Helpers\WhatsAppOutboundText;
 use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\Team;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -47,19 +48,27 @@ class LocalWhatsAppGateway implements WhatsAppGateway
         return $payload;
     }
 
-    /** Confirm a pending diagnostic on the originating socket, without creating a chat message. */
-    public function acknowledgePing(string $to, string $messageId): void
+    /** Return a diagnostic failure code, or null when the originating socket confirmed the ping. */
+    public function acknowledgePing(string $to, string $messageId): ?string
     {
-        $response = Http::timeout(10)
-            ->post(rtrim($this->baseUrl, '/').'/send-message', $this->sendBody([
-                'to' => $to,
-                'ping_id' => $messageId,
-            ]));
-
-        if (! $response->successful() || $response->json('ping') !== true)
+        try
         {
-            throw new \RuntimeException('WhatsApp ping acknowledgement failed: HTTP '.$response->status());
+            $response = Http::timeout(10)
+                ->post(rtrim($this->baseUrl, '/').'/send-message', $this->sendBody([
+                    'to' => $to,
+                    'ping_id' => $messageId,
+                ]));
+        } catch (ConnectionException)
+        {
+            return 'callback_unreachable';
         }
+
+        if (! $response->successful())
+        {
+            return 'callback_http_'.$response->status();
+        }
+
+        return $response->json('ping') === true ? null : 'invalid_callback_response';
     }
 
     public function sendMessage(string $to, string $message, ?array $metadata = null, ?int $userId = null): mixed

@@ -102,11 +102,22 @@ class WhatsAppLocalWebhookController extends Controller
         }
 
         $isPing = WhatsAppInboundMessageService::isWhatsAppPing($normalized['Body'], (int) $normalized['NumMedia']);
-        if ($isPing && (($payload['is_direct_chat'] ?? null) !== true
-            || ! empty($payload['from_me']) || ! empty($payload['is_group'])
-            || ! $team->usesLocalWhatsApp() || (string) $team->id !== (string) ($payload['team_id'] ?? '')))
+        if ($isPing)
         {
-            return response()->json(['status' => 'ignored', 'reason' => 'invalid_ping']);
+            $pingId = $payload['id'] ?? $payload['messageId'] ?? null;
+            $reason = match (true)
+            {
+                ! empty($payload['from_me']) => 'outbound_ping',
+                ($payload['is_direct_chat'] ?? null) !== true || ! empty($payload['is_group']) => 'not_direct_chat',
+                ! $team->usesLocalWhatsApp() => 'wrong_whatsapp_driver',
+                (string) $team->id !== (string) ($payload['team_id'] ?? '') => 'team_mismatch',
+                ! is_string($pingId) || trim($pingId) === '' => 'missing_ping_id',
+                default => null,
+            };
+            if ($reason !== null)
+            {
+                return response()->json(['status' => 'ignored', 'reason' => $reason]);
+            }
         }
 
         if (filter_var($payload['from_me'] ?? false, FILTER_VALIDATE_BOOLEAN))
