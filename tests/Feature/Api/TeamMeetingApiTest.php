@@ -54,6 +54,16 @@ class TeamMeetingApiTest extends TestCase
         $id = $store->json('data.id');
         Storage::disk('local')->assertExists(MeetingTranscript::withoutGlobalScope('team')->find($id)->audio_path);
         Queue::assertPushedOn('meetings', TranscribeMeetingTranscript::class);
+        $this->assertNotNull(MeetingTranscript::withoutGlobalScope('team')->findOrFail($id)->calendar_event_id);
+        $segment = $this->post('/api/team/meetings', [
+            'title' => 'Fundamentación',
+            'language' => 'es',
+            'external_ref' => 'colab:segment:12:point',
+            'audio' => UploadedFile::fake()->create('reunion.webm', 100, 'audio/webm'),
+        ])->assertCreated();
+        app(\App\Services\MeetingCalendarSync::class)->syncTeam($team->id);
+        $this->assertNull(MeetingTranscript::withoutGlobalScope('team')->findOrFail($segment->json('data.id'))->calendar_event_id);
+        Queue::assertPushed(TranscribeMeetingTranscript::class, fn (TranscribeMeetingTranscript $job): bool => $job->meetingTranscriptId === $segment->json('data.id'));
 
         $this->withHeader('Authorization', 'Bearer '.$token)
             ->getJson('/api/team/meetings/'.$id)

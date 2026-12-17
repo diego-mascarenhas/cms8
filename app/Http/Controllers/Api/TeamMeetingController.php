@@ -40,7 +40,7 @@ class TeamMeetingController extends Controller
             'language' => ['nullable', 'string', 'size:2'],
             'external_ref' => ['nullable', 'string', 'max:160'],
             'participants' => ['nullable'],
-            'audio' => ['required', 'file', 'mimes:mp3,wav,m4a,mp4,webm,ogg,mpeg', 'max:512000'],
+            'audio' => ['required', 'file', 'mimes:mp3,wav,m4a,mp4,webm,weba,ogg,mpeg', 'max:512000'],
         ], [
             'title.required' => 'Indicá un título para la reunión.',
             'audio.required' => 'Subí el audio de la reunión.',

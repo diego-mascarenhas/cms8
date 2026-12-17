@@ -24,6 +24,11 @@ class MeetingCalendarSync
 
     public function sync(MeetingTranscript $meeting): void
     {
+        if (str_starts_with((string) $meeting->external_ref, 'colab:segment:'))
+        {
+            return;
+        }
+
         [$start, $end] = $this->window($meeting);
         $payload = [
             'team_id' => $meeting->team_id,
