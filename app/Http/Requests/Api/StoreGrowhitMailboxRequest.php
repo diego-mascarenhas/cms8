@@ -17,6 +17,11 @@ class StoreGrowhitMailboxRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
+        if (is_string($this->input('signature')))
+        {
+            $this->merge(['signature' => trim($this->input('signature'))]);
+        }
+
         foreach (['name', 'host', 'username', 'folder'] as $field)
         {
             if (is_string($this->input($field)))
@@ -48,6 +53,7 @@ class StoreGrowhitMailboxRequest extends FormRequest
             'password' => ['required', 'string', 'max:255'],
             'protocol' => ['required', 'string', 'in:imap,imap2'],
             'folder' => ['required', 'string', 'max:255'],
+            'signature' => ['nullable', 'string', 'max:2000'],
         ];
     }
 

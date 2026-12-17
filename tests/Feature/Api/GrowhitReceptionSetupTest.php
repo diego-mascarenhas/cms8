@@ -110,6 +110,7 @@ class GrowhitReceptionSetupTest extends TestCase
             'encryption' => 'ssl',
             'username' => 'hola@example.com',
             'password' => 'secret-pass',
+            'signature' => "  Saludos,\nAna  ",
             'user_id' => $owner->id,
         ])->assertCreated()->assertJsonPath('name', 'Empresa')->assertJsonPath('username', 'hola@example.com')
             ->assertJsonMissingPath('password');
@@ -120,5 +121,6 @@ class GrowhitReceptionSetupTest extends TestCase
         $this->assertSame('secret-pass', $mailbox->password);
         $this->assertSame('INBOX', $mailbox->folder);
         $this->assertSame('imap', $mailbox->protocol);
+        $this->assertSame("Saludos,\nAna", $mailbox->signature);
     }
 }

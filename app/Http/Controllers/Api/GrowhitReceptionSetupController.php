@@ -51,7 +51,7 @@ class GrowhitReceptionSetupController extends Controller
         $team = EnsureGrowhitWorkspace::activeTeam($request->user());
         $this->authorize('create', [Mailbox::class, $team]);
         $mailbox = $team->mailboxes()->create([
-            ...$request->safe()->only(['name', 'host', 'port', 'encryption', 'username', 'password', 'protocol', 'folder']),
+            ...$request->safe()->only(['name', 'host', 'port', 'encryption', 'username', 'password', 'protocol', 'folder', 'signature']),
             'user_id' => null,
         ]);
 

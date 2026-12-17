@@ -84,9 +84,15 @@ class MailInboxController extends Controller
             'subject' => Str::squish((string) $email->subject),
         ], 'inbox');
         $this->configureMailForTeam($user->currentTeam);
+        $message = trim($request->validated('message'));
+        $signature = trim((string) $email->mailbox?->signature);
+        if ($signature !== '' && ! str_contains($message, $signature))
+        {
+            $message .= "\n\n".$signature;
+        }
         $sent = Mail::to($reply['recipients'])->send(new ComposeMessage(
             Str::limit($reply['subject'], 255, ''),
-            trim($request->validated('message')),
+            $message,
             $email->message_id,
         ));
         abort_unless($sent, 502);

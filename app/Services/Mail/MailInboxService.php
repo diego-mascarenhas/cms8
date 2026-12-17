@@ -56,7 +56,7 @@ class MailInboxService
 
     public function emailForReply(User $user, int $id): Email
     {
-        $email = $this->baseQuery($user->currentTeam, $user)->findOrFail($id);
+        $email = $this->baseQuery($user->currentTeam, $user)->with('mailbox')->findOrFail($id);
         abort_unless($this->replyAddress($email), 422);
 
         return $email;
@@ -353,6 +353,7 @@ class MailInboxService
             'date_list' => ApplicationDateTime::formatListDateTime($messageDate),
             'date_short' => ApplicationDateTime::formatShortDateTime($messageDate),
             'body' => $email->body_html ?: $email->body_text ?: '',
+            'body_text' => (string) ($email->body_text ?? ''),
             'attachments' => [],
             'seen' => $email->seen,
             'flagged' => $email->flagged,
