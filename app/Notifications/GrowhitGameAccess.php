@@ -12,7 +12,14 @@ class GrowhitGameAccess extends Notification implements ShouldBeEncrypted, Shoul
 {
     use Queueable;
 
-    public function __construct(public string $link) {}
+    public function __construct(
+        public string $link,
+        public string $kind = 'access',
+        public ?string $inviterName = null,
+        public ?string $teamName = null,
+        public ?string $positionName = null,
+        public ?string $areaName = null,
+    ) {}
 
     /**
      * Get the notification's delivery channels.
@@ -31,12 +38,23 @@ class GrowhitGameAccess extends Notification implements ShouldBeEncrypted, Shoul
     {
         $gameUrl = rtrim((string) config('growhit.game_url', 'https://play.growhit.net'), '/');
         $sprite = static fn (string $name): string => asset('homes/growhit/img/game/pixel-'.$name.'.png');
+        $subject = match ($this->kind)
+        {
+            'referral' => ($this->inviterName ?: 'Alguien').' te invita a jugar Growhit Game',
+            'teammate' => 'Te suman a '.($this->teamName ?: 'la oficina').' en Growhit Game',
+            default => '¡Tocá para jugar! Tu oficina en Growhit Game te espera',
+        };
 
         return (new MailMessage)
-            ->subject('¡Tocá para jugar! Tu oficina en Growhit Game te espera')
+            ->subject($subject)
             ->from((string) config('mail.from.address'), 'Growhit Game')
             ->view('emails.growhit-game-access', [
                 'link' => $this->link,
+                'kind' => $this->kind,
+                'inviterName' => $this->inviterName,
+                'teamName' => $this->teamName,
+                'positionName' => $this->positionName,
+                'areaName' => $this->areaName,
                 'logoUrl' => asset('homes/growhit/img/growhit-logo-white-hd.png'),
                 'gameUrl' => $gameUrl,
                 'sprites' => [

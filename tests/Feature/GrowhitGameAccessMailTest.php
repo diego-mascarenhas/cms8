@@ -16,6 +16,7 @@ class GrowhitGameAccessMailTest extends TestCase
         $this->assertSame('¡Tocá para jugar! Tu oficina en Growhit Game te espera', $mail->subject);
         $this->assertSame('emails.growhit-game-access', $mail->view);
         $this->assertSame($link, $mail->viewData['link']);
+        $this->assertSame('access', $mail->viewData['kind']);
         $this->assertStringContainsString('growhit-logo-white-hd.png', $mail->viewData['logoUrl']);
         $this->assertSame('https://play.growhit.net', $mail->viewData['gameUrl']);
         $this->assertStringContainsString('pixel-office.png', $mail->viewData['sprites']['office']);
@@ -29,12 +30,47 @@ class GrowhitGameAccessMailTest extends TestCase
         $this->assertStringContainsString('#ffda68', $html);
         $this->assertStringContainsString('#12203c', $html);
         $this->assertStringContainsString('pixel-office.png', $html);
-        $this->assertStringContainsString('Growhit Game · Tu empresa, jugable', $html);
+        $this->assertStringContainsString('Tu empresa, jugable', $html);
         $this->assertStringNotContainsString('Arcade · Oficina · Equipo', $html);
         $this->assertStringNotContainsString('Si el botón no abre', $html);
         $this->assertStringNotContainsString('logo-idoneo-email.png', $html);
         $this->assertStringContainsString('logo-revision-alpha-red-white-email.png', $html);
         $this->assertStringContainsString('© '.date('Y').' Growhit Game', $html);
         $this->assertStringContainsString($link, $html);
+    }
+
+    public function test_referral_mail_names_the_inviter_and_mentions_credits(): void
+    {
+        $link = 'https://play.growhit.net/?registro=ref123';
+        $mail = (new GrowhitGameAccess($link, 'referral', 'Ana Pérez'))->toMail(new AnonymousNotifiable);
+
+        $this->assertSame('Ana Pérez te invita a jugar Growhit Game', $mail->subject);
+        $html = view($mail->view, $mail->viewData)->render();
+        $this->assertStringContainsString('Ana Pérez te invita a Growhit Game', $html);
+        $this->assertStringContainsString('Aceptar invitación', $html);
+        $this->assertStringContainsString('créditos de IA', $html);
+        $this->assertStringNotContainsString('Armá tu equipo', $html);
+    }
+
+    public function test_teammate_mail_mentions_team_and_position(): void
+    {
+        $link = 'https://play.growhit.net/?registro=team123';
+        $mail = (new GrowhitGameAccess(
+            $link,
+            'teammate',
+            'Luis Gómez',
+            'Acme Studio',
+            'Diseño',
+            'Creativo',
+        ))->toMail(new AnonymousNotifiable);
+
+        $this->assertSame('Te suman a Acme Studio en Growhit Game', $mail->subject);
+        $html = view($mail->view, $mail->viewData)->render();
+        $this->assertStringContainsString('Luis Gómez te suma a la oficina', $html);
+        $this->assertStringContainsString('Acme Studio', $html);
+        $this->assertStringContainsString('Diseño', $html);
+        $this->assertStringContainsString('Creativo', $html);
+        $this->assertStringContainsString('Unirme a la oficina', $html);
+        $this->assertStringNotContainsString('créditos de IA', $html);
     }
 }

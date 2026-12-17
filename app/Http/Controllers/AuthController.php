@@ -103,11 +103,15 @@ class AuthController extends Controller
     public function verifyGame(GrowhitAccessRequest $request, GrowhitPlayerRegistration $players): JsonResponse
     {
         $pending = $players->pending($request->validated('hash'));
+        $teammate = ($pending['kind'] ?? '') === 'teammate';
 
         return response()->json([
             'email' => $pending['email'],
             'existing' => User::query()->whereRaw('LOWER(email) = ?', [$pending['email']])->exists(),
             'referral' => ! empty($pending['referrerId']),
+            'teammate' => $teammate,
+            'teamName' => $pending['teamName'] ?? null,
+            'positionName' => $pending['positionName'] ?? null,
         ])->header('Cache-Control', 'private, no-store');
     }
 
