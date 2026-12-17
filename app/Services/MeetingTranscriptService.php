@@ -20,6 +20,11 @@ class MeetingTranscriptService
         private VoiceRecognitionUsageRecorder $voices,
     ) {}
 
+    public static function chatText(array $chat): string
+    {
+        return implode("\n", array_map(static fn (array $turn): string => $turn['label'].': '.$turn['text'], $chat));
+    }
+
     public function transcribe(MeetingTranscript $meeting): void
     {
         $meeting->forceFill([
@@ -54,10 +59,12 @@ class MeetingTranscriptService
                 ]];
             }
 
+            $chat = collect($meeting->turns ?? [])->where('source', 'chat')->values()->all();
+            $turns = $this->applyKnownSpeakers($meeting, $turns);
             $meeting->forceFill([
                 'status' => MeetingTranscriptStatus::Ready,
-                'transcript' => $text,
-                'turns' => $this->applyKnownSpeakers($meeting, $turns),
+                'transcript' => trim($text."\n\n".self::chatText($chat)),
+                'turns' => array_merge($turns, $chat),
                 'error' => null,
             ])->save();
             $this->voices->recordMeeting($meeting);

@@ -388,7 +388,11 @@ class GrowhitGameApiTest extends TestCase
         $user = $this->manager();
         $team = $user->currentTeam;
         $peer = $this->teammate($user);
-        $box = Mailbox::factory()->create(['team_id' => $team->id]);
+        $box = Mailbox::factory()->create([
+            'team_id' => $team->id,
+            'username' => 'equipo@example.org',
+            'signature' => "Saludos,\nAna",
+        ]);
         $private = Mailbox::factory()->create(['team_id' => $team->id, 'user_id' => $peer->id]);
         $mail = Email::factory()->create([
             'team_id' => $team->id, 'mailbox_id' => $box->id,
@@ -409,6 +413,10 @@ class GrowhitGameApiTest extends TestCase
         AnonymousAgent::fake([function (string $prompt): TextResponse
         {
             $this->assertStringContainsString('¿Tienen stock?', $prompt);
+            $this->assertStringContainsString('Ana <ana@example.org>', $prompt);
+            $this->assertStringContainsString('equipo@example.org', $prompt);
+            $this->assertStringContainsString('Saludos,', $prompt);
+            $this->assertStringContainsString('remitente', $prompt);
 
             return new TextResponse('Lo consulto.', new Usage(200, 20), new Meta('openai', 'gpt-4o-mini'));
         }]);
@@ -426,6 +434,8 @@ class GrowhitGameApiTest extends TestCase
         $this->assertSame('ana@example.org', $outgoing[0]->getTo()[0]->getAddress());
         $this->assertSame('Re: Consulta', $outgoing[0]->getSubject());
         $this->assertSame('<original@example.org>', $outgoing[0]->getHeaders()->get('In-Reply-To')->getBodyAsString());
+        $this->assertStringContainsString('Gracias', (string) $outgoing[0]->getHtmlBody());
+        $this->assertStringContainsString('Saludos,', (string) $outgoing[0]->getHtmlBody());
         $this->assertDatabaseHas('game_experiences', [
             'user_id' => $user->id, 'team_id' => $team->id, 'action' => 'email_reply', 'subject' => 'email:'.$mail->id, 'xp' => 15,
         ]);

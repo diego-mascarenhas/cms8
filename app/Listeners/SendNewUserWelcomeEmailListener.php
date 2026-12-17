@@ -24,6 +24,10 @@ class SendNewUserWelcomeEmailListener
             return;
         }
 
-        NewUserWelcomeEmailNotifier::queue($user, $user->currentTeam);
+        NewUserWelcomeEmailNotifier::queue(
+            $user,
+            $user->currentTeam,
+            request()->is('api/auth/register-game'),
+        );
     }
 }

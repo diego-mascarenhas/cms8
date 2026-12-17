@@ -195,8 +195,11 @@ class PasswordResetBrandedMailTest extends TestCase
             $this->assertStringContainsString('https://growhit.net/reset-password?', $mail->resetUrl);
 
             $html = $mail->render();
-            $this->assertStringContainsString('Growhit', $html);
-            $this->assertStringContainsString('growhit-logo-color.png', $html);
+            $this->assertStringContainsString('growhit-logo-white-hd.png', $html);
+            $this->assertStringContainsString('alt="Growhit Game"', $html);
+            $this->assertStringContainsString('Elegir contraseña', $html);
+            $this->assertStringNotContainsString('growhit-logo-color.png', $html);
+            $this->assertStringNotContainsString('logo-light.svg', $html);
 
             return true;
         });

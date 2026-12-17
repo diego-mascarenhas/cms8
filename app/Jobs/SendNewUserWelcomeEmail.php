@@ -22,6 +22,8 @@ class SendNewUserWelcomeEmail implements ShouldQueue
 
     public $team;
 
+    public bool $growhit = false;
+
     /**
      * The number of times the job may be attempted.
      *
@@ -39,10 +41,11 @@ class SendNewUserWelcomeEmail implements ShouldQueue
     /**
      * Create a new job instance.
      */
-    public function __construct(User $user, ?Team $team = null)
+    public function __construct(User $user, ?Team $team = null, bool $growhit = false)
     {
         $this->user = $user;
         $this->team = $team;
+        $this->growhit = $growhit;
     }
 
     /**
@@ -95,7 +98,7 @@ class SendNewUserWelcomeEmail implements ShouldQueue
 
             Log::info("Sending welcome email to user: {$user->email}");
 
-            Mail::to($user->email)->send(new NewUserNotification($user, $team));
+            Mail::to($user->email)->send(new NewUserNotification($user, $team, $this->growhit));
 
             Log::info("Welcome email sent successfully to: {$user->email}");
         } catch (\Exception $e)

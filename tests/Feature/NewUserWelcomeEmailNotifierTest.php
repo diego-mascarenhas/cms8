@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Support\NewUserWelcomeEmailNotifier;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Bus;
 use Tests\TestCase;
 
@@ -55,6 +56,26 @@ class NewUserWelcomeEmailNotifierTest extends TestCase
 
         app(SendNewUserWelcomeEmailListener::class)->handle(new Registered($user->fresh()));
 
-        Bus::assertDispatched(SendNewUserWelcomeEmail::class);
+        Bus::assertDispatched(SendNewUserWelcomeEmail::class, function (SendNewUserWelcomeEmail $job)
+        {
+            return $job->growhit === false;
+        });
+    }
+
+    public function test_registered_listener_marks_growhit_when_the_account_comes_from_the_game(): void
+    {
+        Bus::fake();
+
+        $user = User::factory()->withPersonalTeam()->create();
+        $team = $user->ownedTeams()->first();
+        $user->forceFill(['current_team_id' => $team->id])->save();
+        $this->app->instance('request', Request::create('/api/auth/register-game', 'POST'));
+
+        app(SendNewUserWelcomeEmailListener::class)->handle(new Registered($user->fresh()));
+
+        Bus::assertDispatched(SendNewUserWelcomeEmail::class, function (SendNewUserWelcomeEmail $job)
+        {
+            return $job->growhit === true;
+        });
     }
 }

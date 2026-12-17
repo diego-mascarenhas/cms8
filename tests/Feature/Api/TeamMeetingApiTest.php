@@ -54,6 +54,27 @@ class TeamMeetingApiTest extends TestCase
         $id = $store->json('data.id');
         Storage::disk('local')->assertExists(MeetingTranscript::withoutGlobalScope('team')->find($id)->audio_path);
         Queue::assertPushedOn('meetings', TranscribeMeetingTranscript::class);
+        $this->assertNotNull(MeetingTranscript::withoutGlobalScope('team')->findOrFail($id)->calendar_event_id);
+        $topic = [
+            'title' => 'Fundamentación',
+            'language' => 'es',
+            'external_ref' => 'colab:segment:12:point',
+            'participants' => json_encode([['key' => 'user:1', 'name' => 'Ana']]),
+            'chat' => json_encode([['author' => 'user:1', 'text' => 'Propongo el viernes']]),
+        ];
+        $segment = $this->post('/api/team/meetings', $topic + [
+            'audio' => UploadedFile::fake()->create('reunion.webm', 100, 'audio/webm'),
+        ])->assertCreated()->assertJsonPath('data.turns.0.label', 'Ana (chat)');
+        $written = $this->postJson('/api/team/meetings', $topic)->assertCreated()
+            ->assertJsonPath('data.status', 'ready')
+            ->assertJsonPath('data.transcript', 'Ana (chat): Propongo el viernes');
+        Queue::assertPushed(\App\Jobs\SummarizeMeetingTranscript::class, fn ($job): bool => $job->meetingTranscriptId === $written->json('data.id'));
+        Queue::assertNotPushed(TranscribeMeetingTranscript::class, fn (TranscribeMeetingTranscript $job): bool => $job->meetingTranscriptId === $written->json('data.id'));
+        $this->postJson('/api/team/meetings', ['participants' => []] + $topic)->assertJsonValidationErrors('chat');
+        $this->postJson('/api/team/meetings', ['external_ref' => 'normal'] + $topic)->assertJsonValidationErrors(['audio', 'chat']);
+        app(\App\Services\MeetingCalendarSync::class)->syncTeam($team->id);
+        $this->assertNull(MeetingTranscript::withoutGlobalScope('team')->findOrFail($segment->json('data.id'))->calendar_event_id);
+        Queue::assertPushed(TranscribeMeetingTranscript::class, fn (TranscribeMeetingTranscript $job): bool => $job->meetingTranscriptId === $segment->json('data.id'));
 
         $this->withHeader('Authorization', 'Bearer '.$token)
             ->getJson('/api/team/meetings/'.$id)

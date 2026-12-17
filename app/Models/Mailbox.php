@@ -23,6 +23,7 @@ class Mailbox extends Model
         'password',
         'protocol',
         'folder',
+        'signature',
     ];
 
     protected $casts = [

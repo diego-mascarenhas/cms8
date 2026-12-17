@@ -5,6 +5,7 @@ namespace App\Mail;
 use App\Helpers\Helpers;
 use App\Models\Team;
 use App\Models\User;
+use App\Support\GrowhitGameMail;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
 use Illuminate\Queue\SerializesModels;
@@ -21,13 +22,16 @@ class NewUserNotification extends Mailable
 
     public $resetUrl;
 
+    public bool $growhit = false;
+
     /**
      * Create a new message instance.
      */
-    public function __construct(User $user, $team = null)
+    public function __construct(User $user, $team = null, bool $growhit = false)
     {
         $this->user = $user;
         $this->team = $team;
+        $this->growhit = $growhit;
 
         try
         {
@@ -58,19 +62,31 @@ class NewUserNotification extends Mailable
             $displayName = (string) $this->user->email;
         }
         $showBrandLine = $brand !== $appName;
-        $logoUrl = url(Helpers::logoAsset('light'));
+        $subject = '¡Hola, '.$displayName.'! · Activa tu acceso';
+        $shared = [
+            'user' => $this->user,
+            'team' => $this->team,
+            'resetUrl' => $this->resetUrl,
+            'brand' => $brand,
+            'displayName' => $displayName,
+            'showBrandLine' => $showBrandLine,
+            'appName' => $appName,
+        ];
 
-        return $this->subject('¡Hola, '.$displayName.'! · Activa tu acceso')
+        if ($this->growhit)
+        {
+            return $this->subject($subject)
+                ->from((string) config('mail.from.address'), 'Growhit Game')
+                ->view('emails.growhit-game-welcome')
+                ->with(array_merge(GrowhitGameMail::viewData(), $shared, [
+                    'notice' => 'El enlace caduca en unos 60 minutos. Si no pediste esto, ignorá este correo.',
+                ]));
+        }
+
+        return $this->subject($subject)
             ->view('emails.new-user-notification')
-            ->with([
-                'user' => $this->user,
-                'team' => $this->team,
-                'resetUrl' => $this->resetUrl,
-                'brand' => $brand,
-                'displayName' => $displayName,
-                'showBrandLine' => $showBrandLine,
-                'appName' => $appName,
-                'logoUrl' => $logoUrl,
+            ->with($shared + [
+                'logoUrl' => url(Helpers::logoAsset('light')),
             ]);
     }
 

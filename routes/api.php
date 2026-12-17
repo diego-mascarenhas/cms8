@@ -996,6 +996,13 @@ Route::middleware('auth.api')->group(function ()
             ->middleware('throttle:12,1')->name('api.growhit-game.whatsapp.send');
     });
 
+    Route::get('growhit-game/line', [\App\Http\Controllers\Api\GrowhitReceptionSetupController::class, 'line'])
+        ->middleware(\App\Http\Middleware\EnsureGrowhitWorkspace::class)->name('api.growhit-game.line');
+    Route::post('growhit-game/line', [\App\Http\Controllers\Api\GrowhitReceptionSetupController::class, 'connect'])
+        ->middleware([\App\Http\Middleware\EnsureGrowhitWorkspace::class, 'throttle:12,1'])->name('api.growhit-game.line.connect');
+    Route::post('growhit-game/mailbox', [\App\Http\Controllers\Api\GrowhitReceptionSetupController::class, 'mailbox'])
+        ->middleware([\App\Http\Middleware\EnsureGrowhitWorkspace::class, 'throttle:12,1'])->name('api.growhit-game.mailbox');
+
     Route::get('sections/{key}', [\App\Http\Controllers\Api\SectionListController::class, 'show'])
         ->name('api.sections.show');
 });
