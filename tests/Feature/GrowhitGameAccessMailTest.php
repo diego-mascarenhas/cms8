@@ -16,7 +16,7 @@ class GrowhitGameAccessMailTest extends TestCase
         $this->assertSame('¡Tocá para jugar! Tu oficina en Growhit Game te espera', $mail->subject);
         $this->assertSame('emails.growhit-game-access', $mail->view);
         $this->assertSame($link, $mail->viewData['link']);
-        $this->assertStringContainsString('growhit-logo-white.png', $mail->viewData['logoUrl']);
+        $this->assertStringContainsString('growhit-logo-white-hd.png', $mail->viewData['logoUrl']);
         $this->assertSame('https://play.growhit.net', $mail->viewData['gameUrl']);
         $this->assertStringContainsString('pixel-office.png', $mail->viewData['sprites']['office']);
 
@@ -29,7 +29,12 @@ class GrowhitGameAccessMailTest extends TestCase
         $this->assertStringContainsString('#ffda68', $html);
         $this->assertStringContainsString('#12203c', $html);
         $this->assertStringContainsString('pixel-office.png', $html);
-        $this->assertStringNotContainsString('Growhit <span style="color:#36f1cd;">Game</span>', $html);
+        $this->assertStringContainsString('Growhit Game · Tu empresa, jugable', $html);
+        $this->assertStringNotContainsString('Arcade · Oficina · Equipo', $html);
+        $this->assertStringNotContainsString('Si el botón no abre', $html);
+        $this->assertStringNotContainsString('logo-idoneo-email.png', $html);
+        $this->assertStringContainsString('logo-revision-alpha-red-white-email.png', $html);
+        $this->assertStringContainsString('© '.date('Y').' Growhit Game', $html);
         $this->assertStringContainsString($link, $html);
     }
 }

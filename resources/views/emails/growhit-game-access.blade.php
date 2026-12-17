@@ -26,17 +26,17 @@
                                 </tr>
                             </table>
                             <a href="{{ $gameUrl }}" style="text-decoration:none;">
-                                <img src="{{ $logoUrl }}" alt="Growhit Game" height="44" style="height:44px;width:auto;display:block;margin:0 auto;border:0;">
+                                <img src="{{ $logoUrl }}" alt="Growhit Game" width="246" height="48" style="width:246px;max-width:80%;height:auto;display:block;margin:0 auto;border:0;outline:none;-ms-interpolation-mode:bicubic;">
                             </a>
-                            <p style="margin:12px 0 0;font-size:12px;font-weight:700;letter-spacing:2.2px;text-transform:uppercase;color:#8c99b9;">
-                                Arcade · Oficina · Equipo
+                            <p style="margin:12px 0 0;font-size:12px;font-weight:700;letter-spacing:0.4px;color:#8c99b9;">
+                                Growhit Game · Tu empresa, jugable
                             </p>
                         </td>
                     </tr>
 
                     {{-- Office hero sprite --}}
                     <tr>
-                        <td align="center" style="padding:8px 20px 0;background:#0a1428;">
+                        <td align="center" style="padding:22px 20px 0;background:#0a1428;">
                             <img src="{{ $sprites['office'] }}" alt="Oficina Growhit" width="120" height="120" style="display:block;margin:0 auto;border:0;image-rendering:pixelated;">
                         </td>
                     </tr>
@@ -107,25 +107,20 @@
                     </tr>
 
                     <tr>
-                        <td style="padding:10px 16px 20px;background:#12203c;">
+                        <td align="center" style="padding:10px 16px 22px;background:#12203c;">
                             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                                 <tr>
                                     @foreach (array_reverse($bulbs) as $color)
-                                        <td align="center" style="padding:2px 0 12px;">
+                                        <td align="center" style="padding:2px 0 14px;">
                                             <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:{{ $color }};box-shadow:0 0 6px {{ $color }};font-size:0;line-height:0;">&nbsp;</span>
                                         </td>
                                     @endforeach
                                 </tr>
                             </table>
-                            <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#8c99b9;text-align:center;">
-                                Si el botón no abre, copiá y pegá este enlace:
+                            <p style="margin:0 0 12px;font-size:12px;line-height:1.4;color:#8c99b9;text-align:center;">
+                                © {{ date('Y') }} Growhit Game
                             </p>
-                            <p style="margin:0;font-size:12px;line-height:1.5;word-break:break-all;text-align:center;">
-                                <a href="{{ $link }}" style="color:#36f1cd;">{{ $link }}</a>
-                            </p>
-                            <p style="margin:16px 0 0;font-size:12px;color:#64748b;text-align:center;">
-                                Growhit Game · Tu empresa, jugable
-                            </p>
+                            <img src="{{ $footerLogos['revisionalpha'] }}" alt="REVISION ALPHA" height="30" style="height:30px;width:auto;display:block;margin:0 auto;border:0;">
                         </td>
                     </tr>
                 </table>

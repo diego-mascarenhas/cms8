@@ -37,7 +37,7 @@ class GrowhitGameAccess extends Notification implements ShouldBeEncrypted, Shoul
             ->from((string) config('mail.from.address'), 'Growhit Game')
             ->view('emails.growhit-game-access', [
                 'link' => $this->link,
-                'logoUrl' => asset('homes/growhit/img/growhit-logo-white.png'),
+                'logoUrl' => asset('homes/growhit/img/growhit-logo-white-hd.png'),
                 'gameUrl' => $gameUrl,
                 'sprites' => [
                     'star' => $sprite('star'),
@@ -46,6 +46,9 @@ class GrowhitGameAccess extends Notification implements ShouldBeEncrypted, Shoul
                     'projects' => $sprite('projects'),
                     'orders' => $sprite('orders'),
                     'credits' => $sprite('credits'),
+                ],
+                'footerLogos' => [
+                    'revisionalpha' => asset('homes/growhit/img/logo-revision-alpha-red-white-email.png'),
                 ],
             ]);
     }
