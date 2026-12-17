@@ -29,11 +29,24 @@ class GrowhitGameAccess extends Notification implements ShouldBeEncrypted, Shoul
      */
     public function toMail(object $notifiable): MailMessage
     {
+        $gameUrl = rtrim((string) config('growhit.game_url', 'https://play.growhit.net'), '/');
+        $sprite = static fn (string $name): string => asset('homes/growhit/img/game/pixel-'.$name.'.png');
+
         return (new MailMessage)
-            ->subject('Validá tu correo para jugar en Growhit')
-            ->greeting('¡Te esperamos en Growhit Game!')
-            ->line('Confirmá tu correo para continuar. Si sos nuevo, vas a elegir tu avatar y crear tu equipo.')
-            ->action('Validar mi correo', $this->link)
-            ->line('Este enlace vence en 30 minutos. Si no lo pediste, ignorá este mensaje.');
+            ->subject('¡Tocá para jugar! Tu oficina en Growhit Game te espera')
+            ->from((string) config('mail.from.address'), 'Growhit Game')
+            ->view('emails.growhit-game-access', [
+                'link' => $this->link,
+                'logoUrl' => asset('homes/growhit/img/growhit-logo-white.png'),
+                'gameUrl' => $gameUrl,
+                'sprites' => [
+                    'star' => $sprite('star'),
+                    'office' => $sprite('office'),
+                    'people' => $sprite('people'),
+                    'projects' => $sprite('projects'),
+                    'orders' => $sprite('orders'),
+                    'credits' => $sprite('credits'),
+                ],
+            ]);
     }
 }

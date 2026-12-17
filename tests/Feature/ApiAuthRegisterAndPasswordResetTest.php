@@ -52,8 +52,8 @@ class ApiAuthRegisterAndPasswordResetTest extends TestCase
         Notification::assertSentOnDemand(GrowhitGameAccess::class, function ($notice, $channels, $recipient) use (&$hash): bool
         {
             $this->assertSame('player@example.com', $recipient->routes['mail']);
-            $this->assertStringStartsWith('https://game.example.test/#registro=', $notice->link);
-            $hash = explode('#registro=', $notice->link)[1];
+            $this->assertStringStartsWith('https://game.example.test/?registro=', $notice->link);
+            $hash = explode('registro=', $notice->link)[1];
 
             return true;
         });

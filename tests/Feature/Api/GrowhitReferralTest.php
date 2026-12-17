@@ -112,7 +112,7 @@ class GrowhitReferralTest extends TestCase
         $hash = '';
         Notification::assertSentOnDemand(GrowhitGameAccess::class, function ($notice) use (&$hash): bool
         {
-            $hash = explode('#registro=', $notice->link)[1] ?? '';
+            $hash = explode('registro=', $notice->link)[1] ?? '';
 
             return $hash !== '';
         });

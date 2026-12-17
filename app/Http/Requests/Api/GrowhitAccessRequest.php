@@ -15,9 +15,15 @@ class GrowhitAccessRequest extends FormRequest
 
     public function rules(): array
     {
-        return $this->routeIs('game.verify')
-            ? ['hash' => self::HASH_RULES]
-            : ['email' => ['required', 'string', 'email:rfc', 'max:255']];
+        if ($this->routeIs('game.verify'))
+        {
+            return ['hash' => self::HASH_RULES];
+        }
+
+        return [
+            'email' => ['required', 'string', 'email:rfc', 'max:255'],
+            'game_url' => ['nullable', 'string', 'url:http,https', 'max:255'],
+        ];
     }
 
     public function messages(): array
@@ -26,6 +32,7 @@ class GrowhitAccessRequest extends FormRequest
             'email.required' => 'Ingresá tu correo.',
             'email.email' => 'Ingresá un correo válido.',
             'hash.regex' => 'Solicitá un nuevo enlace.',
+            'game_url.url' => 'La URL del juego no es válida.',
         ];
     }
 }

@@ -85,14 +85,14 @@ class AuthController extends Controller
 
     public function gameLead(GrowhitAccessRequest $request, GrowhitPlayerRegistration $players): JsonResponse
     {
-        $players->capture($request->validated('email'));
+        $players->capture($request->validated('email'), null, $request->validated('game_url'));
 
         return response()->json(['success' => true], 202);
     }
 
     public function gameRecommend(GrowhitAccessRequest $request, GrowhitPlayerRegistration $players): JsonResponse
     {
-        $players->recommend($request->user(), $request->validated('email'));
+        $players->recommend($request->user(), $request->validated('email'), $request->validated('game_url'));
 
         return response()->json([
             'success' => true,

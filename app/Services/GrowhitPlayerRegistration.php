@@ -25,7 +25,7 @@ class GrowhitPlayerRegistration
         private GameExperienceService $experience,
     ) {}
 
-    public function capture(string $email, ?int $referrerId = null): void
+    public function capture(string $email, ?int $referrerId = null, ?string $gameUrl = null): void
     {
         $email = Str::lower(trim($email));
         $team = Team::query()->find(config('growhit.lead_team_id'));
@@ -55,8 +55,8 @@ class GrowhitPlayerRegistration
                 $payload['referrerId'] = $referrerId;
             }
             Cache::put($this->linkKey($hash), $payload, now()->addMinutes(30));
-            $link = rtrim(config('growhit.game_url'), '/').'/#registro='.$hash;
-            Notification::route('mail', $email)->notify(new GrowhitGameAccess($link));
+            $link = $this->accessLink($hash, $gameUrl);
+            Notification::route('mail', $email)->notifyNow(new GrowhitGameAccess($link));
         } catch (\Throwable $error)
         {
             Cache::forget($cooldown);
@@ -64,11 +64,35 @@ class GrowhitPlayerRegistration
         }
     }
 
-    public function recommend(User $referrer, string $email): void
+    public function recommend(User $referrer, string $email, ?string $gameUrl = null): void
     {
         $email = Str::lower(trim($email));
         abort_if($email === Str::lower((string) $referrer->email), 422, 'No podés recomendarte a vos mismo.');
-        $this->capture($email, $referrer->id);
+        $this->capture($email, $referrer->id, $gameUrl);
+    }
+
+    /** Build an email-safe invite URL that opens the same game origin that requested the link. */
+    private function accessLink(string $hash, ?string $gameUrl = null): string
+    {
+        $fallback = rtrim((string) config('growhit.game_url', 'https://play.growhit.net'), '/');
+        $candidate = rtrim((string) ($gameUrl ?: $fallback), '/');
+        $allowed = collect(config('frontend_apps.brands.growhit.urls', []))
+            ->filter(fn ($url) => is_string($url) && $url !== '')
+            ->map(fn (string $url) => rtrim($url, '/'))
+            ->push($fallback)
+            ->unique();
+
+        $origin = $allowed->contains($candidate) ? $candidate : $fallback;
+        if (! $allowed->contains($candidate) && app()->environment('local', 'testing'))
+        {
+            $host = parse_url($candidate, PHP_URL_HOST) ?: '';
+            if (str_ends_with($host, '.test') || in_array($host, ['localhost', '127.0.0.1'], true))
+            {
+                $origin = $candidate;
+            }
+        }
+
+        return $origin.'/?registro='.$hash;
     }
 
     private function linkKey(string $hash): string
