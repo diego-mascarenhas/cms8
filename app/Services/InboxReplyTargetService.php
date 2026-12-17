@@ -80,12 +80,16 @@ class InboxReplyTargetService
         }
 
         $teamNumber = preg_replace('/[^0-9]/', '', (string) $team->getWhatsAppFrom()) ?: '';
+        $candidates = $this->phoneCandidates($phone);
         $message = Conversation::query()
             ->where('channel', self::CHANNEL_WHATSAPP)
             ->where('direction', 'inbound')
-            ->where(function ($query) use ($phone)
+            ->where(function ($query) use ($candidates)
             {
-                $query->where('from', $phone)->orWhere('from', 'like', $phone.':%');
+                foreach ($candidates as $candidate)
+                {
+                    $query->orWhere('from', $candidate)->orWhere('from', 'like', $candidate.':%');
+                }
             })
             ->when($teamNumber !== '', function ($query) use ($teamNumber)
             {
@@ -162,6 +166,26 @@ class InboxReplyTargetService
         $sessionKey = trim((string) $sessionKey);
 
         return $sessionKey !== '' ? $sessionKey : null;
+    }
+
+    /**
+     * Spanish numbers are stored with or without the 34 prefix.
+     *
+     * @return list<string>
+     */
+    private function phoneCandidates(string $phone): array
+    {
+        $candidates = [$phone];
+        if (strlen($phone) === 11 && str_starts_with($phone, '34'))
+        {
+            $candidates[] = substr($phone, -9);
+        }
+        if (strlen($phone) === 9)
+        {
+            $candidates[] = '34'.$phone;
+        }
+
+        return $candidates;
     }
 
     /**

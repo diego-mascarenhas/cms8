@@ -494,6 +494,29 @@ class GrowhitGameApiTest extends TestCase
         $this->postJson($send, $body)->assertConflict();
     }
 
+    public function test_whatsapp_thread_includes_the_same_spanish_line_without_the_country_code(): void
+    {
+        $user = $this->manager();
+        $team = $user->currentTeam;
+        $team->setSetting(WhatsAppDriver::SETTING_KEY, WhatsAppDriver::TWILIO);
+        $team->setSetting('whatsapp_from', '34999000111');
+        Conversation::query()->create([
+            'from' => '600111222',
+            'to' => '34999000111',
+            'channel' => 'whatsapp',
+            'body' => 'Hola Leticia',
+            'message_sid' => 'short-inbound',
+            'direction' => 'inbound',
+            'status' => 'received',
+        ]);
+        $query = '?gameUser='.$user->id.'&gameTeam='.$team->id;
+
+        $this->postJson('/api/growhit-game/operations/whatsapp/open/34600111222'.$query, ['confirmed' => true])
+            ->assertOk()
+            ->assertJsonPath('messages.0.body', 'Hola Leticia')
+            ->assertJsonPath('reply_target.channel', 'whatsapp');
+    }
+
     public function test_ticket_replies_require_confirmation_and_cannot_cross_teams(): void
     {
         Mail::fake();
