@@ -23,6 +23,7 @@ use App\Models\Source;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Services\AstralChartService;
+use App\Services\GameExperienceService;
 use App\Services\MessageDeliveryDispatcher;
 use App\Support\NewUserWelcomeEmailNotifier;
 use App\Support\SearchNormalizer;
@@ -145,6 +146,17 @@ class ContactController extends Controller
         $contactData['phone'] = $request->phone ?: null;
 
         $contact = Contact::create($contactData);
+
+        $leadStatusId = ContactStatus::query()->where('name', 'Lead')->value('id');
+        if ($leadStatusId && (int) $contact->status_id === (int) $leadStatusId)
+        {
+            app(GameExperienceService::class)->award(
+                (int) $contact->team_id,
+                (int) auth()->id(),
+                'lead_created',
+                'contact:'.$contact->id,
+            );
+        }
 
         // Sync categories
         $categoryIds = [];
@@ -569,9 +581,9 @@ class ContactController extends Controller
 
         $contactTickets = $this->contactTickets($data);
 
-        if (! $data->trashed() && ! app()->runningUnitTests())
+        if (! $data->trashed())
         {
-            $data->refreshWhatsAppAvatar();
+            FetchWhatsAppProfilePhotoJob::dispatchForContact($data);
         }
 
         $mergedInto = null;
@@ -723,6 +735,7 @@ class ContactController extends Controller
         $data = $request->validated();
         $contactData = $data['contact'];
 
+        $previousResponsibleId = (int) ($contact->responsible_id ?? 0);
         if (auth()->user()->can('assignAdvisor', $contact))
         {
             $contactData['responsible_id'] = $request->responsible_id;
@@ -732,6 +745,16 @@ class ContactController extends Controller
 
         $contact = Contact::with(['user.roles', 'user.currentTeam.settings'])->findOrFail($id);
         $contact->update($contactData);
+        $advisorId = (int) ($contact->responsible_id ?? 0);
+        if ($advisorId > 0 && $advisorId !== $previousResponsibleId)
+        {
+            app(GameExperienceService::class)->award(
+                (int) $contact->team_id,
+                $advisorId,
+                'client_advisor',
+                'contact:'.$contact->id,
+            );
+        }
         FetchWhatsAppProfilePhotoJob::dispatchForContact($contact->fresh() ?? $contact);
 
         // Sync enterprise relationship (many-to-many)

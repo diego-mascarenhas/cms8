@@ -333,16 +333,13 @@ class Contact extends Model implements HasMedia
         return array_values(array_unique($candidates));
     }
 
-    /**
-     * Fetch the WhatsApp profile photo when this team uses the local gateway and none is stored yet.
-     */
-    public function refreshWhatsAppAvatar(): void
+    public function whatsAppAvatarPhoneToFetch(): ?string
     {
         $candidates = $this->whatsAppDigitCandidates();
         $teamId = (int) ($this->team_id ?? 0);
         if ($candidates === [] || $teamId < 1)
         {
-            return;
+            return null;
         }
 
         $store = app(WhatsAppProfilePhotoStore::class);
@@ -350,20 +347,30 @@ class Contact extends Model implements HasMedia
         {
             if ($store->isFresh($teamId, $digits))
             {
-                return;
+                return null;
             }
         }
 
-        $digits = $candidates[0];
         foreach ($candidates as $candidate)
         {
             if (str_starts_with($candidate, '549'))
             {
-                $digits = $candidate;
-                break;
+                return $candidate;
             }
         }
 
+        return $candidates[0];
+    }
+
+    public function refreshWhatsAppAvatar(): void
+    {
+        $digits = $this->whatsAppAvatarPhoneToFetch();
+        if ($digits === null)
+        {
+            return;
+        }
+
+        $teamId = (int) $this->team_id;
         $team = Team::withoutGlobalScopes()->find($teamId);
         $baseUrl = $team?->getWhatsAppServiceBaseUrl() ?? '';
         if ($team === null || ! $team->usesLocalWhatsApp() || $baseUrl === '')
@@ -377,7 +384,7 @@ class Contact extends Model implements HasMedia
             $teamId,
         );
 
-        $store->hydrateFromGateway($gateway, $teamId, [$digits]);
+        app(WhatsAppProfilePhotoStore::class)->hydrateFromGateway($gateway, $teamId, [$digits]);
     }
 
     /**

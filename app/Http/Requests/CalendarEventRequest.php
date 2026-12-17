@@ -3,11 +3,14 @@
 namespace App\Http\Requests;
 
 use App\Models\CalendarEvent;
+use App\Support\MeetRoomLink;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\ValidationException;
 
 class CalendarEventRequest extends FormRequest
 {
+    private ?string $draftRoom = null;
+
     public function authorize(): bool
     {
         $user = $this->user();
@@ -48,7 +51,11 @@ class CalendarEventRequest extends FormRequest
         $url = $this->validated('url', $event?->url);
         if ($url !== $event?->url && preg_match('/#(?:calendar|guest)\./i', rawurldecode((string) $url)))
         {
-            throw ValidationException::withMessages(['url' => 'No podés reutilizar un enlace de sala gestionada.']);
+            $this->draftRoom = MeetRoomLink::draftRoom($this->user(), $url);
+            if (! $this->draftRoom || ! $this->canUseObjectives())
+            {
+                throw ValidationException::withMessages(['url' => 'Elegí un horario y usá «Crear sala» para generar un enlace nuevo.']);
+            }
         }
 
         if ($this->validated('meeting_objectives') && ! $this->canUseObjectives())
@@ -59,12 +66,19 @@ class CalendarEventRequest extends FormRequest
         }
     }
 
+    public function draftRoom(): ?string
+    {
+        return $this->draftRoom;
+    }
+
     public function canUseObjectives(): bool
     {
         $event = $this->route('event');
+        $url = $this->validated('url', $event?->url);
+        $keepsRoom = $event ? $event->meeting_room && $url === $event->url : blank($url);
 
         return ! $this->boolean('all_day', $event?->all_day ?? false)
-            && ($event ? $event->meeting_room && $this->validated('url', $event->url) === $event->url : blank($this->validated('url')))
+            && ($this->draftRoom !== null || $keepsRoom)
             && CalendarEvent::supportsManagedMeetings($this->user()->currentTeam);
     }
 

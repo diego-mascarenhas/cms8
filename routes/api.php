@@ -240,6 +240,9 @@ Route::group(['prefix' => 'auth'], function ()
     Route::post('login', [AuthController::class, 'login']);
     Route::post('google', [AuthController::class, 'loginWithGoogle'])->middleware('throttle:10,1');
     Route::post('register', [AuthController::class, 'register'])->middleware('throttle:auth-register');
+    Route::post('game-lead', [AuthController::class, 'gameLead'])->middleware('throttle:6,1');
+    Route::post('verify-game', [AuthController::class, 'verifyGame'])->middleware('throttle:30,1')->name('game.verify');
+    Route::post('register-game', [AuthController::class, 'registerGame'])->middleware('throttle:auth-register');
     Route::post('forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:6,1');
     Route::post('reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:6,1');
     Route::post('login-token', [AuthController::class, 'loginWithSignedToken'])->middleware('throttle:6,1');
@@ -249,6 +252,7 @@ Route::group(['prefix' => 'auth'], function ()
     {
         Route::post('logout', [AuthController::class, 'logout']);
         Route::get('user', [AuthController::class, 'user']);
+        Route::post('game-recommend', [AuthController::class, 'gameRecommend'])->middleware('throttle:6,1');
         Route::get('teams', [AuthController::class, 'teams'])->name('api.auth.teams');
         Route::put('current-team', [AuthController::class, 'switchCurrentTeam'])->name('api.auth.current-team.update');
         Route::put('profile', [AuthController::class, 'updateProfile'])->name('api.auth.profile.update');
@@ -884,6 +888,8 @@ Route::middleware('auth.api')->group(function ()
         ->name('api.growhit-game.show');
     Route::get('growhit-game/member', [\App\Http\Controllers\Api\GrowhitGameController::class, 'member'])
         ->name('api.growhit-game.member');
+    Route::get('growhit-game/experience', \App\Http\Controllers\Api\GameExperienceController::class)
+        ->middleware('throttle:60,1')->name('api.growhit-game.experience');
     Route::get('growhit-game/credits', [\App\Http\Controllers\Api\GrowhitCreditController::class, 'show'])
         ->name('api.growhit-game.credits');
     Route::post('growhit-game/credits', [\App\Http\Controllers\Api\GrowhitCreditController::class, 'checkout'])
@@ -894,6 +900,8 @@ Route::middleware('auth.api')->group(function ()
         ->middleware('throttle:30,1')->name('api.growhit-game.departments');
     Route::post('growhit-game/assignments', \App\Http\Controllers\Api\GrowhitAssignmentController::class)
         ->middleware('throttle:30,1')->name('api.growhit-game.assignments');
+    Route::post('growhit-game/invite-teammate', [\App\Http\Controllers\Api\GrowhitGameController::class, 'inviteTeammate'])
+        ->middleware('throttle:6,1')->name('api.growhit-game.invite-teammate');
     Route::get('growhit-game/agents', \App\Http\Controllers\Api\GrowhitAgentController::class)
         ->name('api.growhit-game.agents');
     Route::post('growhit-game/agents', \App\Http\Controllers\Api\GrowhitAgentController::class)
@@ -971,9 +979,17 @@ Route::middleware('auth.api')->group(function ()
             ->middleware('throttle:12,1')->name('api.growhit-game.mailer');
         Route::get('inbox', \App\Http\Controllers\Api\GrowhitInboxController::class);
         Route::get('emails', [MailInboxController::class, 'index'])->name('api.growhit-game.emails');
+        Route::post('emails/{id}/response', [MailInboxController::class, 'reply'])
+            ->whereNumber('id')->middleware('throttle:12,1')->name('api.growhit-game.emails.reply');
+        Route::post('emails/{id}/suggest', \App\Http\Controllers\Api\GameReplySuggestionController::class)
+            ->whereNumber('id')->middleware('throttle:6,1')->name('api.growhit-game.emails.suggest');
         Route::get('tickets', [ApiTicketController::class, 'index']);
         Route::get('tickets/{id}', [ApiTicketController::class, 'show'])->whereNumber('id');
         Route::post('tickets/{id}/response', [ApiTicketController::class, 'addResponse'])->whereNumber('id')->middleware('throttle:12,1');
+        Route::post('tickets/{id}/suggest', \App\Http\Controllers\Api\GameReplySuggestionController::class)
+            ->whereNumber('id')->middleware('throttle:6,1')->name('api.growhit-game.tickets.suggest');
+        Route::post('whatsapp/suggest', \App\Http\Controllers\Api\GameReplySuggestionController::class)
+            ->middleware('throttle:6,1')->name('api.growhit-game.whatsapp.suggest');
         Route::get('whatsapp', [ChatController::class, 'getChatList']);
         Route::post('whatsapp/open/{phone}', [ChatController::class, 'getMessages'])->whereNumber('phone');
         Route::post('whatsapp/send', [ChatController::class, 'sendMessage'])

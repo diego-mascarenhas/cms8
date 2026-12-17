@@ -36,10 +36,15 @@ class GrowhitAvatarRequest extends FormRequest
             return $scope;
         }
 
+        return $scope + self::avatarRules();
+    }
+
+    public static function avatarRules(bool $required = false): array
+    {
         $color = ['required_unless:avatar,null', 'string', 'regex:/\A#[0-9a-fA-F]{6}\z/'];
 
-        return $scope + [
-            'avatar' => ['present', 'nullable', 'array:pixels,hair,shirt,style,accessory'],
+        return [
+            'avatar' => ['present', $required ? 'required' : 'nullable', 'array:pixels,hair,shirt,style,accessory'],
             'avatar.hair' => $color,
             'avatar.shirt' => $color,
             'avatar.style' => ['required_unless:avatar,null', 'string', 'in:original,short,long,bun,bald'],

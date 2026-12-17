@@ -255,8 +255,14 @@
               @endphp
               @if($managedMeetings ?? false)
               <input type="url" class="form-control" id="eventURL" name="eventURL" placeholder="Enlace externo (opcional)" />
-              <a class="btn btn-sm btn-label-secondary mt-2 d-none" id="eventManagedMeetOpen" target="_blank" rel="noopener noreferrer">Abrir sala</a>
-              <small class="text-muted d-block mt-2" id="eventMeetingHint"></small>
+              <div class="d-flex flex-wrap gap-2 mt-2">
+                <button type="button" class="btn btn-sm btn-label-primary" id="eventMeetRoom"
+                        data-url="{{ route('app-calendar-meeting-room') }}" aria-describedby="eventMeetingHint">
+                  <i class="ti ti-video me-1" aria-hidden="true"></i><span>Crear sala</span>
+                </button>
+                <a class="btn btn-sm btn-label-secondary d-none" id="eventManagedMeetOpen" target="_blank" rel="noopener noreferrer">Abrir sala</a>
+              </div>
+              <small class="text-muted d-block mt-2" id="eventMeetingHint" role="status"></small>
               @else
               <input type="url" class="form-control" id="eventURL" name="eventURL" placeholder="{{ $meetBase !== '' ? $meetBase.'/sala' : '' }}" />
               <div class="d-flex flex-wrap gap-2 mt-2">

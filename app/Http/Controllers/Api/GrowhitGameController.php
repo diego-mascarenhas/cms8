@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Middleware\EnsureGrowhitWorkspace;
 use App\Http\Requests\Api\GrowhitChatRequest;
 use App\Http\Requests\Api\GrowhitDepartmentRequest;
+use App\Http\Requests\Api\GrowhitTeammateInviteRequest;
 use App\Http\Requests\Api\SaveGrowhitSimulationRequest;
 use App\Http\Requests\Api\UpdateGrowhitTaskStatusRequest;
 use App\Models\Contact;
@@ -24,7 +25,9 @@ use App\Models\TeamSnapshot;
 use App\Models\User;
 use App\Policies\ClientPolicy;
 use App\Policies\ProjectPolicy;
+use App\Services\GameExperienceService;
 use App\Services\GrowhitDepartmentService;
+use App\Services\GrowhitPlayerRegistration;
 use App\Services\PaidAds\PaidAdCampaignApiService;
 use App\Services\TeamSnapshotService;
 use App\Support\AssignableTeamUsers;
@@ -39,6 +42,24 @@ class GrowhitGameController extends Controller
         private readonly TeamSnapshotService $snapshots,
         private readonly GrowhitDepartmentService $departments,
     ) {}
+
+    public function inviteTeammate(GrowhitTeammateInviteRequest $request, GrowhitPlayerRegistration $players): JsonResponse
+    {
+        $user = $request->user();
+        $team = EnsureGrowhitWorkspace::activeTeam($user);
+        abort_unless($request->integer('teamId') === (int) $team->id && $request->integer('userId') === (int) $user->id, 409);
+
+        $players->inviteTeammate(
+            $user,
+            $request->validated('email'),
+            $request->integer('departmentId'),
+            $request->validated('title'),
+            (float) $request->validated('hours'),
+            $request->validated('game_url'),
+        );
+
+        return response()->json(['success' => true], 202);
+    }
 
     public function show(Request $request): JsonResponse
     {
@@ -188,6 +209,15 @@ class GrowhitGameController extends Controller
             abort_unless((int) $task->status_id === $request->integer('previousStatusId'), 409);
             $status = TaskStatus::query()->findOrFail($request->integer('statusId'));
             $task->update(['status_id' => $status->id]);
+            if (strcasecmp((string) $status->name, 'DONE') === 0)
+            {
+                app(GameExperienceService::class)->award(
+                    (int) $team->id,
+                    (int) $user->id,
+                    'task_completed',
+                    'task:'.$task->id,
+                );
+            }
 
             return response()->json([
                 'id' => $task->id,

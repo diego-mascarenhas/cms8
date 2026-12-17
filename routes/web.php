@@ -1403,6 +1403,8 @@ Route::get('/today', function ()
 Route::middleware(['auth'])->prefix('app')->group(function ()
 {
     Route::get('/calendar', [Calendar::class, 'index'])->name('app-calendar');
+    Route::post('/calendar/meeting-room', [Calendar::class, 'draftRoom'])
+        ->middleware('throttle:12,1,calendar-meeting-room-')->name('app-calendar-meeting-room');
     Route::post('/calendar/meeting-objectives', [Calendar::class, 'generateObjectives'])
         ->middleware('throttle:12,1,calendar-meeting-objectives-')->name('app-calendar-meeting-objectives');
     Route::get('/calendar/events', [Calendar::class, 'events'])->name('app-calendar-events');

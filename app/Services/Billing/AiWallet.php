@@ -128,6 +128,16 @@ class AiWallet
         $this->credit($teamId, 'stripe:'.$sessionId, 0, $credits);
     }
 
+    /** Grant bonus (non-purchased) credits once per reference. */
+    public function grantBonus(int $teamId, int $credits, string $reference, ?int $actorId = null): void
+    {
+        if ($credits <= 0 || $reference === '')
+        {
+            throw new InvalidArgumentException('Invalid bonus grant.');
+        }
+        $this->credit($teamId, $reference, $credits, 0, null, $actorId);
+    }
+
     public function ensureMonthlyFree(int $teamId): void
     {
         $this->db()->transaction(function () use ($teamId): void
@@ -259,7 +269,8 @@ class AiWallet
             return;
         }
         $reference = $kind.':'.$log->getKey();
-        $this->db()->transaction(function () use ($teamId, $reference, $kind, $at, $amount, $invoice, $correction): void
+        $actorId = $log instanceof TokenUsageLog ? ($log->billed_usage['actor_id'] ?? null) : null;
+        $this->db()->transaction(function () use ($teamId, $reference, $kind, $at, $amount, $invoice, $correction, $actorId): void
         {
             $query = $this->db()->table('token_wallets')->where('team_id', $teamId);
             $wallet = $query->lockForUpdate()->first();
@@ -281,6 +292,7 @@ class AiWallet
             $query->update(['bonus' => $wallet->bonus - $bonus, 'paid' => $wallet->paid - $paid]);
             $this->db()->table('token_wallet_entries')->updateOrInsert(['reference' => $reference], [
                 'team_id' => $teamId, 'mode' => $wallet->mode, 'kind' => $kind,
+                'actor_id' => $prior->actor_id ?? $actorId,
                 'bonus' => -$bonus, 'paid' => -$paid, 'covered' => $covered, 'used_at' => $at, 'created_at' => $prior->created_at ?? now(),
             ]);
         }, 3);

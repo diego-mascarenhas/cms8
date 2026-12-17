@@ -5,6 +5,7 @@ namespace Tests\Feature\Api;
 use App\Contracts\WhatsAppGateway;
 use App\Enums\GrowhitDepartmentKey;
 use App\Jobs\RunGrowhitAgent;
+use App\Models\Attendance;
 use App\Models\Brand;
 use App\Models\CalendarEvent;
 use App\Models\Contact;
@@ -27,7 +28,9 @@ use App\Models\TaskBoard;
 use App\Models\TaskStatus;
 use App\Models\TeamSnapshot;
 use App\Models\Ticket;
+use App\Models\TokenUsageLog;
 use App\Models\User;
+use App\Services\Billing\AiWallet;
 use App\Services\GrowhitMailerService;
 use App\Services\InboxReplyTargetService;
 use App\Services\Mail\MailerNewsGenerationService;
@@ -45,10 +48,15 @@ use Database\Seeders\OpportunityStageSeeder;
 use Database\Seeders\ProjectStatusSeeder;
 use Database\Seeders\TaskStatusSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Laravel\Ai\AnonymousAgent;
+use Laravel\Ai\Responses\Data\Meta;
+use Laravel\Ai\Responses\Data\Usage;
+use Laravel\Ai\Responses\TextResponse;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -334,6 +342,114 @@ class GrowhitGameApiTest extends TestCase
             $this->assertSame(200, $response->status(), $key.': '.substr($response->getContent(), 0, 350));
             $response->assertJsonStructure(['data']);
         }
+    }
+
+    public function test_suggestions_debit_the_requesting_players_team_without_sending_or_awarding_xp(): void
+    {
+        config(['services.stripe.growhit_credits.monthly_free' => 0]);
+        $user = $this->manager();
+        $team = $user->currentTeam;
+        $team->setSetting(WhatsAppDriver::SETTING_KEY, WhatsAppDriver::TWILIO);
+        $team->setSetting('whatsapp_from', '34999000111');
+        $gateway = $this->createMock(WhatsAppGateway::class);
+        $gateway->expects($this->never())->method('sendMessage');
+        $this->app->instance(WhatsAppGateway::class, $gateway);
+        $this->app->instance(UserResolverService::class, $this->createMock(UserResolverService::class));
+        $wallet = app(AiWallet::class);
+        $wallet->configure($team->id, 'prepaid', 0, $user->id, 'start');
+        $query = '?gameUser='.$user->id.'&gameTeam='.$team->id;
+        $url = '/api/growhit-game/operations/whatsapp/suggest'.$query;
+        $body = ['to' => '34600111222', 'confirmed' => true, 'draft' => 'Hola', 'actor_id' => 999];
+        $this->postJson($url, $body)->assertForbidden();
+        Conversation::query()->create([
+            'from' => $body['to'], 'to' => '34999000111', 'channel' => 'whatsapp',
+            'body' => '¿Abren hoy?', 'message_sid' => 'game-inbound', 'direction' => 'inbound', 'status' => 'received',
+        ]);
+        $this->postJson($url, $body)->assertStatus(402);
+        $wallet->purchase($team->id, 100, 'cs_game_suggest');
+        AnonymousAgent::fake([function (string $prompt): TextResponse
+        {
+            $this->assertStringContainsString('¿Abren hoy?', $prompt);
+            $this->assertStringContainsString('Hola', $prompt);
+
+            return new TextResponse('¿Para qué horario?', new Usage(1000, 100), new Meta('openai', 'gpt-4o-mini'));
+        }]);
+        $this->postJson($url, $body)->assertOk()->assertExactJson(['suggestion' => '¿Para qué horario?']);
+        $log = TokenUsageLog::query()->where('service', 'GameReplySuggestion')->sole();
+        $this->assertSame($user->id, $log->billed_usage['actor_id']);
+        $this->assertDatabaseHas('token_wallet_entries', ['actor_id' => $user->id, 'team_id' => $team->id, 'reference' => 'tokens:'.$log->id]);
+        $this->assertLessThan(100, $wallet->summary($team->id)['balance']);
+        $this->assertDatabaseCount('game_experiences', 0);
+    }
+
+    public function test_email_reply_and_suggestion_use_only_a_visible_original_and_credit_the_sender(): void
+    {
+        config(['mail.default' => 'array']);
+        $user = $this->manager();
+        $team = $user->currentTeam;
+        $peer = $this->teammate($user);
+        $box = Mailbox::factory()->create(['team_id' => $team->id]);
+        $private = Mailbox::factory()->create(['team_id' => $team->id, 'user_id' => $peer->id]);
+        $mail = Email::factory()->create([
+            'team_id' => $team->id, 'mailbox_id' => $box->id,
+            'from_address' => 'Ana <ana@example.org>', 'subject' => 'Consulta',
+            'message_id' => '<original@example.org>', 'message_date' => now()->subMinute(),
+            'body_text' => '¿Tienen stock?',
+        ]);
+        $hidden = Email::factory()->create(['team_id' => $team->id, 'mailbox_id' => $private->id]);
+        $base = '/api/growhit-game/operations/emails';
+        $query = "?gameUser={$user->id}&gameTeam={$team->id}";
+        $body = ['confirmed' => true, 'message' => 'Gracias'];
+        $reply = "{$base}/{$mail->id}/response{$query}";
+        $this->getJson($base.$query)->assertOk()->assertJsonPath('data.0.reply_address', 'ana@example.org');
+        $this->postJson("{$base}/{$hidden->id}/response{$query}", $body)->assertNotFound();
+        $this->postJson("{$base}/{$hidden->id}/suggest{$query}", ['confirmed' => true])->assertNotFound();
+        $this->postJson($reply, ['to' => 'other@example.org'] + $body)->assertUnprocessable();
+        $this->postJson($reply, ['message' => ' '] + $body)->assertUnprocessable();
+        AnonymousAgent::fake([function (string $prompt): TextResponse
+        {
+            $this->assertStringContainsString('¿Tienen stock?', $prompt);
+
+            return new TextResponse('Lo consulto.', new Usage(200, 20), new Meta('openai', 'gpt-4o-mini'));
+        }]);
+        $this->postJson("{$base}/{$mail->id}/suggest{$query}", ['confirmed' => true])
+            ->assertOk()->assertJsonPath('suggestion', 'Lo consulto.');
+        $this->assertDatabaseCount('game_experiences', 0);
+        $this->assertSame($user->id, TokenUsageLog::query()->where('service', 'GameReplySuggestion')->sole()->billed_usage['actor_id']);
+        $outgoing = [];
+        Event::listen(MessageSending::class, function (MessageSending $event) use (&$outgoing): void
+        {
+            $outgoing[] = $event->message;
+        });
+        $this->postJson($reply, $body)->assertOk()->assertJsonPath('success', true);
+        $this->assertCount(1, $outgoing);
+        $this->assertSame('ana@example.org', $outgoing[0]->getTo()[0]->getAddress());
+        $this->assertSame('Re: Consulta', $outgoing[0]->getSubject());
+        $this->assertSame('<original@example.org>', $outgoing[0]->getHeaders()->get('In-Reply-To')->getBodyAsString());
+        $this->assertDatabaseHas('game_experiences', [
+            'user_id' => $user->id, 'team_id' => $team->id, 'action' => 'email_reply', 'subject' => 'email:'.$mail->id, 'xp' => 15,
+        ]);
+    }
+
+    public function test_ticket_suggestions_exclude_internal_notes_and_do_not_publish(): void
+    {
+        $user = $this->manager();
+        $team = $user->currentTeam;
+        $ticket = Ticket::factory()->open()->create(['team_id' => $team->id, 'user_id' => $user->id]);
+        $ticket->responses()->create(['user_id' => $user->id, 'is_internal_note' => true, 'message' => 'Private note']);
+        $ticket->responses()->create(['user_id' => $user->id, 'is_internal_note' => false, 'message' => 'Visible message']);
+        AnonymousAgent::fake([function (string $prompt): TextResponse
+        {
+            $this->assertStringNotContainsString('Private note', $prompt);
+            $this->assertStringContainsString('Visible message', $prompt);
+
+            return new TextResponse('Hola', new Usage(500, 50), new Meta('openai', 'gpt-4o-mini'));
+        }]);
+        $url = "/api/growhit-game/operations/tickets/{$ticket->id}/suggest?gameUser={$user->id}&gameTeam={$team->id}";
+        $this->postJson($url, ['confirmed' => true])->assertOk()->assertJsonPath('suggestion', 'Hola');
+        $this->assertSame(2, $ticket->responses()->count());
+        $ticket->update(['status' => 'closed']);
+        $this->postJson($url, ['confirmed' => true])->assertConflict();
     }
 
     public function test_whatsapp_replies_require_a_team_thread_and_explicit_confirmation(): void
@@ -633,6 +749,67 @@ class GrowhitGameApiTest extends TestCase
         $this->getJson($url.'?'.http_build_query(['userId' => $client->id] + $scope))->assertForbidden();
     }
 
+    public function test_workday_uses_only_the_current_players_schedule_and_excludes_breaks(): void
+    {
+        $owner = $this->manager();
+        $peer = $this->teammate($owner, 'collaborator');
+        config(['organization.revision_alpha_team_id' => $owner->current_team_id]);
+        $owner->forceFill(['name' => 'Diego'])->save();
+        $peer->forceFill(['name' => 'Leticia'])->save();
+        $url = '/api/growhit-game/presence?teamId='.$owner->current_team_id.'&userId=';
+        $this->travelTo(now('Europe/Madrid')->setDate(2026, 12, 16)->setTime(13, 30));
+        $this->getJson($url.$owner->id)->assertOk()->assertJsonPath('workday.state', 'paused')
+            ->assertJsonPath('workday.totalSeconds', 19800)->assertJsonPath('workday.remainingSeconds', 7200)
+            ->assertJsonPath('workday.activeSeconds', 0)->assertJsonMissingPath('people.0.workday');
+        $this->travel(1)->hour();
+        $this->getJson($url.$owner->id)->assertOk()->assertJsonPath('workday.remainingSeconds', 5400);
+        $this->travel(2)->hours();
+        $this->getJson($url.$owner->id)->assertOk()->assertJsonPath('workday.state', 'finished')
+            ->assertJsonPath('workday.remainingSeconds', 0);
+
+        Auth::forgetGuards();
+        $this->withToken($peer->createToken('game-test')->plainTextToken);
+        $this->patchJson($url.$peer->id, ['presence' => 'office'])->assertOk()->assertJsonPath('workday.state', 'upcoming')
+            ->assertJsonPath('workday.remainingSeconds', 18000);
+        $this->travel(3)->hours();
+        $this->getJson($url.$peer->id)->assertOk()->assertJsonPath('workday.remainingSeconds', 14400);
+    }
+
+    public function test_workday_uses_the_players_timezone_and_weekend_schedule(): void
+    {
+        $owner = $this->manager();
+        $owner->forceFill(['name' => 'Germán'])->save();
+        config(['organization.revision_alpha_team_id' => $owner->current_team_id, 'calendar.wall_clock_timezone' => 'Europe/Madrid']);
+        $this->travelTo(now('Europe/Madrid')->setDate(2026, 12, 19)->setTime(16, 0));
+        $url = '/api/growhit-game/presence?teamId='.$owner->current_team_id.'&userId='.$owner->id;
+        $this->getJson($url)->assertOk()->assertJsonPath('zone', 'Europe/Madrid')
+            ->assertJsonPath('workday.state', 'active')->assertJsonPath('workday.remainingSeconds', 18000);
+        config(['organization.revision_alpha_team_id' => 0]);
+        $this->getJson($url)->assertOk()->assertJsonPath('workday.state', 'off');
+    }
+
+    public function test_workday_respects_local_weekdays_attendance_pauses_and_a_new_day(): void
+    {
+        $this->seed([ContactStatusSeeder::class, CountrySeeder::class, LanguageSeeder::class]);
+        $owner = $this->manager();
+        config(['organization.revision_alpha_team_id' => 0, 'calendar.wall_clock_timezone' => 'Europe/Madrid']);
+        $this->travelTo(now('Europe/Madrid')->setDate(2026, 12, 16)->setTime(11, 0));
+        $scope = ['team_id' => $owner->current_team_id, 'user_id' => $owner->id];
+        $url = '/api/growhit-game/presence?teamId='.$owner->current_team_id.'&userId='.$owner->id;
+        $this->getJson($url)->assertOk()->assertJsonPath('workday.remainingSeconds', 21600);
+        Attendance::query()->create($scope + [
+            'start_at' => now()->utc()->subMinutes(90), 'paused_at' => now()->utc()->subMinutes(20), 'paused_seconds' => 600,
+        ]);
+        $this->getJson($url)->assertOk()->assertJsonPath('workday.state', 'paused')
+            ->assertJsonPath('workday.remainingSeconds', 25200);
+        $person = Contact::factory()->create($scope);
+        $person->weeklyAvailability()->create(['team_id' => $owner->current_team_id, 'wednesday' => false]);
+        $this->getJson($url)->assertOk()->assertJsonPath('workday.state', 'off');
+        $this->travelTo(now('Europe/Madrid')->addDay()->setTime(9, 0));
+        $this->getJson($url)->assertOk()->assertJsonPath('workday.state', 'active')
+            ->assertJsonPath('workday.remainingSeconds', 28800);
+    }
+
     public function test_presence_uses_timed_team_events_and_excludes_private_guest_data(): void
     {
         $this->seed([ContactStatusSeeder::class, CountrySeeder::class, LanguageSeeder::class]);
@@ -654,6 +831,7 @@ class GrowhitGameApiTest extends TestCase
         }
         $url = '/api/growhit-game/presence?teamId='.$owner->current_team_id.'&userId='.$owner->id;
         $response = $this->getJson($url)->assertOk()->assertJsonCount(1, 'meetings')
+            ->assertJsonPath('workday.state', 'off')
             ->assertJsonPath('meetings.0.title', 'Planning')->assertJsonPath('meetings.0.guests', ['Ana Gil'])
             ->assertJsonFragment(['id' => $owner->id, 'presence' => 'away'])
             ->assertDontSee('Private')->assertDontSee($guest->email);
@@ -1302,6 +1480,10 @@ class GrowhitGameApiTest extends TestCase
             ->assertJsonPath('tickets.0.id', $latest->id)->assertJsonPath('tickets.4.id', $tickets[1]->id)
             ->assertJsonPath('tickets.0.from', $person->name)->assertJsonPath('tickets.0.preview', $latest->subject)
             ->assertJsonMissingPath('tickets.0.description')->assertJsonMissingPath('tickets.0.unread');
+        $this->seed([ContactStatusSeeder::class, CountrySeeder::class, LanguageSeeder::class]);
+        Contact::factory()->create($fields + ['name' => 'Ana', 'surname' => 'Gil']);
+        $this->getJson($url)->assertOk()->assertJsonPath('tickets.0.contactName', 'Ana Gil')
+            ->assertJsonMissingPath('tickets.0.email')->assertJsonMissingPath('tickets.0.user_id');
         $this->assertSame('open', $latest->refresh()->status);
         $latest->update(['status' => 'in_progress']);
         $this->getJson($url)->assertOk()->assertJsonPath('tickets.0.id', $tickets[4]->id);
@@ -1323,7 +1505,7 @@ class GrowhitGameApiTest extends TestCase
         $team->setSetting('whatsapp_from', '34999000111');
         $box = Mailbox::factory()->create(['team_id' => $team->id]);
         $private = Mailbox::factory()->create(['team_id' => $team->id, 'user_id' => $peer->id]);
-        $mail = Email::factory()->unread()->create(['mailbox_id' => $box->id, 'team_id' => $team->id, 'subject' => 'Brief']);
+        $mail = Email::factory()->unread()->create(['mailbox_id' => $box->id, 'team_id' => $team->id, 'subject' => 'Brief', 'from_address' => 'Sales <SALES@example.org>']);
         Email::factory()->create(['mailbox_id' => $private->id, 'team_id' => $team->id, 'subject' => 'Hidden']);
         $fields = ['channel' => 'whatsapp', 'direction' => 'inbound', 'from' => '34600111222',
             'to' => '34999000111', 'status' => 'received', 'body' => 'Hello', 'message_sid' => 'inbound'];
@@ -1333,6 +1515,14 @@ class GrowhitGameApiTest extends TestCase
         $this->getJson($url.$query)->assertOk()->assertJsonCount(1, 'emails')->assertJsonCount(1, 'whatsapp')
             ->assertJsonPath('emails.0.preview', 'Brief')->assertJsonPath('whatsapp.0.preview', 'Hello')
             ->assertJsonMissingPath('emails.0.body')->assertJsonPath('whatsapp.0.unread', true);
+        $this->seed([ContactStatusSeeder::class, CountrySeeder::class, LanguageSeeder::class]);
+        $contact = ['phone' => '600111222', 'email' => 'sales@example.org'];
+        Contact::factory()->create($contact + ['team_id' => User::factory()->withPersonalTeam()->create()->ownedTeams()->firstOrFail()->id]);
+        $this->getJson($url.$query)->assertOk()->assertJsonMissingPath('emails.0.contactName')->assertJsonMissingPath('whatsapp.0.contactName');
+        Contact::factory()->create($contact + ['team_id' => $team->id, 'name' => 'Ana', 'surname' => 'Gil']);
+        $this->getJson($url.$query)->assertOk()
+            ->assertJsonPath('emails.0.contactName', 'Ana Gil')->assertJsonPath('emails.0.from', 'Sales <SALES@example.org>')
+            ->assertJsonPath('whatsapp.0.contactName', 'Ana Gil')->assertJsonPath('whatsapp.0.from', '+34600111222');
         $this->getJson('/api/growhit-game/operations/emails'.$query)->assertOk()->assertJsonCount(1, 'data');
         $this->assertFalse($mail->refresh()->seen);
         $this->assertSame('received', $message->refresh()->status);

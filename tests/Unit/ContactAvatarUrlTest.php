@@ -104,6 +104,47 @@ class ContactAvatarUrlTest extends TestCase
         $this->assertSame([$phones[8], $phones[9]], $seen[1]);
     }
 
+    public function test_missing_photo_is_cached_per_team_for_one_day(): void
+    {
+        Storage::fake('public');
+        $store = app(WhatsAppProfilePhotoStore::class);
+        $phone = '34600111222';
+        $gateway = Mockery::mock(LocalWhatsAppGateway::class, ['http://127.0.0.1', null, 3]);
+        $gateway->shouldReceive('fetchProfilePictures')->twice()->with([$phone])->andReturn([]);
+
+        $store->hydrateFromGateway($gateway, 3, [$phone, '+34 600 111 222']);
+        $this->travel(86399)->seconds();
+        $store->hydrateFromGateway($gateway, 3, [$phone]);
+        $this->assertFalse($store->shouldFetch(3, $phone));
+        $this->assertTrue($store->shouldFetch(4, $phone));
+        $this->assertFalse(FetchWhatsAppProfilePhotoJob::dispatchForPhone(3, $phone));
+
+        $this->travel(1)->second();
+        $this->assertTrue($store->shouldFetch(3, $phone));
+        $store->hydrateFromGateway($gateway, 3, [$phone]);
+    }
+
+    public function test_expired_photo_falls_back_to_initials_without_extending_its_lifetime_on_messages(): void
+    {
+        Storage::fake('public');
+        $store = app(WhatsAppProfilePhotoStore::class);
+        $contact = new Contact;
+        $contact->team_id = 3;
+        $contact->phone = '541171024567';
+        $contact->name = 'Jose Maria';
+        $phone = '5491171024567';
+        $photo = base64_encode('avatar');
+        $store->storeFromBase64(3, $phone, $photo, 'image/jpeg');
+        $this->travel(23)->hours();
+        $this->assertNull($contact->whatsAppAvatarPhoneToFetch());
+        $store->storeFromBase64(3, $phone, base64_encode('replacement'), 'image/jpeg');
+        $this->assertSame('avatar', Storage::disk('public')->get($store->relativePath(3, $phone)));
+
+        $this->travel(1)->hour();
+        $this->assertSame($phone, $contact->whatsAppAvatarPhoneToFetch());
+        $this->assertSame(AvatarHelper::generate('Jose Maria', 100), $contact->avatarUrl());
+    }
+
     public function test_uses_stored_whatsapp_profile_photo_when_present(): void
     {
         Storage::fake('public');

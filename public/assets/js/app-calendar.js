@@ -83,6 +83,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
     let generation = null;
     let formVersion = 0;
+    const roomButton = document.getElementById('eventMeetRoom');
+    let roomRequest = null;
+    let draftUrl = '';
 
     function showError(message = '') {
       if (!formError) return;
@@ -103,6 +106,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function hasManagedRoom() {
+      if (draftUrl && draftUrl === eventUrl.value.trim()) return !allDaySwitch.checked;
       return !allDaySwitch.checked && (eventToUpdate
         ? eventToUpdate.extendedProps.managedMeeting && eventUrl.value.trim() === eventToUpdate.url
         : !eventUrl.value.trim());
@@ -113,16 +117,19 @@ document.addEventListener('DOMContentLoaded', function () {
       const available = Boolean(hasManagedRoom());
       const open = document.getElementById('eventManagedMeetOpen');
       const hint = document.getElementById('eventMeetingHint');
-      const canOpen = available && eventToUpdate && /^https?:\/\//i.test(eventToUpdate.url);
+      const pending = draftUrl && draftUrl === eventUrl.value.trim();
+      const canOpen = available && !pending && eventToUpdate && /^https?:\/\//i.test(eventToUpdate.url);
+      roomButton.disabled = allDaySwitch.checked || !!roomRequest;
+      roomButton.querySelector('span').textContent = roomRequest ? 'Creando…' : canOpen || pending ? 'Nueva sala' : 'Crear sala';
       open.classList.toggle('d-none', !canOpen);
       if (canOpen) open.href = eventToUpdate.url;
       else open.removeAttribute('href');
-      hint.textContent = available
-        ? eventToUpdate ? 'Si cambiás el enlace, se revocará la sala y se borrarán sus objetivos.'
-          : 'Dejá la URL vacía para crear una sala gestionada con objetivos al guardar.'
-        : eventToUpdate?.extendedProps.managedMeeting
-          ? 'Al guardar se revocará la sala y se borrarán sus objetivos.'
-          : 'Los objetivos solo están disponibles en salas gestionadas. Creá un evento con hora y sin URL.';
+      if (pending) hint.textContent = 'Enlace generado. Guardá el evento para activar la sala.';
+      else if (!available && eventToUpdate?.extendedProps.managedMeeting) hint.textContent = 'Al guardar se revocará la sala y se borrarán sus objetivos.';
+      else if (allDaySwitch.checked) hint.textContent = 'Desactivá «Todo el día» para crear una sala con horario.';
+      else if (canOpen) hint.textContent = 'Si cambiás el enlace por uno externo, se borrarán los objetivos.';
+      else if (available) hint.textContent = 'Si dejás la URL vacía, se creará una sala al guardar.';
+      else hint.textContent = 'Usá «Crear sala» para agregar una reunión con objetivos.';
       agenda.classList.toggle('d-none', !available);
       if (!available) showNotesWarning();
     }
@@ -136,6 +143,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function loadAgenda() {
       formVersion++;
+      roomRequest?.abort();
+      roomRequest = null;
+      draftUrl = '';
       cancelGeneration();
       showNotesWarning();
       meetingTemplate.val('general').trigger('change');
@@ -159,8 +169,42 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     if (agenda) {
-      eventUrl.addEventListener('input', syncAgenda);
-      allDaySwitch.addEventListener('change', syncAgenda);
+      roomButton.addEventListener('click', async function () {
+        if (roomRequest || allDaySwitch.checked || btnSubmit.disabled) return;
+        if (eventUrl.value.trim() && !window.confirm('¿Reemplazar el enlace actual? El cambio se aplicará al guardar el evento.')) return;
+        cancelGeneration();
+        showError();
+        const request = new AbortController();
+        roomRequest = request;
+        syncAgenda();
+        try {
+          const response = await calendarApiFetch('POST', roomButton.dataset.url, {}, request.signal);
+          if (!response.ok) throw new Error();
+          const body = await response.json();
+          if (request.signal.aborted) return;
+          if (!body.url) throw new Error();
+          draftUrl = body.url;
+          eventUrl.value = draftUrl;
+        } catch {
+          if (!request.signal.aborted) showError('No se pudo crear la sala. Volvé a intentarlo.');
+        } finally {
+          if (roomRequest === request) {
+            roomRequest = null;
+            syncAgenda();
+          }
+        }
+      });
+      function roomChanged() {
+        roomRequest?.abort();
+        roomRequest = null;
+        if (allDaySwitch.checked && draftUrl && eventUrl.value.trim() === draftUrl) {
+          eventUrl.value = eventToUpdate?.url || '';
+          draftUrl = '';
+        }
+        syncAgenda();
+      }
+      eventUrl.addEventListener('input', roomChanged);
+      allDaySwitch.addEventListener('change', roomChanged);
       [eventDescription, objectives, eventUrl, allDaySwitch].forEach(field => {
         field.addEventListener('input', cancelGeneration);
       });
@@ -168,7 +212,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     generateObjectives?.addEventListener('click', async function () {
-      if (generation || !hasManagedRoom() || btnSubmit.disabled) return;
+      if (roomRequest || generation || !hasManagedRoom() || btnSubmit.disabled) return;
       const notes = eventDescription.value.trim();
       showError();
       showNotesWarning();
@@ -991,6 +1035,10 @@ document.addEventListener('DOMContentLoaded', function () {
     async function saveEvent() {
       if (btnSubmit.disabled) return;
       showError();
+      if (roomRequest) {
+        showError('Esperá a que se genere el enlace de la sala.');
+        return;
+      }
       if (generation) {
         showError('Esperá a que termine la generación para revisar los objetivos.');
         return;

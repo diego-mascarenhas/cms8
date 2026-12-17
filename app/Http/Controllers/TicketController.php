@@ -13,6 +13,7 @@ use App\Models\Ticket;
 use App\Models\TicketRating;
 use App\Models\TicketResponse;
 use App\Services\Tickets\TicketActivityMailer;
+use App\Services\Tickets\TicketExperience;
 use Illuminate\Http\Request;
 
 class TicketController extends Controller
@@ -134,6 +135,7 @@ class TicketController extends Controller
             {
                 $ticket->update(['status' => 'waiting_client']);
             }
+            TicketExperience::replied($ticket, $response, $request->user());
         }
 
         return back()->with('success', $isInternalNote ? __('tickets.Internal note added.') : __('tickets.Response added successfully.'));
@@ -150,6 +152,7 @@ class TicketController extends Controller
         }
 
         $ticket->update($data);
+        TicketExperience::resolved($ticket, $request->user());
 
         return back()->with('success', __('tickets.Status updated.'));
     }
@@ -162,6 +165,7 @@ class TicketController extends Controller
             'assigned_to' => $request->assigned_to,
             'status' => $request->assigned_to ? 'in_progress' : 'open',
         ]);
+        TicketExperience::assigned($ticket, $request->user());
 
         return back()->with('success', __('tickets.Ticket assigned.'));
     }
@@ -183,6 +187,7 @@ class TicketController extends Controller
             'status' => 'closed',
             'closed_at' => now(),
         ]);
+        TicketExperience::resolved($ticket, auth()->user());
 
         return back()->with('success', __('tickets.Ticket closed.'));
     }
@@ -201,7 +206,7 @@ class TicketController extends Controller
             return back()->with('error', __('tickets.This ticket has already been rated.'));
         }
 
-        TicketRating::create([
+        $rating = TicketRating::create([
             'ticket_id' => $ticket->id,
             'user_id' => $request->user()->id,
             'tiempo_respuesta' => $request->tiempo_respuesta,
@@ -209,6 +214,7 @@ class TicketController extends Controller
             'solucion' => $request->solucion,
             'comentarios' => $request->comentarios,
         ]);
+        TicketExperience::rated($ticket, $rating, $request->user());
 
         return back()->with('success', __('tickets.Thank you for your rating.'));
     }

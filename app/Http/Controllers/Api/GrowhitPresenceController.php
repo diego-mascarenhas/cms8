@@ -8,6 +8,7 @@ use App\Http\Requests\Api\GrowhitPresenceRequest;
 use App\Models\CalendarEvent;
 use App\Models\Contact;
 use App\Models\User;
+use App\Services\GameWorkdayService;
 use App\Support\AssignableTeamUsers;
 use App\Support\CalendarEventDateTimeParser;
 use Illuminate\Http\JsonResponse;
@@ -15,7 +16,7 @@ use Illuminate\Support\Facades\Cache;
 
 class GrowhitPresenceController extends Controller
 {
-    public function __invoke(GrowhitPresenceRequest $request): JsonResponse
+    public function __invoke(GrowhitPresenceRequest $request, GameWorkdayService $workdays): JsonResponse
     {
         $user = $request->user();
         $team = EnsureGrowhitWorkspace::playableTeam($user);
@@ -39,14 +40,19 @@ class GrowhitPresenceController extends Controller
         $reported = Cache::many($keys->values()->all());
         $zone = CalendarEventDateTimeParser::wallClockTimezone();
         $today = now($zone);
+        $profile = $workdays->profile($team->id, $user);
+        $playerTime = $today->copy()->setTimezone($profile['work_timezone'] ?? $zone);
+        $dates = [$today->toDateString(), $playerTime->toDateString()];
         $weekday = strtolower($today->format('l'));
         $contacts = Contact::query()->where('team_id', $team->id)->whereIn('user_id', $staff->keys())
-            ->with(['weeklyAvailability', 'absences' => fn ($query) => $query->whereDate('absence_date', $today->toDateString())])
+            ->with(['weeklyAvailability', 'absences' => fn ($query) => $query
+                ->whereDate('absence_date', '>=', min($dates))->whereDate('absence_date', '<=', max($dates))])
             ->get(['id', 'user_id'])->groupBy('user_id');
-        $people = $staff->map(function (User $member) use ($contacts, $weekday, $reported, $keys): array
+        $people = $staff->map(function (User $member) use ($contacts, $today, $weekday, $reported, $keys): array
         {
             $away = $contacts->get($member->id, collect())->contains(
-                fn (Contact $contact): bool => $contact->absences->isNotEmpty() || $contact->weeklyAvailability?->{$weekday} === false,
+                fn (Contact $contact): bool => $contact->absences->contains(fn ($absence): bool => $absence->absence_date->isSameDay($today))
+                    || $contact->weeklyAvailability?->{$weekday} === false,
             );
 
             return ['id' => $member->id, 'presence' => $reported[$keys[$member->id]] ?? ($away ? 'away' : 'unknown')];
@@ -92,6 +98,7 @@ class GrowhitPresenceController extends Controller
 
         return response()->json([
             'now' => $today->getTimestamp() * 1000, 'zone' => $zone, 'people' => $people->values(), 'meetings' => $meetings,
+            'workday' => $workdays->summary($team->id, $user->id, $playerTime, $profile, $contacts->get($user->id, collect())),
         ])->header('Cache-Control', 'private, no-store');
     }
 }

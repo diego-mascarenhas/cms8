@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\EmailFolder;
 use App\Jobs\SyncMailboxEmails;
 use App\Mail\ComposeMessage;
 use App\Models\Contact;
@@ -10,8 +11,11 @@ use App\Models\Mailbox;
 use App\Models\Prompt;
 use App\Services\AgentConversationContextService;
 use App\Services\ChatAssistantReplyService;
+use App\Services\GameExperienceService;
 use App\Services\Imap\MailboxConnectionService;
+use App\Services\Mail\MailInboxService;
 use App\Services\UserResolverService;
+use App\Support\MailComposeReplyForward;
 use App\Traits\ConfiguresTeamMail;
 use BeyondCode\Mailbox\InboundEmail;
 use Illuminate\Http\JsonResponse;
@@ -277,6 +281,7 @@ class MailController extends Controller
             'bcc.*' => 'email',
             'subject' => 'required|string|max:255',
             'body' => 'required|string|max:20000',
+            'reply_to_id' => 'nullable|integer|min:1',
         ]);
 
         $this->configureMailForTeam($team);
@@ -293,7 +298,20 @@ class MailController extends Controller
         {
             $pending->bcc($bcc);
         }
-        $pending->send(new ComposeMessage($data['subject'], $body));
+        $sent = $pending->send(new ComposeMessage($data['subject'], $body));
+        if ($sent && isset($data['reply_to_id']))
+        {
+            rescue(function () use ($team, $data): void
+            {
+                $email = app(MailInboxService::class)->baseQuery($team, auth()->user())
+                    ->whereNotIn('folder', [EmailFolder::Sent->value, EmailFolder::Draft->value])
+                    ->find($data['reply_to_id']);
+                if ($email && in_array(MailComposeReplyForward::extractEmailAddress($email->from_address), array_map('strtolower', $data['to']), true))
+                {
+                    app(GameExperienceService::class)->award($team->id, auth()->id(), 'email_reply', 'email:'.$email->id, $email->message_date);
+                }
+            });
+        }
 
         return response()->json(['success' => true]);
     }

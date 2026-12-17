@@ -96,7 +96,7 @@ class EnsureGrowhitWorkspace
     {
         $number = preg_replace('/\D/', '', (string) $team->getWhatsAppFrom());
         abort_if($number === '', 424);
-        if (! $request->routeIs('api.growhit-game.whatsapp.send'))
+        if (! $request->routeIs('api.growhit-game.whatsapp.send', 'api.growhit-game.whatsapp.suggest'))
         {
             return;
         }
@@ -104,9 +104,12 @@ class EnsureGrowhitWorkspace
         $to = $request->input('to');
         $message = $request->input('message');
         abort_unless(is_string($to) && preg_match('/^\d{6,20}$/D', $to) && $to !== $number, 422);
-        abort_unless(is_string($message) && trim($message) !== '' && mb_strlen($message) <= 1000, 422);
-        abort_if($request->hasAny(['audio', 'attachments', 'contact_id', 'use_ai', 'accept_closed_window'])
-            || app(InboxQuickReplyService::class)->parse($message) !== null, 422);
+        if ($request->routeIs('api.growhit-game.whatsapp.send'))
+        {
+            abort_unless(is_string($message) && trim($message) !== '' && mb_strlen($message) <= 1000, 422);
+            abort_if($request->hasAny(['audio', 'attachments', 'contact_id', 'use_ai', 'accept_closed_window'])
+                || app(InboxQuickReplyService::class)->parse($message) !== null, 422);
+        }
 
         $thread = Conversation::query()->where('channel', 'whatsapp')
             ->whereIn('from', [$number, $to])->whereIn('to', [$number, $to])
