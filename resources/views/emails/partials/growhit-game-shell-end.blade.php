@@ -6,8 +6,12 @@
                             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#0d1830;border:1px solid #2a3f66;border-radius:12px;">
                                 <tr>
                                     <td style="padding:12px 14px;font-size:13px;line-height:1.45;color:#c0d2ec;text-align:center;">
-                                        Este pase vence en <strong style="color:#ffdb50;">30 minutos</strong>.
-                                        Si no pediste entrar, podés ignorar este mensaje.
+                                        @if (filled($notice ?? null))
+                                            {{ $notice }}
+                                        @else
+                                            Este pase vence en <strong style="color:#ffdb50;">30 minutos</strong>.
+                                            Si no pediste entrar, podés ignorar este mensaje.
+                                        @endif
                                     </td>
                                 </tr>
                             </table>

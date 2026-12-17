@@ -77,6 +77,28 @@ class NewUserNotificationTemplateTest extends TestCase
         $this->assertStringContainsString('<strong>Democracia Sur</strong>', $html);
     }
 
+    public function test_growhit_welcome_mail_uses_the_game_logo(): void
+    {
+        $user = User::factory()->create([
+            'name' => 'Pat Example',
+        ]);
+        $team = Team::factory()->create([
+            'user_id' => $user->id,
+            'name' => 'Tester Team',
+            'personal_team' => true,
+        ]);
+
+        $mailable = new NewUserNotification($user, $team, true);
+        $html = $mailable->render();
+
+        $this->assertStringContainsString('growhit-logo-white-hd.png', $html);
+        $this->assertStringContainsString('alt="Growhit Game"', $html);
+        $this->assertStringContainsString('Activar acceso', $html);
+        $this->assertStringContainsString('Tester Team', $html);
+        $this->assertStringNotContainsString('logo-light.svg', $html);
+        $this->assertSame('Growhit Game', $mailable->from[0]['name'] ?? null);
+    }
+
     public function test_welcome_mailable_reset_url_never_points_to_forgot_password_page(): void
     {
         $user = User::factory()->create();
