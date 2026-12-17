@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api;
 
 use App\Enums\MeetingTranscriptStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\StoreTeamMeetingRequest;
+use App\Jobs\SummarizeMeetingTranscript;
 use App\Jobs\TranscribeMeetingTranscript;
 use App\Models\Contact;
 use App\Models\MeetingTranscript;
@@ -14,6 +16,7 @@ use App\Services\MeetingTranscriptService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 class TeamMeetingController extends Controller
@@ -32,38 +35,51 @@ class TeamMeetingController extends Controller
         ]);
     }
 
-    public function store(Request $request, MeetingCalendarSync $calendar): JsonResponse
+    public function store(StoreTeamMeetingRequest $request, MeetingCalendarSync $calendar): JsonResponse
     {
         $team = $this->team($request);
-        $validated = $request->validate([
-            'title' => ['required', 'string', 'max:160'],
-            'language' => ['nullable', 'string', 'size:2'],
-            'external_ref' => ['nullable', 'string', 'max:160'],
-            'participants' => ['nullable'],
-            'audio' => ['required', 'file', 'mimes:mp3,wav,m4a,mp4,webm,weba,ogg,mpeg', 'max:512000'],
-        ], [
-            'title.required' => 'Indicá un título para la reunión.',
-            'audio.required' => 'Subí el audio de la reunión.',
-            'audio.mimes' => 'El audio tiene que ser mp3, wav, m4a, mp4, webm u ogg.',
-            'audio.max' => 'El audio no puede pesar más de 500 MB.',
-        ]);
+        $validated = $request->validated();
+        $participants = $this->participants($request->input('participants'));
+        $names = array_column($participants, 'name', 'key');
+        $chat = [];
+        foreach ($validated['chat'] ?? [] as $message)
+        {
+            $author = $message['author'];
+            if (! isset($names[$author]))
+            {
+                throw ValidationException::withMessages(['chat' => 'Autor del mensaje desconocido.']);
+            }
+            $chat[] = [
+                'source' => 'chat',
+                'speaker' => 'chat:'.$author,
+                'label' => $names[$author].' (chat)',
+                'text' => trim($message['text']),
+            ];
+        }
 
         $audio = $request->file('audio');
-        $path = $audio->store('meetings/'.$team->id, 'local');
         $meeting = MeetingTranscript::withoutGlobalScope('team')->create([
             'team_id' => $team->id,
             'user_id' => $team->user_id,
             'title' => $validated['title'],
             'external_ref' => $validated['external_ref'] ?? null,
-            'participants' => $this->participants($request->input('participants')),
-            'original_filename' => $audio->getClientOriginalName(),
-            'audio_path' => $path,
+            'participants' => $participants,
+            'original_filename' => $audio?->getClientOriginalName() ?? '',
+            'audio_path' => $audio?->store('meetings/'.$team->id, 'local') ?? '',
+            'turns' => $chat ?: null,
+            'transcript' => $audio ? null : MeetingTranscriptService::chatText($chat),
             'language' => isset($validated['language']) ? strtolower($validated['language']) : 'es',
-            'status' => MeetingTranscriptStatus::Pending,
+            'status' => $audio ? MeetingTranscriptStatus::Pending : MeetingTranscriptStatus::Ready,
         ]);
 
         $calendar->sync($meeting);
-        TranscribeMeetingTranscript::dispatch($meeting->id)->afterResponse();
+        if ($audio)
+        {
+            TranscribeMeetingTranscript::dispatch($meeting->id)->afterResponse();
+        } else
+        {
+            SummarizeMeetingTranscript::dispatch($meeting->id)->afterResponse();
+        }
 
         return response()->json(['data' => $this->payload($meeting)], 201);
     }

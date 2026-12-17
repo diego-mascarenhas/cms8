@@ -266,6 +266,7 @@ class MeetingTranscriptTest extends TestCase
             'audio_path' => 'meetings/'.$team->id.'/reunion.mp3',
             'language' => 'es',
             'status' => MeetingTranscriptStatus::Pending,
+            'turns' => [['source' => 'chat', 'speaker' => 'chat:user:1', 'label' => 'Ana (chat)', 'text' => 'El viernes']],
         ]);
 
         Http::fake([
@@ -287,6 +288,8 @@ class MeetingTranscriptTest extends TestCase
         $this->assertSame('Hola equipo', $meeting->turns[0]['text']);
         $this->assertSame('Persona 2', $meeting->turns[1]['label']);
         $this->assertSame('Listo', $meeting->turns[1]['text']);
+        $this->assertSame('El viernes', $meeting->turns[2]['text']);
+        $this->assertSame("Hola equipo Listo\n\nAna (chat): El viernes", $meeting->transcript);
         $this->assertArrayNotHasKey('contact_id', $meeting->turns[0]);
         Http::assertSent(function ($request)
         {
