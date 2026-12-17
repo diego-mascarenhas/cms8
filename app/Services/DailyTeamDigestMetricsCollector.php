@@ -21,7 +21,7 @@ use Illuminate\Database\Eloquent\Builder;
 
 class DailyTeamDigestMetricsCollector
 {
-    public const DIGEST_VERSION = 4;
+    public const DIGEST_VERSION = 5;
 
     /**
      * Team-wide operational digest plus user activity (calls, interactions, tasks).
@@ -109,7 +109,15 @@ class DailyTeamDigestMetricsCollector
     }
 
     /**
-     * @return array{interactions_count: int, call_minutes: float, tasks_done: int}
+     * @return array{
+     *   interactions_count: int,
+     *   call_minutes: float,
+     *   tasks_done: int,
+     *   game_xp_today: int,
+     *   game_energy_seconds_today: int,
+     *   game_actions_today: int,
+     *   game_actions_by_type: array<string, int>
+     * }
      */
     private function collectUserActivity(User $user, Team $team, CarbonInterface $since7d): array
     {
@@ -143,10 +151,16 @@ class DailyTeamDigestMetricsCollector
                 ->count();
         }
 
+        $game = app(GameExperienceService::class)->todayProgress((int) $team->id, (int) $user->id);
+
         return [
             'interactions_count' => $interactionsCount,
             'call_minutes' => max(0, $seconds / 60),
             'tasks_done' => $tasksDone,
+            'game_xp_today' => $game['xp'],
+            'game_energy_seconds_today' => $game['energySeconds'],
+            'game_actions_today' => $game['actions'],
+            'game_actions_by_type' => $game['byAction'],
         ];
     }
 

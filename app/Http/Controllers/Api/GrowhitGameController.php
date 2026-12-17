@@ -24,6 +24,7 @@ use App\Models\TeamSnapshot;
 use App\Models\User;
 use App\Policies\ClientPolicy;
 use App\Policies\ProjectPolicy;
+use App\Services\GameExperienceService;
 use App\Services\GrowhitDepartmentService;
 use App\Services\PaidAds\PaidAdCampaignApiService;
 use App\Services\TeamSnapshotService;
@@ -188,6 +189,15 @@ class GrowhitGameController extends Controller
             abort_unless((int) $task->status_id === $request->integer('previousStatusId'), 409);
             $status = TaskStatus::query()->findOrFail($request->integer('statusId'));
             $task->update(['status_id' => $status->id]);
+            if (strcasecmp((string) $status->name, 'DONE') === 0)
+            {
+                app(GameExperienceService::class)->award(
+                    (int) $team->id,
+                    (int) $user->id,
+                    'task_completed',
+                    'task:'.$task->id,
+                );
+            }
 
             return response()->json([
                 'id' => $task->id,

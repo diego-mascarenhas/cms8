@@ -12,15 +12,22 @@ use Throwable;
 
 class GameExperienceService
 {
+    /** @var array<string, array{0: int, 1: string, 2: int}> xp, label, energy seconds */
     private const AWARDS = [
-        'whatsapp_reply' => [5, 'Respuesta de WhatsApp'],
-        'email_reply' => [10, 'Respuesta de correo'],
-        'ticket_reply' => [10, 'Respuesta de ticket'],
-        'ticket_resolved' => [25, 'Ticket resuelto'],
-        'email_archive' => [2, 'Correo clasificado o archivado'],
-        'assignment' => [3, 'Gestión asignada'],
-        'positive_rating' => [30, 'Valoración positiva'],
-        'clear_day' => [50, 'Día sin pendientes'],
+        'whatsapp_reply' => [5, 'Respuesta de WhatsApp', 300],
+        'email_reply' => [10, 'Respuesta de correo', 600],
+        'ticket_reply' => [10, 'Respuesta de ticket', 600],
+        'ticket_resolved' => [25, 'Ticket resuelto', 1200],
+        'email_archive' => [2, 'Correo clasificado o archivado', 120],
+        'assignment' => [3, 'Gestión asignada', 180],
+        'positive_rating' => [30, 'Valoración positiva', 1500],
+        'clear_day' => [50, 'Día sin pendientes', 2400],
+        'lead_created' => [15, 'Lead registrado', 900],
+        'budget_created' => [20, 'Presupuesto preparado', 1200],
+        'task_completed' => [10, 'Tarea completada', 600],
+        'client_advisor' => [15, 'Asesor de cliente', 900],
+        'project_responsible' => [15, 'Responsable de proyecto', 900],
+        'referral_joined' => [20, 'Recomendación aceptada', 1200],
     ];
 
     public function award(int $teamId, int $userId, string $action, string $subject, ?DateTimeInterface $receivedAt = null): void
@@ -63,6 +70,44 @@ class GameExperienceService
         {
             report($exception);
         }
+    }
+
+    public function todayEnergySeconds(int $teamId, int $userId, ?DateTimeInterface $day = null): int
+    {
+        $start = ($day ? \Carbon\Carbon::parse($day) : now())->copy()->startOfDay();
+        $actions = GameExperience::query()
+            ->where('team_id', $teamId)
+            ->where('user_id', $userId)
+            ->where('created_at', '>=', $start)
+            ->pluck('action');
+
+        return (int) $actions->sum(fn (string $action): int => self::AWARDS[$action][2] ?? 0);
+    }
+
+    /** @return array{xp: int, energySeconds: int, actions: int, byAction: array<string, int>} */
+    public function todayProgress(int $teamId, int $userId, ?DateTimeInterface $day = null): array
+    {
+        $start = ($day ? \Carbon\Carbon::parse($day) : now())->copy()->startOfDay();
+        $rows = GameExperience::query()
+            ->where('team_id', $teamId)
+            ->where('user_id', $userId)
+            ->where('created_at', '>=', $start)
+            ->get(['action', 'xp']);
+
+        $byAction = [];
+        $energy = 0;
+        foreach ($rows as $row)
+        {
+            $byAction[$row->action] = ($byAction[$row->action] ?? 0) + 1;
+            $energy += self::AWARDS[$row->action][2] ?? 0;
+        }
+
+        return [
+            'xp' => (int) $rows->sum('xp'),
+            'energySeconds' => $energy,
+            'actions' => $rows->count(),
+            'byAction' => $byAction,
+        ];
     }
 
     public function summary(Team $team, int $userId, int $page): array

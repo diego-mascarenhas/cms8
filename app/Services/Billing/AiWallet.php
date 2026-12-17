@@ -128,6 +128,16 @@ class AiWallet
         $this->credit($teamId, 'stripe:'.$sessionId, 0, $credits);
     }
 
+    /** Grant bonus (non-purchased) credits once per reference. */
+    public function grantBonus(int $teamId, int $credits, string $reference, ?int $actorId = null): void
+    {
+        if ($credits <= 0 || $reference === '')
+        {
+            throw new InvalidArgumentException('Invalid bonus grant.');
+        }
+        $this->credit($teamId, $reference, $credits, 0, null, $actorId);
+    }
+
     public function ensureMonthlyFree(int $teamId): void
     {
         $this->db()->transaction(function () use ($teamId): void

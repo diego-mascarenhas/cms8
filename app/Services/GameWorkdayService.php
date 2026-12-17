@@ -11,6 +11,8 @@ use Illuminate\Support\Collection;
 
 class GameWorkdayService
 {
+    public function __construct(private readonly GameExperienceService $experience) {}
+
     public function profile(int $teamId, User $user): array
     {
         if (! RevisionAlphaOrganization::appliesTo($teamId))
@@ -25,10 +27,11 @@ class GameWorkdayService
 
     /**
      * @param  Collection<int, Contact>  $contacts
-     * @return array{state: string, totalSeconds: int, remainingSeconds: int, activeSeconds: int}
+     * @return array{state: string, totalSeconds: int, remainingSeconds: int, activeSeconds: int, bonusSeconds: int}
      */
     public function summary(int $teamId, int $userId, CarbonInterface $now, array $profile, Collection $contacts): array
     {
+        $bonusSeconds = $this->experience->todayEnergySeconds($teamId, $userId, $now);
         $weekday = strtolower($now->format('l'));
         $available = in_array($now->dayOfWeekIso, $profile['work_weekdays'] ?? [1, 2, 3, 4, 5], true);
         $weekly = $contacts->pluck('weeklyAvailability')->filter();
@@ -40,12 +43,12 @@ class GameWorkdayService
             fn ($absence): bool => $absence->absence_date->toDateString() === $now->toDateString(),
         )))
         {
-            return $this->status('off', 0, 0);
+            return $this->status('off', 0, 0, 0, $bonusSeconds);
         }
 
         if (empty($profile['work_starts_at']))
         {
-            $tracked = $this->trackedDay($teamId, $userId, $now);
+            $tracked = $this->trackedDay($teamId, $userId, $now, $bonusSeconds);
             if ($tracked !== null)
             {
                 return $tracked;
@@ -68,13 +71,13 @@ class GameWorkdayService
         $state = match (true)
         {
             $total === 0 => 'off',
-            $remaining === 0 => 'finished',
+            $remaining === 0 && $bonusSeconds === 0 => 'finished',
             $active > 0 => 'active',
             $remaining === $total => 'upcoming',
             default => 'paused',
         };
 
-        return $this->status($state, $total, $remaining, $active);
+        return $this->status($state, $total, $remaining, $active, $bonusSeconds);
     }
 
     /** @return list<array{starts_at: string, ends_at: string}> */
@@ -110,7 +113,7 @@ class GameWorkdayService
         return $periods;
     }
 
-    private function trackedDay(int $teamId, int $userId, CarbonInterface $now): ?array
+    private function trackedDay(int $teamId, int $userId, CarbonInterface $now, int $bonusSeconds = 0): ?array
     {
         $start = $now->copy()->startOfDay();
         $entries = Attendance::query()->where('team_id', $teamId)->where('user_id', $userId)
@@ -130,13 +133,13 @@ class GameWorkdayService
         }
         $total = 8 * 3600;
         $remaining = max(0, $total - $worked);
-        $state = $remaining === 0 ? 'finished' : ($running ? 'active' : 'paused');
+        $state = $remaining === 0 && $bonusSeconds === 0 ? 'finished' : ($running ? 'active' : 'paused');
 
-        return $this->status($state, $total, $remaining, $running ? $remaining : 0);
+        return $this->status($state, $total, $remaining, $running ? $remaining : 0, $bonusSeconds);
     }
 
-    private function status(string $state, int $totalSeconds, int $remainingSeconds, int $activeSeconds = 0): array
+    private function status(string $state, int $totalSeconds, int $remainingSeconds, int $activeSeconds = 0, int $bonusSeconds = 0): array
     {
-        return compact('state', 'totalSeconds', 'remainingSeconds', 'activeSeconds');
+        return compact('state', 'totalSeconds', 'remainingSeconds', 'activeSeconds', 'bonusSeconds');
     }
 }

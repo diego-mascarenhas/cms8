@@ -54,7 +54,7 @@ enum GrowhitDepartmentKey: string
             self::Commercial => 'briefcase',
             self::Marketing => 'megaphone',
             self::Operations => 'package',
-            self::Administration => 'wallet',
+            self::Administration => 'clipboard',
             self::HumanResources => 'users',
             self::Technology => 'code',
             self::Development => 'code',

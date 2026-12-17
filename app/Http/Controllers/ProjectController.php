@@ -25,6 +25,7 @@ use App\Models\Time;
 use App\Services\Finance\ProjectBalanceInvoiceService;
 use App\Services\Finance\ProjectCollaboratorProformaService;
 use App\Services\Finance\ProjectDepositInvoiceService;
+use App\Services\GameExperienceService;
 use App\Services\ProjectBudgetQuoteMailService;
 use App\Services\ProjectBudgetSpecService;
 use App\Support\AssignableTeamUsers;
@@ -148,6 +149,12 @@ class ProjectController extends Controller
             $attributes = $this->keepLockedQuoteValue($existing, $attributes);
         }
 
+        $previousResponsibleId = (int) ($existing?->responsible_id ?? 0);
+        $hadBudget = is_array($existing?->data) && (
+            filled(data_get($existing->data, 'budget_given'))
+            || filled(data_get($existing->data, 'budget_spec'))
+        );
+
         if ($existing)
         {
             $existing->update($attributes);
@@ -155,6 +162,23 @@ class ProjectController extends Controller
         } else
         {
             $project = Project::create($attributes);
+        }
+
+        $experience = app(GameExperienceService::class);
+        $teamId = (int) $project->team_id;
+        $responsibleId = (int) ($project->responsible_id ?? 0);
+        if ($responsibleId > 0 && $responsibleId !== $previousResponsibleId)
+        {
+            $experience->award($teamId, $responsibleId, 'project_responsible', 'project:'.$project->id);
+        }
+        $hasBudget = is_array($project->data) && (
+            filled(data_get($project->data, 'budget_given'))
+            || filled(data_get($project->data, 'budget_spec'))
+            || filled($project->price)
+        );
+        if ($hasBudget && ! $hadBudget)
+        {
+            $experience->award($teamId, (int) auth()->id(), 'budget_created', 'project:'.$project->id);
         }
 
         $this->syncParticipants($project, $request);

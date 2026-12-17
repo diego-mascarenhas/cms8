@@ -44,6 +44,26 @@ class GameExperienceTest extends TestCase
         $this->assertDatabaseCount('game_experiences', 7);
         $this->assertSame(82, (int) GameExperience::query()->where('user_id', $player->id)->sum('xp'));
         $this->assertDatabaseHas('game_experiences', ['user_id' => $member->id, 'xp' => 50]);
+        $this->assertSame(4020, $service->todayEnergySeconds($team->id, $player->id));
+        $progress = $service->todayProgress($team->id, $player->id);
+        $this->assertSame(82, $progress['xp']);
+        $this->assertSame(5, $progress['actions']);
+        $this->assertArrayHasKey('email_reply', $progress['byAction']);
+    }
+
+    public function test_productive_actions_award_energy_bonuses(): void
+    {
+        $player = $this->player();
+        $team = $player->currentTeam;
+        $service = app(GameExperienceService::class);
+        $service->award($team->id, $player->id, 'lead_created', 'contact:1');
+        $service->award($team->id, $player->id, 'task_completed', 'task:1');
+        $service->award($team->id, $player->id, 'budget_created', 'project:1');
+        $service->award($team->id, $player->id, 'client_advisor', 'contact:2');
+        $service->award($team->id, $player->id, 'project_responsible', 'project:2');
+
+        $this->assertSame(4500, $service->todayEnergySeconds($team->id, $player->id));
+        $this->assertSame(75, (int) GameExperience::query()->where('user_id', $player->id)->sum('xp'));
     }
 
     public function test_history_is_personal_and_rankings_count_only_the_current_period(): void

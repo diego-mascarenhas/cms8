@@ -240,6 +240,9 @@ Route::group(['prefix' => 'auth'], function ()
     Route::post('login', [AuthController::class, 'login']);
     Route::post('google', [AuthController::class, 'loginWithGoogle'])->middleware('throttle:10,1');
     Route::post('register', [AuthController::class, 'register'])->middleware('throttle:auth-register');
+    Route::post('game-lead', [AuthController::class, 'gameLead'])->middleware('throttle:6,1');
+    Route::post('verify-game', [AuthController::class, 'verifyGame'])->middleware('throttle:30,1')->name('game.verify');
+    Route::post('register-game', [AuthController::class, 'registerGame'])->middleware('throttle:auth-register');
     Route::post('forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:6,1');
     Route::post('reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:6,1');
     Route::post('login-token', [AuthController::class, 'loginWithSignedToken'])->middleware('throttle:6,1');
@@ -249,6 +252,7 @@ Route::group(['prefix' => 'auth'], function ()
     {
         Route::post('logout', [AuthController::class, 'logout']);
         Route::get('user', [AuthController::class, 'user']);
+        Route::post('game-recommend', [AuthController::class, 'gameRecommend'])->middleware('throttle:6,1');
         Route::get('teams', [AuthController::class, 'teams'])->name('api.auth.teams');
         Route::put('current-team', [AuthController::class, 'switchCurrentTeam'])->name('api.auth.current-team.update');
         Route::put('profile', [AuthController::class, 'updateProfile'])->name('api.auth.profile.update');

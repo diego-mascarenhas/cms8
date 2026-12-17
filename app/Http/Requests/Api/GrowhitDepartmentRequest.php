@@ -9,7 +9,7 @@ use Illuminate\Validation\Rule;
 
 class GrowhitDepartmentRequest extends FormRequest
 {
-    public const ICONS = ['building', 'briefcase', 'chart', 'megaphone', 'code', 'wallet', 'users', 'headset', 'package', 'settings'];
+    public const ICONS = ['building', 'briefcase', 'chart', 'megaphone', 'code', 'wallet', 'clipboard', 'users', 'headset', 'package', 'settings'];
 
     public function authorize(): bool
     {

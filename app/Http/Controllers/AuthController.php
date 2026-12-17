@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Actions\Fortify\PasswordValidationRules;
 use App\Actions\Fortify\ResetUserPassword;
 use App\Helpers\TokenHelper;
+use App\Http\Requests\Api\GrowhitAccessRequest;
+use App\Http\Requests\Api\GrowhitRegistrationRequest;
 use App\Http\Requests\UpdateUserProfilePhotoRequest;
 use App\Http\Requests\UpdateUserVoiceSampleRequest;
 use App\Jobs\EnrollUserVoiceSample;
@@ -12,6 +14,7 @@ use App\Models\Team;
 use App\Models\User;
 use App\Services\Billing\AssistantSubscriptionService;
 use App\Services\Billing\TeamDefaultPaymentMethodStatus;
+use App\Services\GrowhitPlayerRegistration;
 use App\Services\MeetingSpeakerLibrary;
 use App\Services\TeamClientContextActivator;
 use App\Services\TeamModulesByPricingPlanSyncer;
@@ -21,6 +24,7 @@ use App\Support\ChatMessageAvatar;
 use App\Support\EnsureRegisteredUserRole;
 use App\Support\SpamRegistrationName;
 use Illuminate\Auth\Events\Registered;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -73,14 +77,62 @@ class AuthController extends Controller
             return response()->json($validator->errors(), 400);
         }
 
-        $user = User::create([
-            'name' => $request->name,
-            'email' => $request->email,
-            'password' => Hash::make($request->password),
-        ]);
-
-        $this->createPersonalTeamForApiUser($user);
+        $user = $this->createAccount($request->name, $request->email, $request->password);
         $this->applyAffiliateReferralFromRequest($request, $user->fresh());
+
+        return $this->registrationResponse($user);
+    }
+
+    public function gameLead(GrowhitAccessRequest $request, GrowhitPlayerRegistration $players): JsonResponse
+    {
+        $players->capture($request->validated('email'));
+
+        return response()->json(['success' => true], 202);
+    }
+
+    public function gameRecommend(GrowhitAccessRequest $request, GrowhitPlayerRegistration $players): JsonResponse
+    {
+        $players->recommend($request->user(), $request->validated('email'));
+
+        return response()->json([
+            'success' => true,
+            'credits' => (int) config('growhit.referral_credits', 50),
+        ], 202);
+    }
+
+    public function verifyGame(GrowhitAccessRequest $request, GrowhitPlayerRegistration $players): JsonResponse
+    {
+        $pending = $players->pending($request->validated('hash'));
+
+        return response()->json([
+            'email' => $pending['email'],
+            'existing' => User::query()->whereRaw('LOWER(email) = ?', [$pending['email']])->exists(),
+            'referral' => ! empty($pending['referrerId']),
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function registerGame(GrowhitRegistrationRequest $request, GrowhitPlayerRegistration $players): JsonResponse
+    {
+        $profile = $request->validated();
+        $user = $players->complete($profile, fn (string $email): User => $this->createAccount(
+            $profile['firstName'].' '.$profile['lastName'],
+            $email,
+            $profile['password'],
+        ));
+
+        return $this->registrationResponse($user);
+    }
+
+    private function createAccount(string $name, string $email, string $password): User
+    {
+        $user = User::create(['name' => $name, 'email' => $email, 'password' => Hash::make($password)]);
+        $this->createPersonalTeamForApiUser($user);
+
+        return $user;
+    }
+
+    private function registrationResponse(User $user): JsonResponse
+    {
         event(new Registered($user->fresh()));
 
         $user->load(['currentTeam', 'roles']);
@@ -95,13 +147,14 @@ class AuthController extends Controller
         ], 200);
     }
 
-    public function login(Request $request)
+    public function login(Request $request, GrowhitPlayerRegistration $players)
     {
         $rules = [
             'email' => 'required',
             'password' => 'required|string',
             'remember_me' => 'boolean',
             'team_id' => 'nullable|integer|exists:teams,id',
+            'hash' => ['nullable', 'string', 'regex:/\A[a-f0-9]{64}\z/'],
         ];
 
         $request->validate($rules);
@@ -124,6 +177,11 @@ class AuthController extends Controller
                 {
                     $user->switchTeam($team);
                 }
+            }
+
+            if ($request->filled('hash'))
+            {
+                $players->acceptInvite((string) $request->input('hash'), $user);
             }
 
             $user->load(['currentTeam', 'roles']);

@@ -5,9 +5,16 @@ namespace Tests\Feature;
 use App\Helpers\TokenHelper;
 use App\Mail\PasswordResetMail;
 use App\Models\Automation;
+use App\Models\Contact;
+use App\Models\EnterpriseOrganization;
 use App\Models\Team;
+use App\Models\TeamSnapshot;
 use App\Models\User;
+use App\Notifications\GrowhitGameAccess;
 use App\Services\TeamSiteAssistantPromptService;
+use Database\Seeders\ContactStatusSeeder;
+use Database\Seeders\CountrySeeder;
+use Database\Seeders\LanguageSeeder;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -20,6 +27,90 @@ use Tests\TestCase;
 class ApiAuthRegisterAndPasswordResetTest extends TestCase
 {
     use RefreshDatabase;
+
+    private function gameProfile(): array
+    {
+        return [
+            'firstName' => 'Ana', 'lastName' => 'Pérez',
+            'position' => 'Diseñadora', 'password' => 'secret12',
+            'avatar' => ['hair' => '#112233', 'shirt' => '#aabbcc', 'style' => 'short', 'accessory' => 'cap'],
+        ];
+    }
+
+    private function captureGameLead(): string
+    {
+        Notification::fake();
+        $this->seed([ContactStatusSeeder::class, CountrySeeder::class, LanguageSeeder::class]);
+        $team = Team::factory()->create();
+        config(['growhit.lead_team_id' => $team->id, 'growhit.game_url' => 'https://game.example.test']);
+        $this->postJson('/api/auth/game-lead', ['email' => 'Player@example.com'])->assertStatus(202)
+            ->assertExactJson(['success' => true]);
+        $this->postJson('/api/auth/game-lead', ['email' => 'player@example.com'])->assertStatus(202);
+        $this->assertSame(1, Contact::query()->where('team_id', $team->id)->where('email', 'player@example.com')->count());
+        $this->assertDatabaseMissing('users', ['email' => 'player@example.com']);
+        $hash = '';
+        Notification::assertSentOnDemand(GrowhitGameAccess::class, function ($notice, $channels, $recipient) use (&$hash): bool
+        {
+            $this->assertSame('player@example.com', $recipient->routes['mail']);
+            $this->assertStringStartsWith('https://game.example.test/#registro=', $notice->link);
+            $hash = explode('#registro=', $notice->link)[1];
+
+            return true;
+        });
+
+        return $hash;
+    }
+
+    public function test_game_registration_assigns_the_owner_a_position_and_only_guest_access_to_demo(): void
+    {
+        Bus::fake();
+        $demo = Team::factory()->create(['name' => 'Demo']);
+        config(['registration.demo_team_ids' => [$demo->id]]);
+        $profile = $this->gameProfile() + ['hash' => $this->captureGameLead()];
+        $this->postJson('/api/auth/verify-game', ['hash' => $profile['hash']])->assertOk()
+            ->assertExactJson(['email' => 'player@example.com', 'existing' => false, 'referral' => false]);
+        $response = $this->postJson('/api/auth/register-game', $profile + ['role' => 'admin', 'teamId' => 999]);
+        $response->assertOk()->assertJsonPath('current_team.is_owner', true)->assertJsonStructure(['token']);
+        $player = User::query()->where('email', 'player@example.com')->sole();
+        $this->assertNotNull($player->email_verified_at);
+        $this->assertDatabaseHas('contacts', ['email' => $player->email, 'name' => 'Ana', 'surname' => 'Pérez']);
+        $this->postJson('/api/auth/register-game', $profile)->assertStatus(410);
+        $this->assertSame('Ana Pérez', $player->name);
+        $this->assertNotEquals($demo->id, $player->current_team_id);
+        $this->assertDatabaseHas('team_user', ['team_id' => $demo->id, 'user_id' => $player->id, 'role' => 'guest']);
+        $position = EnterpriseOrganization::query()->where('responsible_id', $player->id)->sole();
+        $this->assertSame($player->current_team_id, $position->team_id);
+        $this->assertSame('Diseñadora', $position->name);
+        $sprite = TeamSnapshot::query()->forTeam($player->current_team_id)->ofType(TeamSnapshot::TYPE_GROWHIT_AVATAR)->sole();
+        $this->assertEquals($profile['avatar'], $sprite->payload['avatar']);
+        $this->withToken($response->json('token'))->getJson('/api/growhit-game')->assertOk()
+            ->assertJsonPath('processes.0.name', 'Diseñadora');
+    }
+
+    public function test_game_registration_never_creates_a_partial_account(): void
+    {
+        config(['registration.demo_team_ids' => [999999]]);
+        $profile = $this->gameProfile();
+        $this->postJson('/api/auth/register-game', ['email' => 'player@example.com'])
+            ->assertUnprocessable()->assertJsonValidationErrors(['firstName', 'lastName', 'avatar', 'position', 'password']);
+        $this->postJson('/api/auth/register-game', ['avatar' => ['style' => 'invalid']] + $profile)
+            ->assertUnprocessable()->assertJsonValidationErrors('avatar.style');
+        $this->postJson('/api/auth/register-game', $profile)->assertJsonValidationErrors('hash');
+        $this->postJson('/api/auth/register-game', $profile + ['hash' => $this->captureGameLead()])->assertStatus(424);
+        $this->assertDatabaseMissing('users', ['email' => 'player@example.com']);
+    }
+
+    public function test_game_link_expires_and_does_not_accept_a_substituted_address(): void
+    {
+        $hash = $this->captureGameLead();
+        $profile = $this->gameProfile() + ['hash' => $hash];
+        $this->postJson('/api/auth/register-game', $profile + ['email' => 'other@example.com'])->assertJsonValidationErrors('email');
+        $this->postJson('/api/auth/verify-game', ['hash' => str_repeat('0', 64)])->assertStatus(410);
+        $this->travel(31)->minutes();
+        $this->postJson('/api/auth/verify-game', ['hash' => $hash])->assertStatus(410);
+        $this->postJson('/api/auth/register-game', $profile)->assertStatus(410);
+        $this->assertDatabaseMissing('users', ['email' => 'player@example.com']);
+    }
 
     public function test_register_creates_user_team_and_token(): void
     {

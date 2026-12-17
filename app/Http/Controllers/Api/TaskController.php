@@ -13,6 +13,7 @@ use App\Models\Team;
 use App\Models\Time;
 use App\Models\User;
 use App\Services\CursorCloudAgentService;
+use App\Services\GameExperienceService;
 use App\Support\TaskImageOptimizer;
 use App\Support\TaskTimeBudget;
 use Illuminate\Http\JsonResponse;
@@ -409,6 +410,12 @@ class TaskController extends Controller
         }
 
         $task->update(['status_id' => $doneStatus->id]);
+        app(GameExperienceService::class)->award(
+            (int) $project->team_id,
+            (int) $user->id,
+            'task_completed',
+            'task:'.$task->id,
+        );
 
         // Close running time entry for this task and user so actual hours are computed
         $runningTime = Time::withoutGlobalScope('team')
