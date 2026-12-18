@@ -18,6 +18,9 @@ return [
     'mp_channel' => 'Medio de pago',
     'mp_operation' => 'Operación',
     'mp_identification' => 'Código',
+    'mp_operation_number' => 'Número de operación',
+    'mp_identification_code' => 'Código de identificación',
+    'mp_reference_hint' => 'Si eliges una operación, estos datos se completan solos. Si un mismo ingreso paga más de una factura, puedes escribirlos a mano.',
     'mp_cbu' => 'CBU',
     'mp_channel_bank_transfer' => 'Transferencia bancaria (CVU)',
     'mp_channel_account_money' => 'Dinero en cuenta Mercado Pago',
@@ -42,5 +45,7 @@ return [
         'sync_already_imported' => 'Ese pago electrónico ya fue importado.',
         'sync_import_failed' => 'No se pudo vincular el pago electrónico a la factura.',
         'invoice_without_enterprise' => 'La factura no tiene cliente asignado.',
+        'operation_required' => 'Indica el número de operación de Mercado Pago.',
+        'operation_exceeds_sync' => 'El importe supera lo que queda de esa operación de Mercado Pago.',
     ],
 ];

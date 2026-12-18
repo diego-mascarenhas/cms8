@@ -60,7 +60,7 @@ class MercadoPagoPaymentSyncSearch
     }
 
     /**
-     * @return array{id: int, text: string, assign_url: string}
+     * @return array{id: int, text: string, assign_url: string, operation_number: string, identification_code: string|null, amount: float, date: string|null}
      */
     public function option(PaymentSync $sync): array
     {
@@ -71,10 +71,20 @@ class MercadoPagoPaymentSyncSearch
             $text .= ' · '.$description;
         }
 
+        $currency = strtoupper((string) $sync->currency);
+        $cents = (int) $sync->amount_net_cents;
+        $amount = in_array($currency, ['CLP', 'UYU', 'PYG'], true)
+            ? (float) $cents
+            : round($cents / 100, 2);
+
         return [
             'id' => (int) $sync->id,
             'text' => $text,
             'assign_url' => route('payments.syncs.mercadopago.assign', $sync),
+            'operation_number' => (string) $sync->external_id,
+            'identification_code' => $sync->identificationCode(),
+            'amount' => $amount,
+            'date' => $sync->charge_created_at?->toDateString(),
         ];
     }
 

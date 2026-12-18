@@ -606,10 +606,38 @@
             >
               <option value="">{{ __('invoice_payment.electronic_sync_placeholder') }}</option>
               @if (! empty($selectedElectronicPaymentSync))
-                <option value="{{ $selectedElectronicPaymentSync['id'] }}" selected>{{ $selectedElectronicPaymentSync['text'] }}</option>
+                <option
+                  value="{{ $selectedElectronicPaymentSync['id'] }}"
+                  selected
+                  data-operation-number="{{ $selectedElectronicPaymentSync['operation_number'] }}"
+                  data-identification-code="{{ $selectedElectronicPaymentSync['identification_code'] }}"
+                  data-amount="{{ $selectedElectronicPaymentSync['amount'] }}"
+                  data-date="{{ $selectedElectronicPaymentSync['date'] }}"
+                >{{ $selectedElectronicPaymentSync['text'] }}</option>
               @endif
             </select>
             <div class="form-text">{{ __('invoice_payment.electronic_hint') }}</div>
+          </div>
+          <div class="col-12" id="invoicePaymentReferenceFields" @unless ($startInMercadoPagoMode) style="display:none" @endunless>
+            <div class="row g-3">
+              <div class="col-12">
+                <x-input-general
+                  id="mp_operation_number"
+                  label="{{ __('invoice_payment.mp_operation_number') }}"
+                  value="{{ old('mp_operation_number', $selectedElectronicPaymentSync['operation_number'] ?? '') }}"
+                  maxlength="64"
+                />
+              </div>
+              <div class="col-12">
+                <x-input-general
+                  id="mp_identification_code"
+                  label="{{ __('invoice_payment.mp_identification_code') }}"
+                  value="{{ old('mp_identification_code', $selectedElectronicPaymentSync['identification_code'] ?? '') }}"
+                  maxlength="120"
+                />
+              </div>
+            </div>
+            <div class="form-text">{{ __('invoice_payment.mp_reference_hint') }}</div>
           </div>
           @endif
           <div class="col-12 js-manual-payment-field">
@@ -807,7 +835,12 @@ document.addEventListener('DOMContentLoaded', function () {
 
     const accountSelect = document.getElementById('account_id');
     const syncField = document.getElementById('invoicePaymentSyncField');
+    const referenceFields = document.getElementById('invoicePaymentReferenceFields');
     const syncSelect = document.getElementById('payment_sync_id');
+    const operationInput = document.getElementById('mp_operation_number');
+    const identificationInput = document.getElementById('mp_identification_code');
+    const invoiceBalance = Number(@json((float) $paymentFormDefaults['amount']));
+    let selectedSyncAmount = null;
     const typeSelect = document.getElementById('type_id');
     const amountInput = document.getElementById('amount');
     const dateInput = document.getElementById('date');
@@ -860,6 +893,69 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
+    function selectedSyncOption() {
+        if (! syncSelect || syncSelect.value === '') {
+            return null;
+        }
+
+        return syncSelect.options[syncSelect.selectedIndex] || null;
+    }
+
+    function syncAmountFromSelection(data) {
+        if (data && data.amount !== undefined && data.amount !== null && data.amount !== '') {
+            return Number(data.amount);
+        }
+
+        const option = selectedSyncOption();
+        if (option && option.getAttribute('data-amount')) {
+            return Number(option.getAttribute('data-amount'));
+        }
+
+        return selectedSyncAmount;
+    }
+
+    function fillReferenceFromSync(data) {
+        const operation = data && data.operation_number ? String(data.operation_number) : '';
+        const identification = data && data.identification_code ? String(data.identification_code) : '';
+        const option = selectedSyncOption();
+
+        if (operationInput) {
+            operationInput.value = operation || (option ? (option.getAttribute('data-operation-number') || '') : '');
+        }
+        if (identificationInput) {
+            identificationInput.value = identification || (option ? (option.getAttribute('data-identification-code') || '') : '');
+        }
+
+        selectedSyncAmount = syncAmountFromSelection(data);
+
+        if (amountInput && selectedSyncAmount !== null && ! Number.isNaN(selectedSyncAmount)) {
+            const nextAmount = Math.min(selectedSyncAmount, invoiceBalance);
+            amountInput.value = nextAmount.toFixed(2);
+        }
+
+        const dateValue = data && data.date ? String(data.date) : (option ? (option.getAttribute('data-date') || '') : '');
+        if (dateInput && dateValue !== '') {
+            if (dateInput._flatpickr) {
+                dateInput._flatpickr.setDate(dateValue, true, 'Y-m-d');
+            } else {
+                dateInput.value = dateValue;
+            }
+        }
+    }
+
+    function usesFullElectronicLink() {
+        if (! syncSelect || syncSelect.value === '' || selectedSyncAmount === null || Number.isNaN(selectedSyncAmount)) {
+            return false;
+        }
+
+        const amount = amountInput ? Number(amountInput.value) : NaN;
+        if (Number.isNaN(amount)) {
+            return false;
+        }
+
+        return Math.abs(selectedSyncAmount - amount) < 0.009 && selectedSyncAmount - invoiceBalance <= 0.009;
+    }
+
     function togglePaymentMode() {
         if (! accountSelect) {
             return;
@@ -868,11 +964,12 @@ document.addEventListener('DOMContentLoaded', function () {
         const selected = accountSelect.options[accountSelect.selectedIndex];
         const isMercadoPago = selected && selected.getAttribute('data-mercadopago') === '1' && !! syncField;
         const syncChosen = isMercadoPago && syncSelect && syncSelect.value !== '';
+        const electronicLink = isMercadoPago && usesFullElectronicLink();
         const allowedTypes = selected
             ? String(selected.getAttribute('data-payment-types') || '').split(',').filter(Boolean)
             : [];
 
-        form.action = syncChosen ? electronicAction : manualAction;
+        form.action = electronicLink ? electronicAction : manualAction;
 
         manualFields.forEach(function (field) {
             field.style.display = '';
@@ -881,29 +978,34 @@ document.addEventListener('DOMContentLoaded', function () {
         if (syncField) {
             syncField.style.display = isMercadoPago ? '' : 'none';
         }
+        if (referenceFields) {
+            referenceFields.style.display = isMercadoPago ? '' : 'none';
+        }
 
         applyTypeOptions(allowedTypes);
-        setFieldEnabled(amountInput, ! syncChosen);
-        setFieldEnabled(dateInput, ! syncChosen);
-        setFieldEnabled(typeSelect, ! syncChosen);
-        setFieldEnabled(remarksInput, ! syncChosen);
+        setFieldEnabled(amountInput, ! electronicLink);
+        setFieldEnabled(dateInput, ! electronicLink);
+        setFieldEnabled(typeSelect, ! electronicLink);
+        setFieldEnabled(remarksInput, ! electronicLink);
         setFieldEnabled(syncSelect, isMercadoPago);
+        setFieldEnabled(operationInput, isMercadoPago && ! electronicLink);
+        setFieldEnabled(identificationInput, isMercadoPago && ! electronicLink);
 
         if (amountInput) {
-            amountInput.required = ! syncChosen;
+            amountInput.required = ! electronicLink;
         }
         if (typeSelect) {
-            typeSelect.required = ! syncChosen;
+            typeSelect.required = ! electronicLink;
         }
         if (syncSelect) {
             syncSelect.required = false;
         }
 
         if (submitLabel) {
-            submitLabel.textContent = syncChosen ? electronicSubmitLabel : manualSubmitLabel;
+            submitLabel.textContent = electronicLink ? electronicSubmitLabel : manualSubmitLabel;
         }
         if (submitIcon) {
-            submitIcon.className = syncChosen ? 'ti ti-link me-1' : 'ti ti-cash me-1';
+            submitIcon.className = electronicLink ? 'ti ti-link me-1' : 'ti ti-cash me-1';
         }
     }
 
@@ -921,7 +1023,14 @@ document.addEventListener('DOMContentLoaded', function () {
                     return { q: params.term || '' };
                 },
                 processResults: function (data) {
-                    return { results: (data && data.results) || [] };
+                    return {
+                        results: ((data && data.results) || []).map(function (row) {
+                            return Object.assign({}, row, {
+                                operation_number: row.operation_number || '',
+                                identification_code: row.identification_code || '',
+                            });
+                        }),
+                    };
                 },
             },
         });
@@ -934,13 +1043,37 @@ document.addEventListener('DOMContentLoaded', function () {
     if (window.jQuery) {
         jQuery(accountSelect).on('change', togglePaymentMode);
         if (syncSelect) {
-            jQuery(syncSelect).on('change', togglePaymentMode);
+            jQuery(syncSelect).on('change', function () {
+                if (syncSelect.value === '') {
+                    selectedSyncAmount = null;
+                    if (operationInput) {
+                        operationInput.value = '';
+                    }
+                    if (identificationInput) {
+                        identificationInput.value = '';
+                    }
+                }
+                togglePaymentMode();
+            });
+            jQuery(syncSelect).on('select2:select', function (event) {
+                fillReferenceFromSync(event.params && event.params.data ? event.params.data : null);
+                togglePaymentMode();
+            });
+        }
+        if (amountInput) {
+            amountInput.addEventListener('input', togglePaymentMode);
         }
     } else if (accountSelect) {
         accountSelect.addEventListener('change', togglePaymentMode);
         if (syncSelect) {
             syncSelect.addEventListener('change', togglePaymentMode);
         }
+    }
+
+    if (syncSelect && syncSelect.value !== '' && operationInput && operationInput.value === '') {
+        fillReferenceFromSync(null);
+    } else if (syncSelect && syncSelect.value !== '') {
+        selectedSyncAmount = syncAmountFromSelection(null);
     }
 
     togglePaymentMode();

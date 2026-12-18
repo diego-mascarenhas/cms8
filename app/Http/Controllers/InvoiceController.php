@@ -620,7 +620,7 @@ class InvoiceController extends Controller
     }
 
     /**
-     * @return array{id: int, text: string, assign_url: string}|null
+     * @return array{id: int, text: string, assign_url: string, operation_number: string, identification_code: string|null, amount: float, date: string|null}|null
      */
     private function selectedElectronicPaymentSync(Invoice $invoice, bool $canLink): ?array
     {
@@ -785,14 +785,31 @@ class InvoiceController extends Controller
     {
         $this->authorize('view', $invoice);
 
-        if (! $this->invoicePaymentRegistrationService->canRegisterPayment($request->user(), $invoice))
+        $canRegister = $this->invoicePaymentRegistrationService->canRegisterPayment($request->user(), $invoice);
+        $canLink = $this->invoiceElectronicPaymentLinkService->canLink($request->user(), $invoice);
+
+        if (! $canRegister && ! $canLink)
         {
             abort(403);
         }
 
+        $data = $request->validated();
+        $hasMercadoPagoReference = filled($data['payment_sync_id'] ?? null)
+            || filled($data['mp_operation_number'] ?? null)
+            || filled($data['mp_identification_code'] ?? null);
+
         try
         {
-            $this->invoicePaymentRegistrationService->register($request->user(), $invoice, $request->validated());
+            if ($hasMercadoPagoReference)
+            {
+                $this->invoicePaymentRegistrationService->registerMercadoPagoReference($request->user(), $invoice, $data);
+            } elseif ($canRegister)
+            {
+                $this->invoicePaymentRegistrationService->register($request->user(), $invoice, $data);
+            } else
+            {
+                abort(403);
+            }
         } catch (ValidationException $exception)
         {
             return back()->withInput()->withErrors($exception->errors());

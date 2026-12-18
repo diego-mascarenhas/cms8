@@ -6,6 +6,9 @@ return [
     'electronic_sync' => 'Payment from sync',
     'electronic_sync_placeholder' => 'Search operation, code, or note',
     'electronic_hint' => 'Search by operation number, identification code, or the note (for example the invoice number). Any approved payment that is not imported yet can be found.',
+    'mp_operation_number' => 'Operation number',
+    'mp_identification_code' => 'Identification code',
+    'mp_reference_hint' => 'Choosing an operation fills these fields. If one deposit pays more than one invoice, you can type them by hand.',
     'electronic_submit' => 'Link payment',
     'electronic_empty' => 'No pending electronic sync payments to link.',
     'electronic_open_queue' => 'Open Mercado Pago queue',
@@ -42,5 +45,7 @@ return [
         'sync_already_imported' => 'That electronic payment was already imported.',
         'sync_import_failed' => 'Could not link the electronic payment to the invoice.',
         'invoice_without_enterprise' => 'The invoice has no client assigned.',
+        'operation_required' => 'Enter the Mercado Pago operation number.',
+        'operation_exceeds_sync' => 'The amount exceeds what remains of that Mercado Pago operation.',
     ],
 ];

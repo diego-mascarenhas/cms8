@@ -6,6 +6,9 @@ return [
     'electronic_sync' => 'Pago desde sync',
     'electronic_sync_placeholder' => 'Buscar operación, código o nota',
     'electronic_hint' => 'Buscá por número de operación, código de identificación o la nota (por ejemplo el número de factura). Incluye cualquier pago aprobado que aún no esté importado.',
+    'mp_operation_number' => 'Número de operación',
+    'mp_identification_code' => 'Código de identificación',
+    'mp_reference_hint' => 'Si elegís una operación, estos datos se completan solos. Si un mismo ingreso paga más de una factura, podés escribirlos a mano.',
     'electronic_submit' => 'Vincular pago',
     'electronic_empty' => 'No hay pagos electrónicos pendientes de sync para vincular.',
     'electronic_open_queue' => 'Ver cola Mercado Pago',
@@ -31,5 +34,7 @@ return [
         'sync_already_imported' => 'Ese pago electrónico ya fue importado.',
         'sync_import_failed' => 'No se pudo vincular el pago electrónico a la factura.',
         'invoice_without_enterprise' => 'La factura no tiene cliente asignado.',
+        'operation_required' => 'Indicá el número de operación de Mercado Pago.',
+        'operation_exceeds_sync' => 'El importe supera lo que queda de esa operación de Mercado Pago.',
     ],
 ];

@@ -61,6 +61,8 @@ class MercadoPagoPaymentSearchTest extends TestCase
             $ids = collect($response->json('results'))->pluck('id')->all();
             $this->assertSame([(int) $target->id], $ids, $term);
             $this->assertStringContainsString('0005-1345', (string) $response->json('results.0.text'));
+            $this->assertSame('193270188806', $response->json('results.0.operation_number'));
+            $this->assertSame('LMORZP90G6K5ELJRNEGJ46', $response->json('results.0.identification_code'));
         }
     }
 

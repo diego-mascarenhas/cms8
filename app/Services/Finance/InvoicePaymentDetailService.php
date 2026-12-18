@@ -86,17 +86,18 @@ class InvoicePaymentDetailService
             ->where('external_id', $externalId)
             ->first();
 
-        if (! $sync instanceof PaymentSync)
+        $identification = $sync instanceof PaymentSync ? $sync->identificationCode() : null;
+        if ($identification === null && preg_match('/(?:^|\R)Ref:\s*(.+)$/m', (string) $payment->remarks, $matches) === 1)
         {
-            return null;
+            $identification = trim((string) $matches[1]);
         }
 
         $details = array_filter([
-            'payer_name' => $sync->displayPayerName(),
-            'payment_channel' => $sync->displayPaymentChannel(),
+            'payer_name' => $sync instanceof PaymentSync ? $sync->displayPayerName() : null,
+            'payment_channel' => $sync instanceof PaymentSync ? $sync->displayPaymentChannel() : null,
             'operation_number' => $externalId,
-            'identification_code' => $sync->identificationCode(),
-            'cbu' => $sync->displayPayerCbu(),
+            'identification_code' => $identification !== '' ? $identification : null,
+            'cbu' => $sync instanceof PaymentSync ? $sync->displayPayerCbu() : null,
         ], fn (?string $value): bool => filled($value));
 
         return $details !== [] ? $details : null;
