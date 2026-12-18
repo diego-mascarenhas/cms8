@@ -15,6 +15,7 @@ class StripeInvoiceWebhookSyncService
         private readonly StripeInvoiceCoreImportService $coreImportService,
         private readonly StripeCollectedInvoicePaymentReconciliationService $paymentReconciliationService,
         private readonly FiscalExportService $fiscalExportService,
+        private readonly ClientServiceStatusSyncService $clientServiceStatusSyncService,
     ) {}
 
     /**
@@ -61,6 +62,11 @@ class StripeInvoiceWebhookSyncService
         if ($invoice)
         {
             $this->fiscalExportService->dispatchFor($invoice);
+
+            if ((float) $invoice->balance <= 0)
+            {
+                $this->clientServiceStatusSyncService->refreshForInvoice($invoice);
+            }
         }
 
         return $invoice !== null;

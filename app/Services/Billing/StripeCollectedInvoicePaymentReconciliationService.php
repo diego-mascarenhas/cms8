@@ -13,6 +13,7 @@ class StripeCollectedInvoicePaymentReconciliationService
     public function __construct(
         private readonly StripePaymentImportService $paymentImportService,
         private readonly StripeInvoiceCoreImportService $coreImportService,
+        private readonly ClientServiceStatusSyncService $clientServiceStatusSyncService,
     ) {}
 
     /**
@@ -115,10 +116,21 @@ class StripeCollectedInvoicePaymentReconciliationService
 
         if ($this->importLinkedPaymentSyncs($invoice, $dryRun))
         {
+            if (! $dryRun)
+            {
+                $this->clientServiceStatusSyncService->refreshForInvoice($invoice->fresh() ?? $invoice);
+            }
+
             return true;
         }
 
-        return $this->createPaymentFromInvoiceSync($invoice, $dryRun);
+        $created = $this->createPaymentFromInvoiceSync($invoice, $dryRun);
+        if ($created && ! $dryRun)
+        {
+            $this->clientServiceStatusSyncService->refreshForInvoice($invoice->fresh() ?? $invoice);
+        }
+
+        return $created;
     }
 
     private function refreshStaleCoreFromPaidInvoiceSyncs(

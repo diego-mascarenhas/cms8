@@ -91,14 +91,18 @@ class StripePaymentImportService
         {
             $existing->fill($payload);
             $existing->save();
+            app(ClientServiceStatusSyncService::class)->refreshForPayment($existing->fresh() ?? $existing);
 
             return $existing;
         }
 
-        return Payment::withoutGlobalScopes()->create(array_merge(
+        $payment = Payment::withoutGlobalScopes()->create(array_merge(
             $payload,
             ['team_id' => $row->team_id],
         ));
+        app(ClientServiceStatusSyncService::class)->refreshForPayment($payment);
+
+        return $payment;
     }
 
     public function createPaymentFromPaidInvoice(
@@ -135,6 +139,8 @@ class StripePaymentImportService
                 $existing->save();
             }
 
+            app(ClientServiceStatusSyncService::class)->refreshForInvoice($invoice);
+
             return $existing;
         }
 
@@ -145,7 +151,7 @@ class StripePaymentImportService
             return null;
         }
 
-        return Payment::withoutGlobalScopes()->create([
+        $payment = Payment::withoutGlobalScopes()->create([
             'team_id' => $invoice->team_id,
             'enterprise_id' => $invoice->enterprise_id,
             'transaction_type' => TransactionType::INCOME,
@@ -160,6 +166,10 @@ class StripePaymentImportService
             'source_reference_id' => $sourceReferenceId,
             'source_synced_at' => now(),
         ]);
+
+        app(ClientServiceStatusSyncService::class)->refreshForInvoice($invoice);
+
+        return $payment;
     }
 
     public function invoiceHasApprovedPayments(Invoice $invoice): bool

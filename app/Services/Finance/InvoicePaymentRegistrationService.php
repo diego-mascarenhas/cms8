@@ -10,6 +10,7 @@ use App\Models\PaymentAccount;
 use App\Models\PaymentSync;
 use App\Models\PaymentType;
 use App\Models\User;
+use App\Services\Billing\ClientServiceStatusSyncService;
 use App\Services\Billing\MercadoPagoOverpaymentService;
 use App\Services\Billing\StripeInvoiceOutOfBandPaymentService;
 use Illuminate\Database\Eloquent\Collection;
@@ -31,6 +32,7 @@ class InvoicePaymentRegistrationService
         private readonly InvoiceCurrencyService $invoiceCurrencyService,
         private readonly StripeInvoiceOutOfBandPaymentService $stripeOutOfBandPaymentService,
         private readonly MercadoPagoOverpaymentService $mercadoPagoOverpaymentService,
+        private readonly ClientServiceStatusSyncService $clientServiceStatusSyncService,
     ) {}
 
     public function canRegisterPayment(User $user, Invoice $invoice): bool
@@ -437,7 +439,7 @@ class InvoicePaymentRegistrationService
             ? TransactionType::EXPENSE
             : TransactionType::INCOME;
 
-        return Payment::query()->getModel()->getConnection()->transaction(function () use ($invoice, $data, $amount, $account, $transactionType): Payment
+        $payment = Payment::query()->getModel()->getConnection()->transaction(function () use ($invoice, $data, $amount, $account, $transactionType): Payment
         {
             $payment = Payment::withoutGlobalScopes()->create([
                 'team_id' => $invoice->team_id,
@@ -463,6 +465,10 @@ class InvoicePaymentRegistrationService
 
             return $payment->fresh() ?? $payment;
         });
+
+        $this->clientServiceStatusSyncService->refreshForInvoice($invoice->fresh() ?? $invoice);
+
+        return $payment;
     }
 
     /**
@@ -560,7 +566,7 @@ class InvoicePaymentRegistrationService
             ? TransactionType::EXPENSE
             : TransactionType::INCOME;
 
-        return Payment::query()->getModel()->getConnection()->transaction(function () use ($invoice, $data, $amount, $account, $transactionType, $operation, $remarks, $sync): Payment
+        $payment = Payment::query()->getModel()->getConnection()->transaction(function () use ($invoice, $data, $amount, $account, $transactionType, $operation, $remarks, $sync): Payment
         {
             $payment = $this->mercadoPagoOverpaymentService->consumeObservation(
                 (int) $invoice->team_id,
@@ -603,6 +609,10 @@ class InvoicePaymentRegistrationService
 
             return $payment->fresh() ?? $payment;
         });
+
+        $this->clientServiceStatusSyncService->refreshForInvoice($invoice->fresh() ?? $invoice);
+
+        return $payment;
     }
 
     /**

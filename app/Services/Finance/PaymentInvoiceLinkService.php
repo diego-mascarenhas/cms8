@@ -87,5 +87,7 @@ class PaymentInvoiceLinkService
         }
 
         $payment->save();
+
+        app(ClientServiceStatusSyncService::class)->refreshForInvoice($invoice->fresh() ?? $invoice);
     }
 }

@@ -19,6 +19,7 @@ class MercadoPagoPaymentImportService
         private readonly StripeInvoiceOutOfBandPaymentService $stripeOutOfBandPaymentService,
         private readonly StripeInvoiceCoreImportService $stripeInvoiceCoreImportService,
         private readonly MercadoPagoOverpaymentService $mercadoPagoOverpaymentService,
+        private readonly ClientServiceStatusSyncService $clientServiceStatusSyncService,
     ) {}
 
     /**
@@ -656,6 +657,7 @@ class MercadoPagoPaymentImportService
 
         $metadataLinked = $this->stripeOutOfBandPaymentService->linkMetadataFromPayment($payment);
         $this->applyPaymentToLocalInvoice($payment);
+        $this->clientServiceStatusSyncService->refreshForPayment($payment->fresh() ?? $payment);
 
         return $metadataLinked;
     }
