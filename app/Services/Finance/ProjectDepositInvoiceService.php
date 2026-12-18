@@ -45,7 +45,8 @@ class ProjectDepositInvoiceService
      *     stripe_customer_id: ?string,
      *     already_invoiced: bool,
      *     existing_invoice_id: ?int,
-     *     existing_stripe_invoice_id: ?string
+     *     existing_stripe_invoice_id: ?string,
+     *     quote_currency: string
      * }
      */
     public function preview(Project $project): array
@@ -81,6 +82,7 @@ class ProjectDepositInvoiceService
             'already_invoiced' => $existingInvoiceId !== null,
             'existing_invoice_id' => $existingInvoiceId,
             'existing_stripe_invoice_id' => $existingStripeInvoiceId,
+            'quote_currency' => $this->budgetSpecService->quoteCurrency($project),
         ];
     }
 
@@ -183,8 +185,10 @@ class ProjectDepositInvoiceService
                     $taxRateIds[] = $this->ensureExclusiveTaxRate($client, (float) $preview['vat_percent']);
                 }
 
+                $quoteCurrency = strtolower((string) $preview['quote_currency']);
                 $invoicePayload = [
                     'customer' => $stripeCustomerId,
+                    'currency' => $quoteCurrency,
                     'auto_advance' => false,
                     // Exclude unrelated pending items; we attach the deposit line explicitly.
                     'pending_invoice_items_behavior' => 'exclude',
@@ -225,7 +229,7 @@ class ProjectDepositInvoiceService
                     $itemPayload = [
                         'customer' => $stripeCustomerId,
                         'invoice' => $stripeInvoice->id,
-                        'currency' => 'eur',
+                        'currency' => strtolower((string) $preview['quote_currency']),
                         'description' => $description,
                         'amount' => (int) round($preview['deposit_base'] * 100),
                         'metadata' => [
@@ -359,7 +363,7 @@ class ProjectDepositInvoiceService
                     DatabaseSequence::sync('invoices');
                     DatabaseSequence::sync('invoice_items');
 
-                    $currencyId = Currency::query()->where('code', 'EUR')->value('id');
+                    $currencyId = Currency::query()->where('code', $preview['quote_currency'] ?? 'EUR')->value('id');
                     $typeId = (int) (InvoiceType::query()->orderBy('id')->value('id') ?? 1);
                     $total = (float) $preview['total_with_vat'];
                     $today = Carbon::now()->toDateString();

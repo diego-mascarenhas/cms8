@@ -86,6 +86,14 @@ class ProjectListOrderAndClientCreateButtonTest extends TestCase
             'Proyecto Nuevo',
             'Proyecto Antiguo',
         ]);
+
+        $html = $response->getContent();
+        $projectsToggle = strpos($html, 'data-bs-target="#clientProjectsBlock"');
+        $this->assertNotFalse($projectsToggle);
+        $projectsSection = substr($html, max(0, $projectsToggle - 420), 420);
+        $this->assertStringContainsString('<div class="mb-4">', $projectsSection);
+        $this->assertStringNotContainsString('card mb-4', $projectsSection);
+        $this->assertStringNotContainsString('card-header', $projectsSection);
     }
 
     public function test_client_project_rows_leave_missing_values_blank(): void

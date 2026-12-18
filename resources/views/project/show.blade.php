@@ -63,6 +63,16 @@
 @endsection
 
 @section('content')
+	@php
+		$quoteBudget = app(\App\Services\ProjectBudgetSpecService::class);
+		$quoteCurrency = $quoteBudget->quoteCurrency($project);
+		$formatProjectMoney = fn ($amount) => $quoteBudget->formatQuoteMoney($amount, $quoteCurrency);
+		$quoteCurrencyUnit = match ($quoteCurrency) {
+			'USD' => 'US$',
+			'ARS' => 'ARS',
+			default => '€',
+		};
+	@endphp
 	<!-- Header -->
 	<div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center mb-3">
 		<div class="d-flex flex-column justify-content-center">
@@ -173,7 +183,7 @@
 @endphp
 @if ($showDepositAlreadyBanner || $showDepositCta)
 	@php
-		$formatDepositMoney = fn ($amount) => number_format((float) $amount, 2, ',', '.').' €';
+		$formatDepositMoney = $formatProjectMoney;
 	@endphp
 	<div class="row mb-4">
 		<div class="col-12">
@@ -257,7 +267,7 @@
 
 @if (! empty($balanceInvoicePreview))
 	@php
-		$formatBalanceMoney = fn ($amount) => number_format((float) $amount, 2, ',', '.').' €';
+		$formatBalanceMoney = $formatProjectMoney;
 		$balanceAlreadyInvoiced = (bool) ($balanceInvoicePreview['already_invoiced'] ?? false);
 	@endphp
 	<div class="row mb-4">
@@ -352,6 +362,7 @@
 								data-label-description="{{ __('Invoice description') }}"
 								data-label-date="{{ __('Date') }}"
 								data-label-amount="{{ __('Amount') }}"
+								data-currency="{{ $quoteCurrency }}"
 							></div>
 							<textarea
 								id="balance-invoice-description"
@@ -380,8 +391,16 @@
 									}
 									var keepDescription = description.getAttribute('data-keep') === '1';
 									var partial = linesRoot.getAttribute('data-partial') === '1';
+									var currency = linesRoot.getAttribute('data-currency') || 'EUR';
 									var money = function (amount) {
-										return amount.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+										var formatted = amount.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+										if (currency === 'USD') {
+											return 'US$ ' + formatted;
+										}
+										if (currency === 'ARS') {
+											return formatted + ' ARS';
+										}
+										return formatted + ' €';
 									};
 									var formatDisplayDate = function (iso) {
 										var parts = String(iso || '').split('-');
@@ -578,7 +597,7 @@
 								@if(auth()->user()->hasRole('admin'))
 								@php
 									$quoteTotals = app(\App\Services\ProjectBudgetSpecService::class)->computeQuoteTotals($project);
-									$formatQuoteEuros = fn (int|float $amount): string => number_format((float) $amount, 2, ',', '.').' €';
+									$formatQuoteEuros = $formatProjectMoney;
 								@endphp
 								@if ($quoteTotals['grand_total'] > 0)
 								<dt class="col-4 text-truncate">{{ __('Price') }}:</dt>
@@ -964,7 +983,7 @@
 
 @if (! empty($collaboratorProformaPreview))
 	@php
-		$formatProformaMoney = fn ($amount) => number_format((float) $amount, 2, ',', '.').' €';
+		$formatProformaMoney = $formatProjectMoney;
 		$proformaPayable = (int) ($collaboratorProformaPreview['payable_total'] ?? 0);
 		$proformaDefaultPercent = (float) ($collaboratorProformaPreview['default_percent'] ?? 30);
 		$proformaRows = $collaboratorProformaPreview['collaborators'] ?? [];
@@ -1012,7 +1031,7 @@
 				</div>
 				@if ($hasProformaRows)
 					<div class="card-body pt-0">
-						<form method="POST" action="{{ route('project.collaborator-proformas', $project->id) }}" id="collaborator-proformas-form">
+						<form method="POST" action="{{ route('project.collaborator-proformas', $project->id) }}" id="collaborator-proformas-form" data-currency="{{ $quoteCurrency }}" data-currency-unit="{{ $quoteCurrencyUnit }}">
 							@csrf
 							<div class="table-responsive border rounded">
 								<table class="table table-hover mb-0 align-middle">
@@ -1086,7 +1105,7 @@
 																step="0.01"
 																min="0.01"
 																value="{{ $rowValue }}">
-															<span class="input-group-text collaborator-proforma-unit" data-index="{{ $index }}">{{ $rowMode === 'amount' ? '€' : '%' }}</span>
+															<span class="input-group-text collaborator-proforma-unit" data-index="{{ $index }}">{{ $rowMode === 'amount' ? $quoteCurrencyUnit : '%' }}</span>
 														</div>
 													@endif
 												</td>
@@ -1111,8 +1130,17 @@
 									return;
 								}
 								var payable = {{ (int) $proformaPayable }};
+								var currency = form.getAttribute('data-currency') || 'EUR';
+								var currencyUnit = form.getAttribute('data-currency-unit') || '€';
 								var money = function (amount) {
-									return amount.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+									var formatted = amount.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+									if (currency === 'USD') {
+										return 'US$ ' + formatted;
+									}
+									if (currency === 'ARS') {
+										return formatted + ' ARS';
+									}
+									return formatted + ' €';
 								};
 								var syncRow = function (index) {
 									var mode = form.querySelector('.collaborator-proforma-mode[data-index="' + index + '"]');
@@ -1123,7 +1151,7 @@
 										return;
 									}
 									if (unit) {
-										unit.textContent = mode.value === 'amount' ? '€' : '%';
+										unit.textContent = mode.value === 'amount' ? currencyUnit : '%';
 									}
 									var raw = parseFloat(value.value);
 									if (!raw || raw < 0) {

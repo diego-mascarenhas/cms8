@@ -42,7 +42,8 @@ class ProjectCollaboratorProformaService
      *         amount: float|null,
      *         mode: string|null,
      *         value: float|null
-     *     }>
+     *     }>,
+     *     quote_currency: string
      * }
      */
     public function preview(Project $project): array
@@ -75,6 +76,7 @@ class ProjectCollaboratorProformaService
             'payable_total' => $payable,
             'default_percent' => self::DEFAULT_PERCENT,
             'collaborators' => $rows,
+            'quote_currency' => $this->budgetSpecService->quoteCurrency($project),
         ];
     }
 
@@ -268,7 +270,7 @@ class ProjectCollaboratorProformaService
             DatabaseSequence::sync('invoices');
             DatabaseSequence::sync('invoice_items');
 
-            $currencyId = Currency::query()->where('code', 'EUR')->value('id');
+            $currencyId = Currency::query()->where('code', $this->budgetSpecService->quoteCurrency($project))->value('id');
             $typeId = (int) (InvoiceType::query()->orderBy('id')->value('id') ?? 1);
 
             $invoice = Invoice::withoutGlobalScopes()->create([

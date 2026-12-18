@@ -126,6 +126,35 @@ class ProjectDepositInvoiceTest extends TestCase
     }
 
     #[Test]
+    public function project_show_formats_budget_amounts_in_the_quote_currency(): void
+    {
+        [$user, $project] = $this->createApprovedProject();
+        $project->forceFill([
+            'price' => null,
+            'discount' => null,
+            'data' => array_merge($project->data ?? [], [
+                'quote_amount' => '680',
+                'quote_currency' => 'USD',
+                'suggested_tasks' => [],
+            ]),
+        ])->save();
+
+        $balance = app(ProjectBalanceInvoiceService::class)->preview($project->fresh());
+        $this->assertSame('USD', $balance['quote_currency']);
+        $this->assertSame(680, $balance['payable_total']);
+
+        $this->actingAs($user)
+            ->get(route('project.show', $project->id))
+            ->assertOk()
+            ->assertSee('US$ 680,00', false)
+            ->assertSee('US$ 142,80', false)
+            ->assertSee('US$ 822,80', false)
+            ->assertSee('data-currency="USD"', false)
+            ->assertDontSee('680,00 €', false)
+            ->assertDontSee('142,80 €', false);
+    }
+
+    #[Test]
     public function finished_project_hides_deposit_banner_and_previews_one_payment(): void
     {
         [$user, $project] = $this->createApprovedProject();
@@ -278,7 +307,10 @@ class ProjectDepositInvoiceTest extends TestCase
 
         $invoiceItems = Mockery::mock();
         $invoiceItems->shouldReceive('all')->once()->andReturn((object) ['data' => []]);
-        $invoiceItems->shouldReceive('create')->once()->andReturn((object) ['id' => 'ii_1']);
+        $invoiceItems->shouldReceive('create')->once()->withArgs(function (array $payload): bool
+        {
+            return ($payload['currency'] ?? null) === 'eur';
+        })->andReturn((object) ['id' => 'ii_1']);
 
         $taxRates = Mockery::mock();
         $taxRates->shouldReceive('all')->once()->andReturn((object) ['data' => []]);
@@ -318,7 +350,8 @@ class ProjectDepositInvoiceTest extends TestCase
         {
             return ($payload['collection_method'] ?? null) === 'send_invoice'
                 && ($payload['days_until_due'] ?? null) === 15
-                && ($payload['pending_invoice_items_behavior'] ?? null) === 'exclude';
+                && ($payload['pending_invoice_items_behavior'] ?? null) === 'exclude'
+                && ($payload['currency'] ?? null) === 'eur';
         })->andReturn($draftInvoice);
         $invoices->shouldReceive('finalizeInvoice')->once()->with('inv_test_deposit_001')->andReturn($stripeInvoice);
         $invoices->shouldReceive('pay')->never();
