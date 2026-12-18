@@ -23,6 +23,7 @@ use App\Models\PaymentAccount;
 use App\Models\PaymentSync;
 use App\Models\PaymentType;
 use App\Services\Billing\InvoiceInboundSyncService;
+use App\Services\Billing\MercadoPagoOverpaymentService;
 use App\Services\Billing\MercadoPagoPaymentImportService;
 use App\Services\Billing\MercadoPagoPaymentSyncSearch;
 use App\Services\Billing\StripeInvoiceCreditNoteService;
@@ -545,6 +546,7 @@ class InvoiceController extends Controller
             && app(FiscalExportService::class)->isEligible($invoice);
 
         $paymentDetails = app(InvoicePaymentDetailService::class)->forInvoice($invoice);
+        $paymentObservations = app(MercadoPagoOverpaymentService::class)->observationsForInvoice($invoice);
         $displayLineItems = app(InvoiceDisplayLineItemService::class)->forInvoice($invoice);
         $canLinkElectronicPayment = $this->invoiceElectronicPaymentLinkService->canLink(auth()->user(), $invoice);
         if ($canLinkElectronicPayment)
@@ -596,6 +598,7 @@ class InvoiceController extends Controller
         return view('invoices.show', compact(
             'invoice',
             'paymentDetails',
+            'paymentObservations',
             'displayLineItems',
             'canLinkElectronicPayment',
             'selectedElectronicPaymentSync',
@@ -620,7 +623,7 @@ class InvoiceController extends Controller
     }
 
     /**
-     * @return array{id: int, text: string, assign_url: string}|null
+     * @return array{id: int, text: string, assign_url: string, operation_number: string, identification_code: string|null, amount: float, date: string|null}|null
      */
     private function selectedElectronicPaymentSync(Invoice $invoice, bool $canLink): ?array
     {
@@ -785,14 +788,31 @@ class InvoiceController extends Controller
     {
         $this->authorize('view', $invoice);
 
-        if (! $this->invoicePaymentRegistrationService->canRegisterPayment($request->user(), $invoice))
+        $canRegister = $this->invoicePaymentRegistrationService->canRegisterPayment($request->user(), $invoice);
+        $canLink = $this->invoiceElectronicPaymentLinkService->canLink($request->user(), $invoice);
+
+        if (! $canRegister && ! $canLink)
         {
             abort(403);
         }
 
+        $data = $request->validated();
+        $hasMercadoPagoReference = filled($data['payment_sync_id'] ?? null)
+            || filled($data['mp_operation_number'] ?? null)
+            || filled($data['mp_identification_code'] ?? null);
+
         try
         {
-            $this->invoicePaymentRegistrationService->register($request->user(), $invoice, $request->validated());
+            if ($hasMercadoPagoReference)
+            {
+                $this->invoicePaymentRegistrationService->registerMercadoPagoReference($request->user(), $invoice, $data);
+            } elseif ($canRegister)
+            {
+                $this->invoicePaymentRegistrationService->register($request->user(), $invoice, $data);
+            } else
+            {
+                abort(403);
+            }
         } catch (ValidationException $exception)
         {
             return back()->withInput()->withErrors($exception->errors());
@@ -848,6 +868,13 @@ class InvoiceController extends Controller
             return redirect()
                 ->route('invoice.show', $invoice->id)
                 ->with('error', __('invoice_payment.resync_none'));
+        }
+
+        if (($result['distributed'] ?? 0) > 0)
+        {
+            return redirect()
+                ->route('invoice.show', $invoice->id)
+                ->with('success', __('invoice_payment.resync_distributed'));
         }
 
         if ($result['stripe_updated'])

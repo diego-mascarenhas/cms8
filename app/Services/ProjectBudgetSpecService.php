@@ -2655,6 +2655,11 @@ PROMPT;
         return in_array($code, ['EUR', 'USD', 'ARS'], true) ? $code : 'EUR';
     }
 
+    public function quoteCurrency(Project $project): string
+    {
+        return $this->normalizeQuoteCurrency(data_get($project->data, 'quote_currency', 'EUR'));
+    }
+
     /**
      * @param  array{currency?: string, unit_price?: float|int}  $line
      * @return array{unit_price: float, currency: string, converted: bool}

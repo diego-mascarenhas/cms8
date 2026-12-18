@@ -849,8 +849,8 @@
         </div>
 
         {{-- Proyectos (colapsable; activos + historial) --}}
-        <div class="card mb-4">
-            <div class="card-header d-flex flex-nowrap justify-content-between align-items-center gap-2 py-3">
+        <div class="mb-4">
+            <div class="d-flex flex-nowrap justify-content-between align-items-center gap-2 py-3">
                 <span class="d-inline-flex align-items-center gap-2 text-body fw-semibold user-select-none flex-shrink-0" role="button" tabindex="0" data-bs-toggle="collapse" data-bs-target="#clientProjectsBlock" aria-expanded="{{ $hasProjects ? 'true' : 'false' }}" aria-controls="clientProjectsBlock" style="cursor: pointer;">
                     <i class="ti {{ $hasProjects ? 'ti-chevron-up' : 'ti-chevron-down' }} collapse-chevron"></i>
                     <span>Proyectos</span>
@@ -872,7 +872,7 @@
                 </div>
             </div>
             <div class="collapse {{ $hasProjects ? 'show' : '' }}" id="clientProjectsBlock">
-                <div class="card-body border-top">
+                <div>
                     @if($activeProjects->count() > 0)
                         <div class="table-responsive mb-4">
                             <table class="table table-sm table-hover mb-0">

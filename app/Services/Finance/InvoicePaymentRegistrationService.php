@@ -7,8 +7,11 @@ use App\Models\Invoice;
 use App\Models\InvoiceSync;
 use App\Models\Payment;
 use App\Models\PaymentAccount;
+use App\Models\PaymentSync;
 use App\Models\PaymentType;
 use App\Models\User;
+use App\Services\Billing\ClientServiceStatusSyncService;
+use App\Services\Billing\MercadoPagoOverpaymentService;
 use App\Services\Billing\StripeInvoiceOutOfBandPaymentService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Validation\ValidationException;
@@ -20,12 +23,16 @@ class InvoicePaymentRegistrationService
 
     private const CASH_PAYMENT_TYPE_ID = 1;
 
+    private const MERCADOPAGO_PAYMENT_TYPE_ID = 12;
+
     /** @var list<int> */
     private const TRANSFER_PAYMENT_TYPE_IDS = [2, 3, 9, 11];
 
     public function __construct(
         private readonly InvoiceCurrencyService $invoiceCurrencyService,
         private readonly StripeInvoiceOutOfBandPaymentService $stripeOutOfBandPaymentService,
+        private readonly MercadoPagoOverpaymentService $mercadoPagoOverpaymentService,
+        private readonly ClientServiceStatusSyncService $clientServiceStatusSyncService,
     ) {}
 
     public function canRegisterPayment(User $user, Invoice $invoice): bool
@@ -155,7 +162,7 @@ class InvoicePaymentRegistrationService
         $typeIdsByAccount = [];
         foreach ($accounts as $account)
         {
-            $typeIdsByAccount[(int) $account->id] = $this->manualPaymentTypeIds($account);
+            $typeIdsByAccount[(int) $account->id] = $this->invoiceFormPaymentTypeIds($account);
         }
 
         $paymentTypeIds = collect($typeIdsByAccount)
@@ -192,7 +199,9 @@ class InvoicePaymentRegistrationService
             'amount' => round((float) $invoice->balance, 2),
             'date' => now()->toDateString(),
             'account_id' => $preferredAccount?->id,
-            'type_id' => $preferredTypeIds[0] ?? self::CASH_PAYMENT_TYPE_ID,
+            'type_id' => ($preferredAccount && $this->isMercadoPagoAccount($preferredAccount) && in_array(self::MERCADOPAGO_PAYMENT_TYPE_ID, $preferredTypeIds, true))
+                ? self::MERCADOPAGO_PAYMENT_TYPE_ID
+                : ($preferredTypeIds[0] ?? self::CASH_PAYMENT_TYPE_ID),
             'accounts' => $mappedAccounts,
             'payment_types' => $paymentTypes,
             'currency_code' => $invoice->currency_code,
@@ -257,6 +266,21 @@ class InvoicePaymentRegistrationService
             fn (int $id): bool => $id === self::CASH_PAYMENT_TYPE_ID
                 || in_array($id, self::TRANSFER_PAYMENT_TYPE_IDS, true),
         ));
+    }
+
+    /**
+     * @return list<int>
+     */
+    public function invoiceFormPaymentTypeIds(PaymentAccount $account): array
+    {
+        $ids = $this->manualPaymentTypeIds($account);
+
+        if ($this->isMercadoPagoAccount($account) && ! in_array(self::MERCADOPAGO_PAYMENT_TYPE_ID, $ids, true))
+        {
+            $ids[] = self::MERCADOPAGO_PAYMENT_TYPE_ID;
+        }
+
+        return $ids;
     }
 
     /**
@@ -395,7 +419,7 @@ class InvoicePaymentRegistrationService
             ]);
         }
 
-        $manualTypeIds = $this->manualPaymentTypeIds($account);
+        $manualTypeIds = $this->invoiceFormPaymentTypeIds($account);
 
         if ($manualTypeIds === [])
         {
@@ -415,7 +439,7 @@ class InvoicePaymentRegistrationService
             ? TransactionType::EXPENSE
             : TransactionType::INCOME;
 
-        return Payment::query()->getModel()->getConnection()->transaction(function () use ($invoice, $data, $amount, $account, $transactionType): Payment
+        $payment = Payment::query()->getModel()->getConnection()->transaction(function () use ($invoice, $data, $amount, $account, $transactionType): Payment
         {
             $payment = Payment::withoutGlobalScopes()->create([
                 'team_id' => $invoice->team_id,
@@ -441,5 +465,288 @@ class InvoicePaymentRegistrationService
 
             return $payment->fresh() ?? $payment;
         });
+
+        $this->clientServiceStatusSyncService->refreshForInvoice($invoice->fresh() ?? $invoice);
+
+        return $payment;
+    }
+
+    /**
+     * Record a Mercado Pago collection against this invoice using the operation
+     * number and identification code. The same operation can be split across
+     * invoices when one deposit pays more than one document.
+     *
+     * @param  array{amount: float, date: string, account_id: int, type_id: int, remarks?: string|null, payment_sync_id?: int|null, mp_operation_number?: string|null, mp_identification_code?: string|null}  $data
+     */
+    public function registerMercadoPagoReference(User $user, Invoice $invoice, array $data): Payment
+    {
+        if (! $this->canRegisterPayment($user, $invoice) && ! $this->isPaymentRegistrationEligible($invoice))
+        {
+            throw ValidationException::withMessages([
+                'amount' => __('invoice_payment.errors.not_allowed'),
+            ]);
+        }
+
+        if (! $user->currentTeam || (int) $invoice->team_id !== (int) $user->currentTeam->id || ! $user->canManageTeam($user->currentTeam))
+        {
+            throw ValidationException::withMessages([
+                'amount' => __('invoice_payment.errors.not_allowed'),
+            ]);
+        }
+
+        $amount = round((float) $data['amount'], 2);
+        $balance = round((float) $invoice->balance, 2);
+
+        if ($amount <= 0)
+        {
+            throw ValidationException::withMessages([
+                'amount' => __('invoice_payment.errors.amount_invalid'),
+            ]);
+        }
+
+        if ($amount > $balance)
+        {
+            throw ValidationException::withMessages([
+                'amount' => __('invoice_payment.errors.amount_exceeds_balance'),
+            ]);
+        }
+
+        $account = PaymentAccount::withoutGlobalScopes()
+            ->where('team_id', $invoice->team_id)
+            ->where('status', 1)
+            ->whereKey($data['account_id'])
+            ->first();
+
+        if (! $account instanceof PaymentAccount || ! $this->isMercadoPagoAccount($account))
+        {
+            throw ValidationException::withMessages([
+                'account_id' => __('invoice_payment.errors.account_invalid'),
+            ]);
+        }
+
+        $manualTypeIds = $this->invoiceFormPaymentTypeIds($account);
+        if (! in_array((int) $data['type_id'], $manualTypeIds, true))
+        {
+            throw ValidationException::withMessages([
+                'type_id' => __('invoice_payment.errors.type_not_allowed_for_account'),
+            ]);
+        }
+
+        [$operation, $identification, $sync] = $this->resolveMercadoPagoReference($invoice, $data);
+
+        if ($operation === '')
+        {
+            throw ValidationException::withMessages([
+                'mp_operation_number' => __('invoice_payment.errors.operation_required'),
+            ]);
+        }
+
+        if ($sync instanceof PaymentSync)
+        {
+            $allocated = $this->allocatedMercadoPagoAmount((int) $invoice->team_id, $operation);
+            $available = $this->mercadoPagoMajorAmount($sync);
+            if (($allocated + $amount) - $available > 0.05)
+            {
+                throw ValidationException::withMessages([
+                    'amount' => __('invoice_payment.errors.operation_exceeds_sync'),
+                ]);
+            }
+        }
+
+        $remarks = filled($data['remarks'] ?? null) ? trim((string) $data['remarks']) : null;
+        if ($identification !== '' && ($sync === null || $sync->identificationCode() !== $identification))
+        {
+            $referenceLine = 'Ref: '.$identification;
+            $remarks = $remarks === null || $remarks === ''
+                ? $referenceLine
+                : (str_contains($remarks, $referenceLine) ? $remarks : $referenceLine."\n".$remarks);
+        }
+
+        $transactionType = $invoice->operation === 'buy'
+            ? TransactionType::EXPENSE
+            : TransactionType::INCOME;
+
+        $payment = Payment::query()->getModel()->getConnection()->transaction(function () use ($invoice, $data, $amount, $account, $transactionType, $operation, $remarks, $sync): Payment
+        {
+            $payment = $this->mercadoPagoOverpaymentService->consumeObservation(
+                (int) $invoice->team_id,
+                $operation,
+                $invoice,
+                $amount,
+            );
+
+            $consumedAmount = $payment instanceof Payment ? round((float) $payment->amount, 2) : 0.0;
+            $pendingAmount = round($amount - $consumedAmount, 2);
+
+            if ($pendingAmount > 0.05)
+            {
+                $payment = Payment::withoutGlobalScopes()->create([
+                    'team_id' => $invoice->team_id,
+                    'enterprise_id' => $invoice->enterprise_id,
+                    'transaction_type' => $transactionType,
+                    'date' => $data['date'],
+                    'invoice_id' => $invoice->id,
+                    'account_id' => $account->id,
+                    'type_id' => (int) $data['type_id'],
+                    'amount' => $pendingAmount,
+                    'remarks' => $remarks,
+                    'status' => 2,
+                    'source_provider' => 'mercadopago',
+                    'source_reference_id' => $this->nextMercadoPagoReference($operation, (int) $invoice->id),
+                    'source_synced_at' => $sync?->last_synced_at ?? now(),
+                ]);
+            }
+
+            $this->mercadoPagoOverpaymentService->parkUnusedSyncRemainder($sync, $payment);
+            $this->stripeOutOfBandPaymentService->markPaidFromPayment($payment);
+
+            $invoice->balance = max(0, round((float) $invoice->balance - $amount, 2));
+            if ((float) $invoice->balance <= 0)
+            {
+                $invoice->status = 2;
+            }
+            $invoice->save();
+
+            return $payment->fresh() ?? $payment;
+        });
+
+        $this->clientServiceStatusSyncService->refreshForInvoice($invoice->fresh() ?? $invoice);
+
+        return $payment;
+    }
+
+    /**
+     * @param  array{payment_sync_id?: int|null, mp_operation_number?: string|null, mp_identification_code?: string|null}  $data
+     * @return array{0: string, 1: string, 2: PaymentSync|null}
+     */
+    private function resolveMercadoPagoReference(Invoice $invoice, array $data): array
+    {
+        $operation = trim((string) ($data['mp_operation_number'] ?? ''));
+        $identification = trim((string) ($data['mp_identification_code'] ?? ''));
+        $sync = null;
+
+        $syncId = (int) ($data['payment_sync_id'] ?? 0);
+        if ($syncId > 0)
+        {
+            $sync = PaymentSync::query()
+                ->where('team_id', $invoice->team_id)
+                ->where('provider', 'mercadopago')
+                ->whereKey($syncId)
+                ->first();
+        }
+
+        if ($operation === '' && $sync instanceof PaymentSync)
+        {
+            $operation = trim((string) $sync->external_id);
+        }
+
+        if ($operation !== '')
+        {
+            $matched = PaymentSync::query()
+                ->where('team_id', $invoice->team_id)
+                ->where('provider', 'mercadopago')
+                ->where('external_id', $operation)
+                ->first();
+
+            if ($matched instanceof PaymentSync)
+            {
+                $sync = $matched;
+            } elseif ($sync instanceof PaymentSync && trim((string) $sync->external_id) !== $operation)
+            {
+                $sync = null;
+            }
+        } elseif ($identification !== '')
+        {
+            $sync = $this->findMercadoPagoSyncByIdentification((int) $invoice->team_id, $identification);
+            if ($sync instanceof PaymentSync)
+            {
+                $operation = trim((string) $sync->external_id);
+            }
+        }
+
+        if ($identification === '' && $sync instanceof PaymentSync)
+        {
+            $identification = (string) ($sync->identificationCode() ?? '');
+        }
+
+        return [$operation, $identification, $sync instanceof PaymentSync ? $sync : null];
+    }
+
+    private function findMercadoPagoSyncByIdentification(int $teamId, string $identification): ?PaymentSync
+    {
+        $like = '%'.$identification.'%';
+        $driver = PaymentSync::query()->getConnection()->getDriverName();
+
+        return PaymentSync::query()
+            ->where('team_id', $teamId)
+            ->where('provider', 'mercadopago')
+            ->whereRaw('LOWER(status) = ?', ['approved'])
+            ->where(function ($query) use ($like, $driver): void
+            {
+                if ($driver === 'pgsql')
+                {
+                    $query->whereRaw('raw_payload::text ILIKE ?', [$like]);
+                } else
+                {
+                    $query->where('raw_payload', 'like', $like);
+                }
+            })
+            ->orderByDesc('id')
+            ->first();
+    }
+
+    private function allocatedMercadoPagoAmount(int $teamId, string $operation): float
+    {
+        return round((float) Payment::withoutGlobalScopes()
+            ->where('team_id', $teamId)
+            ->where('source_provider', 'mercadopago')
+            ->whereNotNull('invoice_id')
+            ->where('status', '!=', 0)
+            ->where(function ($query) use ($operation): void
+            {
+                $query->where('source_reference_id', $operation)
+                    ->orWhere('source_reference_id', 'like', $operation.':%');
+            })
+            ->sum('amount'), 2);
+    }
+
+    private function mercadoPagoMajorAmount(PaymentSync $sync): float
+    {
+        $currency = strtoupper((string) $sync->currency);
+        $cents = (int) $sync->amount_net_cents;
+
+        if (in_array($currency, ['CLP', 'UYU', 'PYG'], true))
+        {
+            return (float) $cents;
+        }
+
+        return round($cents / 100, 2);
+    }
+
+    private function nextMercadoPagoReference(string $operation, int $invoiceId): string
+    {
+        $taken = Payment::withoutGlobalScopes()
+            ->where('source_provider', 'mercadopago')
+            ->where('source_reference_id', $operation)
+            ->exists();
+
+        if (! $taken)
+        {
+            return $operation;
+        }
+
+        $candidate = $operation.':'.$invoiceId;
+        $suffix = 2;
+
+        while (Payment::withoutGlobalScopes()
+            ->where('source_provider', 'mercadopago')
+            ->where('source_reference_id', $candidate)
+            ->exists())
+        {
+            $candidate = $operation.':'.$invoiceId.':'.$suffix;
+            $suffix++;
+        }
+
+        return $candidate;
     }
 }

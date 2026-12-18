@@ -341,4 +341,63 @@ class InvoicePaymentDetailServiceTest extends TestCase
         $this->assertSame('LMORZP90GKOJZW65NEGJ46', $mercadopago['identification_code']);
         $this->assertSame('mi.alias.cbu', $mercadopago['cbu']);
     }
+
+    public function test_it_shows_a_manually_typed_operation_when_the_sync_is_missing(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create();
+        $team = $user->ownedTeams()->first();
+
+        $enterprise = Enterprise::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => 'Acme SL',
+            'type_id' => 1,
+            'status_id' => 1,
+        ]);
+
+        $account = PaymentAccount::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'code' => 'mp',
+            'name' => 'Mercado Pago',
+            'symbol' => '$',
+            'currency_id' => 32,
+            'status' => 1,
+        ]);
+
+        $invoice = Invoice::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'enterprise_id' => $enterprise->id,
+            'currency_id' => 32,
+            'type_id' => 1,
+            'operation' => 'sell',
+            'number' => 'F-030',
+            'date' => now()->toDateString(),
+            'due_date' => now()->addDays(10)->toDateString(),
+            'gross_amount' => 5000,
+            'discount' => 0,
+            'total_amount' => 5000,
+            'balance' => 0,
+            'status' => 2,
+        ]);
+
+        Payment::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'enterprise_id' => $enterprise->id,
+            'transaction_type' => \App\Enums\TransactionType::INCOME,
+            'date' => now()->toDateString(),
+            'invoice_id' => $invoice->id,
+            'account_id' => $account->id,
+            'type_id' => 12,
+            'amount' => 5000,
+            'remarks' => 'Ref: MANUALCODE123',
+            'status' => 2,
+            'source_provider' => 'mercadopago',
+            'source_reference_id' => '555000111:'.$invoice->id,
+        ]);
+
+        $details = $this->service->forInvoice($invoice);
+        $mercadopago = $details->first()['mercadopago'];
+
+        $this->assertSame('555000111', $mercadopago['operation_number']);
+        $this->assertSame('MANUALCODE123', $mercadopago['identification_code']);
+    }
 }

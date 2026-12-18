@@ -31,56 +31,11 @@ class SyncStripeSubscriptions
 
         foreach ($this->stripe->subscriptions() as $stripeSubscription)
         {
-            $payload = $stripeSubscription->toArray();
-            $mapped = $this->mapSubscription($payload);
-
-            if ($syncingTeam)
+            $subscription = $this->syncPayload($stripeSubscription->toArray(), $syncingTeam);
+            if (! $subscription instanceof ServiceSync)
             {
-                $mapped['team_id'] = $syncingTeam->id;
-            } elseif (filled($mapped['customer_id'] ?? null))
-            {
-                $mapped['team_id'] = Team::where('stripe_id', $mapped['customer_id'])->value('id');
-            } else
-            {
-                $mapped['team_id'] = null;
+                continue;
             }
-
-            $note = $mapped['amount_for_note'] !== null
-                ? $this->buildInvoiceNote($mapped['amount_for_note'], $mapped['price_currency'])
-                : null;
-            $mapped['invoice_note'] = $note;
-            unset($mapped['amount_for_note']);
-
-            $subscription = ServiceSync::query()
-                ->where('provider', 'stripe')
-                ->where('team_id', $mapped['team_id'])
-                ->where('stripe_id', $mapped['stripe_id'])
-                ->first();
-
-            if ($subscription)
-            {
-                // PROTECTION: Do not update subscriptions of type 'buy' (they are manual)
-                if ($subscription->type === 'buy')
-                {
-                    continue;
-                }
-                $this->updateSubscription($subscription, $mapped);
-            } else
-            {
-                $subscription = DatabaseSequence::retryOnDuplicateId('service_syncs', function () use ($mapped)
-                {
-                    return ServiceSync::create($mapped + ['last_synced_at' => now()]);
-                });
-
-                $this->recordChange($subscription, array_keys($mapped), null, Arr::only($subscription->toArray(), array_keys($mapped)));
-            }
-
-            app(ServiceSyncImporter::class)->syncLinkedServices($subscription);
-
-            $this->syncLatestInvoiceFromSubscription(
-                $payload,
-                $mapped['team_id'] ?? null,
-            );
 
             $processed++;
 
@@ -91,6 +46,66 @@ class SyncStripeSubscriptions
         }
 
         return $processed;
+    }
+
+    /**
+     * Persist one Stripe subscription payload and refresh the linked services.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    public function syncPayload(array $payload, ?Team $syncingTeam = null): ?ServiceSync
+    {
+        $mapped = $this->mapSubscription($payload);
+
+        if ($syncingTeam)
+        {
+            $mapped['team_id'] = $syncingTeam->id;
+        } elseif (filled($mapped['customer_id'] ?? null))
+        {
+            $mapped['team_id'] = Team::where('stripe_id', $mapped['customer_id'])->value('id');
+        } else
+        {
+            $mapped['team_id'] = null;
+        }
+
+        $note = $mapped['amount_for_note'] !== null
+            ? $this->buildInvoiceNote($mapped['amount_for_note'], $mapped['price_currency'])
+            : null;
+        $mapped['invoice_note'] = $note;
+        unset($mapped['amount_for_note']);
+
+        $subscription = ServiceSync::query()
+            ->where('provider', 'stripe')
+            ->where('team_id', $mapped['team_id'])
+            ->where('stripe_id', $mapped['stripe_id'])
+            ->first();
+
+        if ($subscription)
+        {
+            // PROTECTION: Do not update subscriptions of type 'buy' (they are manual)
+            if ($subscription->type === 'buy')
+            {
+                return null;
+            }
+            $this->updateSubscription($subscription, $mapped);
+        } else
+        {
+            $subscription = DatabaseSequence::retryOnDuplicateId('service_syncs', function () use ($mapped)
+            {
+                return ServiceSync::create($mapped + ['last_synced_at' => now()]);
+            });
+
+            $this->recordChange($subscription, array_keys($mapped), null, Arr::only($subscription->toArray(), array_keys($mapped)));
+        }
+
+        app(ServiceSyncImporter::class)->syncLinkedServices($subscription);
+
+        $this->syncLatestInvoiceFromSubscription(
+            $payload,
+            $mapped['team_id'] ?? null,
+        );
+
+        return $subscription->fresh() ?? $subscription;
     }
 
     private function updateSubscription(ServiceSync $subscription, array $payload): void

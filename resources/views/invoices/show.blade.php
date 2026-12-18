@@ -351,16 +351,31 @@
         @else
         <p class="small text-muted mb-2">{{ __('Upload the supplier file so it can be downloaded from the accountant link.') }}</p>
         @endif
-        <form method="POST" action="{{ route('invoice.document.store', $invoice) }}" enctype="multipart/form-data">
+        <form method="POST" action="{{ route('invoice.document.store', $invoice) }}" enctype="multipart/form-data" id="invoiceSupplierDocumentForm">
           @csrf
-          <input type="file" name="document_file" class="form-control mb-2 @error('document_file') is-invalid @enderror" accept=".pdf,.jpg,.jpeg,.png,.webp" required>
+          <input type="file" id="invoice_document_file" name="document_file" class="d-none" accept=".pdf,.jpg,.jpeg,.png,.webp">
+          <div
+            id="invoice-document-drop-zone"
+            class="border rounded p-3 mb-2 position-relative @error('document_file') border-danger @enderror"
+            style="border-style: dashed !important; cursor: pointer;"
+            role="button"
+            tabindex="0"
+            aria-label="{{ __('Drop a file or click to upload') }}"
+          >
+            <div id="invoice-document-file-meta" class="d-none text-center">
+              <span id="invoice-selected-document-name" class="text-primary small text-truncate d-block"></span>
+              <span class="text-muted small">{{ __('Saving document...') }}</span>
+            </div>
+            <div id="invoice-document-drop-empty" class="d-flex flex-column align-items-center justify-content-center text-center">
+              <i class="ti ti-cloud-upload ti-lg mb-2 text-muted"></i>
+              <p class="mb-1 fw-medium">{{ __('Drop a file or click to upload') }}</p>
+              <p class="mb-0 text-muted small">{{ __('PDF, JPG, PNG or WEBP') }}</p>
+            </div>
+          </div>
+          <small id="invoice-document-drop-error" class="text-danger d-none d-block mb-2"></small>
           @error('document_file')
           <small class="text-danger d-block mb-2">{{ $message }}</small>
           @enderror
-          <button type="submit" class="btn btn-primary d-grid w-100">
-            <i class="ti ti-upload ti-xs me-2"></i>
-            {{ __('Save document') }}
-          </button>
         </form>
       </div>
     </div>
@@ -501,6 +516,17 @@
             @endif
           </div>
         @endforeach
+        @if (! empty($paymentObservations) && $paymentObservations->isNotEmpty())
+          <div class="mt-3 pt-3 border-top">
+            <p class="mb-2 fw-medium">{{ __('invoice_payment.observation_title') }}</p>
+            @foreach ($paymentObservations as $observation)
+              <p class="mb-1 text-muted">
+                {{ $formatPaymentAmount((float) $observation->amount, $invoice->currency_code) }}
+                · {{ $observation->remarks }}
+              </p>
+            @endforeach
+          </div>
+        @endif
       </div>
     </div>
     @endif
@@ -532,16 +558,19 @@
           @csrf
           <div class="col-12 js-manual-payment-field">
             <label for="amount" class="form-label">{{ __('invoice_payment.amount') }} <span class="text-danger">*</span></label>
+            @php
+                $amountInput = old('amount', $paymentFormDefaults['amount']);
+                $parsedAmount = \App\Helpers\Helpers::parseDecimalInput($amountInput);
+                $amountDisplay = \App\Helpers\Helpers::formatDecimal((float) ($parsedAmount ?? $paymentFormDefaults['amount']));
+            @endphp
             <div class="input-group">
               <input
-                type="number"
-                step="0.01"
-                min="0.01"
-                max="{{ $paymentFormDefaults['amount'] }}"
+                type="text"
+                inputmode="decimal"
                 name="amount"
                 id="amount"
                 class="form-control @error('amount') is-invalid @enderror"
-                value="{{ old('amount', $paymentFormDefaults['amount']) }}"
+                value="{{ $amountDisplay }}"
                 required
               >
               <span class="input-group-text">{{ $paymentFormDefaults['currency_code'] }}</span>
@@ -606,10 +635,38 @@
             >
               <option value="">{{ __('invoice_payment.electronic_sync_placeholder') }}</option>
               @if (! empty($selectedElectronicPaymentSync))
-                <option value="{{ $selectedElectronicPaymentSync['id'] }}" selected>{{ $selectedElectronicPaymentSync['text'] }}</option>
+                <option
+                  value="{{ $selectedElectronicPaymentSync['id'] }}"
+                  selected
+                  data-operation-number="{{ $selectedElectronicPaymentSync['operation_number'] }}"
+                  data-identification-code="{{ $selectedElectronicPaymentSync['identification_code'] }}"
+                  data-amount="{{ $selectedElectronicPaymentSync['amount'] }}"
+                  data-date="{{ $selectedElectronicPaymentSync['date'] }}"
+                >{{ $selectedElectronicPaymentSync['text'] }}</option>
               @endif
             </select>
             <div class="form-text">{{ __('invoice_payment.electronic_hint') }}</div>
+          </div>
+          <div class="col-12" id="invoicePaymentReferenceFields" @unless ($startInMercadoPagoMode) style="display:none" @endunless>
+            <div class="row g-3">
+              <div class="col-12">
+                <x-input-general
+                  id="mp_operation_number"
+                  label="{{ __('invoice_payment.mp_operation_number') }}"
+                  value="{{ old('mp_operation_number', $selectedElectronicPaymentSync['operation_number'] ?? '') }}"
+                  maxlength="64"
+                />
+              </div>
+              <div class="col-12">
+                <x-input-general
+                  id="mp_identification_code"
+                  label="{{ __('invoice_payment.mp_identification_code') }}"
+                  value="{{ old('mp_identification_code', $selectedElectronicPaymentSync['identification_code'] ?? '') }}"
+                  maxlength="120"
+                />
+              </div>
+            </div>
+            <div class="form-text">{{ __('invoice_payment.mp_reference_hint') }}</div>
           </div>
           @endif
           <div class="col-12 js-manual-payment-field">
@@ -807,7 +864,12 @@ document.addEventListener('DOMContentLoaded', function () {
 
     const accountSelect = document.getElementById('account_id');
     const syncField = document.getElementById('invoicePaymentSyncField');
+    const referenceFields = document.getElementById('invoicePaymentReferenceFields');
     const syncSelect = document.getElementById('payment_sync_id');
+    const operationInput = document.getElementById('mp_operation_number');
+    const identificationInput = document.getElementById('mp_identification_code');
+    const invoiceBalance = Number(@json((float) $paymentFormDefaults['amount']));
+    let selectedSyncAmount = null;
     const typeSelect = document.getElementById('type_id');
     const amountInput = document.getElementById('amount');
     const dateInput = document.getElementById('date');
@@ -860,6 +922,98 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
+    function parseAmount(value) {
+        if (value === null || value === undefined) {
+            return NaN;
+        }
+
+        let normalized = String(value).trim().replace(/\s+/g, '');
+        if (normalized === '') {
+            return NaN;
+        }
+
+        const hasComma = normalized.indexOf(',') !== -1;
+        const hasDot = normalized.indexOf('.') !== -1;
+        if (hasComma && hasDot) {
+            if (normalized.lastIndexOf(',') > normalized.lastIndexOf('.')) {
+                normalized = normalized.replace(/\./g, '').replace(',', '.');
+            } else {
+                normalized = normalized.replace(/,/g, '');
+            }
+        } else if (hasComma) {
+            normalized = normalized.replace(',', '.');
+        }
+
+        return Number(normalized);
+    }
+
+    function formatAmount(value) {
+        return Number(value).toFixed(2).replace('.', ',');
+    }
+
+    function selectedSyncOption() {
+        if (! syncSelect || syncSelect.value === '') {
+            return null;
+        }
+
+        return syncSelect.options[syncSelect.selectedIndex] || null;
+    }
+
+    function syncAmountFromSelection(data) {
+        if (data && data.amount !== undefined && data.amount !== null && data.amount !== '') {
+            return Number(data.amount);
+        }
+
+        const option = selectedSyncOption();
+        if (option && option.getAttribute('data-amount')) {
+            return Number(option.getAttribute('data-amount'));
+        }
+
+        return selectedSyncAmount;
+    }
+
+    function fillReferenceFromSync(data) {
+        const operation = data && data.operation_number ? String(data.operation_number) : '';
+        const identification = data && data.identification_code ? String(data.identification_code) : '';
+        const option = selectedSyncOption();
+
+        if (operationInput) {
+            operationInput.value = operation || (option ? (option.getAttribute('data-operation-number') || '') : '');
+        }
+        if (identificationInput) {
+            identificationInput.value = identification || (option ? (option.getAttribute('data-identification-code') || '') : '');
+        }
+
+        selectedSyncAmount = syncAmountFromSelection(data);
+
+        if (amountInput && selectedSyncAmount !== null && ! Number.isNaN(selectedSyncAmount)) {
+            const nextAmount = Math.min(selectedSyncAmount, invoiceBalance);
+            amountInput.value = formatAmount(nextAmount);
+        }
+
+        const dateValue = data && data.date ? String(data.date) : (option ? (option.getAttribute('data-date') || '') : '');
+        if (dateInput && dateValue !== '') {
+            if (dateInput._flatpickr) {
+                dateInput._flatpickr.setDate(dateValue, true, 'Y-m-d');
+            } else {
+                dateInput.value = dateValue;
+            }
+        }
+    }
+
+    function usesFullElectronicLink() {
+        if (! syncSelect || syncSelect.value === '' || selectedSyncAmount === null || Number.isNaN(selectedSyncAmount)) {
+            return false;
+        }
+
+        const amount = amountInput ? parseAmount(amountInput.value) : NaN;
+        if (Number.isNaN(amount)) {
+            return false;
+        }
+
+        return Math.abs(selectedSyncAmount - amount) < 0.009 && selectedSyncAmount - invoiceBalance <= 0.009;
+    }
+
     function togglePaymentMode() {
         if (! accountSelect) {
             return;
@@ -868,11 +1022,12 @@ document.addEventListener('DOMContentLoaded', function () {
         const selected = accountSelect.options[accountSelect.selectedIndex];
         const isMercadoPago = selected && selected.getAttribute('data-mercadopago') === '1' && !! syncField;
         const syncChosen = isMercadoPago && syncSelect && syncSelect.value !== '';
+        const electronicLink = isMercadoPago && usesFullElectronicLink();
         const allowedTypes = selected
             ? String(selected.getAttribute('data-payment-types') || '').split(',').filter(Boolean)
             : [];
 
-        form.action = syncChosen ? electronicAction : manualAction;
+        form.action = electronicLink ? electronicAction : manualAction;
 
         manualFields.forEach(function (field) {
             field.style.display = '';
@@ -881,29 +1036,34 @@ document.addEventListener('DOMContentLoaded', function () {
         if (syncField) {
             syncField.style.display = isMercadoPago ? '' : 'none';
         }
+        if (referenceFields) {
+            referenceFields.style.display = isMercadoPago ? '' : 'none';
+        }
 
         applyTypeOptions(allowedTypes);
-        setFieldEnabled(amountInput, ! syncChosen);
-        setFieldEnabled(dateInput, ! syncChosen);
-        setFieldEnabled(typeSelect, ! syncChosen);
-        setFieldEnabled(remarksInput, ! syncChosen);
+        setFieldEnabled(amountInput, ! electronicLink);
+        setFieldEnabled(dateInput, ! electronicLink);
+        setFieldEnabled(typeSelect, ! electronicLink);
+        setFieldEnabled(remarksInput, ! electronicLink);
         setFieldEnabled(syncSelect, isMercadoPago);
+        setFieldEnabled(operationInput, isMercadoPago && ! electronicLink);
+        setFieldEnabled(identificationInput, isMercadoPago && ! electronicLink);
 
         if (amountInput) {
-            amountInput.required = ! syncChosen;
+            amountInput.required = ! electronicLink;
         }
         if (typeSelect) {
-            typeSelect.required = ! syncChosen;
+            typeSelect.required = ! electronicLink;
         }
         if (syncSelect) {
             syncSelect.required = false;
         }
 
         if (submitLabel) {
-            submitLabel.textContent = syncChosen ? electronicSubmitLabel : manualSubmitLabel;
+            submitLabel.textContent = electronicLink ? electronicSubmitLabel : manualSubmitLabel;
         }
         if (submitIcon) {
-            submitIcon.className = syncChosen ? 'ti ti-link me-1' : 'ti ti-cash me-1';
+            submitIcon.className = electronicLink ? 'ti ti-link me-1' : 'ti ti-cash me-1';
         }
     }
 
@@ -921,7 +1081,14 @@ document.addEventListener('DOMContentLoaded', function () {
                     return { q: params.term || '' };
                 },
                 processResults: function (data) {
-                    return { results: (data && data.results) || [] };
+                    return {
+                        results: ((data && data.results) || []).map(function (row) {
+                            return Object.assign({}, row, {
+                                operation_number: row.operation_number || '',
+                                identification_code: row.identification_code || '',
+                            });
+                        }),
+                    };
                 },
             },
         });
@@ -934,13 +1101,37 @@ document.addEventListener('DOMContentLoaded', function () {
     if (window.jQuery) {
         jQuery(accountSelect).on('change', togglePaymentMode);
         if (syncSelect) {
-            jQuery(syncSelect).on('change', togglePaymentMode);
+            jQuery(syncSelect).on('change', function () {
+                if (syncSelect.value === '') {
+                    selectedSyncAmount = null;
+                    if (operationInput) {
+                        operationInput.value = '';
+                    }
+                    if (identificationInput) {
+                        identificationInput.value = '';
+                    }
+                }
+                togglePaymentMode();
+            });
+            jQuery(syncSelect).on('select2:select', function (event) {
+                fillReferenceFromSync(event.params && event.params.data ? event.params.data : null);
+                togglePaymentMode();
+            });
+        }
+        if (amountInput) {
+            amountInput.addEventListener('input', togglePaymentMode);
         }
     } else if (accountSelect) {
         accountSelect.addEventListener('change', togglePaymentMode);
         if (syncSelect) {
             syncSelect.addEventListener('change', togglePaymentMode);
         }
+    }
+
+    if (syncSelect && syncSelect.value !== '' && operationInput && operationInput.value === '') {
+        fillReferenceFromSync(null);
+    } else if (syncSelect && syncSelect.value !== '') {
+        selectedSyncAmount = syncAmountFromSelection(null);
     }
 
     togglePaymentMode();
@@ -1018,6 +1209,147 @@ document.addEventListener('DOMContentLoaded', function () {
     @endif
 });
 @endif
+
+document.addEventListener('DOMContentLoaded', function () {
+    const form = document.getElementById('invoiceSupplierDocumentForm');
+    const dropZone = document.getElementById('invoice-document-drop-zone');
+    const input = document.getElementById('invoice_document_file');
+    const emptyState = document.getElementById('invoice-document-drop-empty');
+    const fileMeta = document.getElementById('invoice-document-file-meta');
+    const fileName = document.getElementById('invoice-selected-document-name');
+    const errorBox = document.getElementById('invoice-document-drop-error');
+    const allowedExtensions = ['pdf', 'jpg', 'jpeg', 'png', 'webp'];
+    const invalidFileMessage = @json(__('That file type is not allowed.'));
+    let submitting = false;
+
+    if (! form || ! dropZone || ! input) {
+        return;
+    }
+
+    function submitSelectedFile() {
+        if (submitting || ! input.files || input.files.length === 0) {
+            return;
+        }
+        submitting = true;
+        dropZone.style.pointerEvents = 'none';
+        form.submit();
+    }
+
+    function showError(message) {
+        if (! errorBox) {
+            return;
+        }
+        errorBox.textContent = message;
+        errorBox.classList.remove('d-none');
+    }
+
+    function clearError() {
+        if (! errorBox) {
+            return;
+        }
+        errorBox.textContent = '';
+        errorBox.classList.add('d-none');
+    }
+
+    function extensionOf(file) {
+        const name = String(file && file.name ? file.name : '');
+        const parts = name.split('.');
+        return parts.length > 1 ? parts.pop().toLowerCase() : '';
+    }
+
+    function renderSelectedFile() {
+        const file = input.files && input.files[0] ? input.files[0] : null;
+        const hasFile = !! file;
+
+        if (emptyState) {
+            emptyState.classList.toggle('d-none', hasFile);
+        }
+        if (fileMeta) {
+            fileMeta.classList.toggle('d-none', ! hasFile);
+        }
+        if (fileName) {
+            fileName.textContent = hasFile ? file.name : '';
+        }
+    }
+
+    function assignFile(file) {
+        if (! file) {
+            return;
+        }
+
+        if (! allowedExtensions.includes(extensionOf(file))) {
+            input.value = '';
+            renderSelectedFile();
+            showError(invalidFileMessage);
+            return;
+        }
+
+        try {
+            const transfer = new DataTransfer();
+            transfer.items.add(file);
+            input.files = transfer.files;
+        } catch (error) {
+            return;
+        }
+
+        clearError();
+        renderSelectedFile();
+        submitSelectedFile();
+    }
+
+    dropZone.addEventListener('click', function () {
+        if (submitting) {
+            return;
+        }
+        input.click();
+    });
+
+    dropZone.addEventListener('keydown', function (event) {
+        if (event.key !== 'Enter' && event.key !== ' ') {
+            return;
+        }
+        event.preventDefault();
+        input.click();
+    });
+
+    ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(function (eventName) {
+        dropZone.addEventListener(eventName, function (event) {
+            event.preventDefault();
+            event.stopPropagation();
+        });
+    });
+
+    dropZone.addEventListener('dragenter', function () {
+        dropZone.classList.add('border-primary', 'bg-label-primary');
+    });
+    dropZone.addEventListener('dragover', function () {
+        dropZone.classList.add('border-primary', 'bg-label-primary');
+    });
+    dropZone.addEventListener('dragleave', function () {
+        dropZone.classList.remove('border-primary', 'bg-label-primary');
+    });
+    dropZone.addEventListener('drop', function (event) {
+        dropZone.classList.remove('border-primary', 'bg-label-primary');
+        const files = event.dataTransfer && event.dataTransfer.files ? event.dataTransfer.files : null;
+        if (! files || files.length === 0) {
+            return;
+        }
+        assignFile(files[0]);
+    });
+
+    input.addEventListener('change', function () {
+        const file = input.files && input.files[0] ? input.files[0] : null;
+        if (file && ! allowedExtensions.includes(extensionOf(file))) {
+            input.value = '';
+            renderSelectedFile();
+            showError(invalidFileMessage);
+            return;
+        }
+        clearError();
+        renderSelectedFile();
+        submitSelectedFile();
+    });
+});
 </script>
 @endsection
 @endsection

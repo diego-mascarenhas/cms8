@@ -43,7 +43,8 @@ class ProjectBalanceInvoiceService
      *     default_description: string,
      *     stripe_customer_id: ?string,
      *     already_invoiced: bool,
-     *     invoices: list<array<string, mixed>>
+     *     invoices: list<array<string, mixed>>,
+     *     quote_currency: string
      * }
      */
     public function preview(Project $project): array
@@ -81,6 +82,7 @@ class ProjectBalanceInvoiceService
             'stripe_customer_id' => $project->client?->getStripeCustomerId(),
             'already_invoiced' => $stored !== [],
             'invoices' => $stored,
+            'quote_currency' => $this->budgetSpecService->quoteCurrency($project),
         ];
     }
 
@@ -291,6 +293,7 @@ class ProjectBalanceInvoiceService
         {
             $payload = [
                 'customer' => $stripeCustomerId,
+                'currency' => strtolower((string) ($preview['quote_currency'] ?? 'EUR')),
                 'auto_advance' => false,
                 'pending_invoice_items_behavior' => 'exclude',
                 'metadata' => [
@@ -320,7 +323,7 @@ class ProjectBalanceInvoiceService
             $itemPayload = [
                 'customer' => $stripeCustomerId,
                 'invoice' => $stripeInvoice->id,
-                'currency' => 'eur',
+                'currency' => strtolower((string) ($preview['quote_currency'] ?? 'EUR')),
                 'description' => $description,
                 'amount' => $amount * 100,
                 'metadata' => [
@@ -373,6 +376,7 @@ class ProjectBalanceInvoiceService
             'amount' => $amount,
             'vat_percent' => (float) $preview['vat_percent'],
             'total_with_vat' => round($amount + $vatAmount, 2),
+            'quote_currency' => (string) ($preview['quote_currency'] ?? 'EUR'),
         ];
 
         $invoice = $this->persistLocalInvoice(
@@ -439,7 +443,7 @@ class ProjectBalanceInvoiceService
                     DatabaseSequence::sync('invoices');
                     DatabaseSequence::sync('invoice_items');
 
-                    $currencyId = Currency::query()->where('code', 'EUR')->value('id');
+                    $currencyId = Currency::query()->where('code', $this->budgetSpecService->quoteCurrency($project))->value('id');
                     $typeId = (int) (InvoiceType::query()->orderBy('id')->value('id') ?? 1);
                     $total = (float) $preview['total_with_vat'];
                     $dueDate = $when->copy()->timezone('Europe/Madrid')->toDateString();
