@@ -23,6 +23,7 @@ use App\Models\PaymentAccount;
 use App\Models\PaymentSync;
 use App\Models\PaymentType;
 use App\Services\Billing\InvoiceInboundSyncService;
+use App\Services\Billing\MercadoPagoOverpaymentService;
 use App\Services\Billing\MercadoPagoPaymentImportService;
 use App\Services\Billing\MercadoPagoPaymentSyncSearch;
 use App\Services\Billing\StripeInvoiceCreditNoteService;
@@ -545,6 +546,7 @@ class InvoiceController extends Controller
             && app(FiscalExportService::class)->isEligible($invoice);
 
         $paymentDetails = app(InvoicePaymentDetailService::class)->forInvoice($invoice);
+        $paymentObservations = app(MercadoPagoOverpaymentService::class)->observationsForInvoice($invoice);
         $displayLineItems = app(InvoiceDisplayLineItemService::class)->forInvoice($invoice);
         $canLinkElectronicPayment = $this->invoiceElectronicPaymentLinkService->canLink(auth()->user(), $invoice);
         if ($canLinkElectronicPayment)
@@ -596,6 +598,7 @@ class InvoiceController extends Controller
         return view('invoices.show', compact(
             'invoice',
             'paymentDetails',
+            'paymentObservations',
             'displayLineItems',
             'canLinkElectronicPayment',
             'selectedElectronicPaymentSync',
@@ -865,6 +868,13 @@ class InvoiceController extends Controller
             return redirect()
                 ->route('invoice.show', $invoice->id)
                 ->with('error', __('invoice_payment.resync_none'));
+        }
+
+        if (($result['distributed'] ?? 0) > 0)
+        {
+            return redirect()
+                ->route('invoice.show', $invoice->id)
+                ->with('success', __('invoice_payment.resync_distributed'));
         }
 
         if ($result['stripe_updated'])

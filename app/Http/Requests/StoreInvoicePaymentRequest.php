@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Helpers\Helpers;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -10,6 +11,15 @@ class StoreInvoicePaymentRequest extends FormRequest
     public function authorize(): bool
     {
         return true;
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $amount = Helpers::parseDecimalInput($this->input('amount'));
+        if ($amount !== null)
+        {
+            $this->merge(['amount' => $amount]);
+        }
     }
 
     /**

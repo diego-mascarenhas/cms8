@@ -516,6 +516,17 @@
             @endif
           </div>
         @endforeach
+        @if (! empty($paymentObservations) && $paymentObservations->isNotEmpty())
+          <div class="mt-3 pt-3 border-top">
+            <p class="mb-2 fw-medium">{{ __('invoice_payment.observation_title') }}</p>
+            @foreach ($paymentObservations as $observation)
+              <p class="mb-1 text-muted">
+                {{ $formatPaymentAmount((float) $observation->amount, $invoice->currency_code) }}
+                · {{ $observation->remarks }}
+              </p>
+            @endforeach
+          </div>
+        @endif
       </div>
     </div>
     @endif
@@ -547,16 +558,19 @@
           @csrf
           <div class="col-12 js-manual-payment-field">
             <label for="amount" class="form-label">{{ __('invoice_payment.amount') }} <span class="text-danger">*</span></label>
+            @php
+                $amountInput = old('amount', $paymentFormDefaults['amount']);
+                $parsedAmount = \App\Helpers\Helpers::parseDecimalInput($amountInput);
+                $amountDisplay = \App\Helpers\Helpers::formatDecimal((float) ($parsedAmount ?? $paymentFormDefaults['amount']));
+            @endphp
             <div class="input-group">
               <input
-                type="number"
-                step="0.01"
-                min="0.01"
-                max="{{ $paymentFormDefaults['amount'] }}"
+                type="text"
+                inputmode="decimal"
                 name="amount"
                 id="amount"
                 class="form-control @error('amount') is-invalid @enderror"
-                value="{{ old('amount', $paymentFormDefaults['amount']) }}"
+                value="{{ $amountDisplay }}"
                 required
               >
               <span class="input-group-text">{{ $paymentFormDefaults['currency_code'] }}</span>
@@ -908,6 +922,35 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
+    function parseAmount(value) {
+        if (value === null || value === undefined) {
+            return NaN;
+        }
+
+        let normalized = String(value).trim().replace(/\s+/g, '');
+        if (normalized === '') {
+            return NaN;
+        }
+
+        const hasComma = normalized.indexOf(',') !== -1;
+        const hasDot = normalized.indexOf('.') !== -1;
+        if (hasComma && hasDot) {
+            if (normalized.lastIndexOf(',') > normalized.lastIndexOf('.')) {
+                normalized = normalized.replace(/\./g, '').replace(',', '.');
+            } else {
+                normalized = normalized.replace(/,/g, '');
+            }
+        } else if (hasComma) {
+            normalized = normalized.replace(',', '.');
+        }
+
+        return Number(normalized);
+    }
+
+    function formatAmount(value) {
+        return Number(value).toFixed(2).replace('.', ',');
+    }
+
     function selectedSyncOption() {
         if (! syncSelect || syncSelect.value === '') {
             return null;
@@ -945,7 +988,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         if (amountInput && selectedSyncAmount !== null && ! Number.isNaN(selectedSyncAmount)) {
             const nextAmount = Math.min(selectedSyncAmount, invoiceBalance);
-            amountInput.value = nextAmount.toFixed(2);
+            amountInput.value = formatAmount(nextAmount);
         }
 
         const dateValue = data && data.date ? String(data.date) : (option ? (option.getAttribute('data-date') || '') : '');
@@ -963,7 +1006,7 @@ document.addEventListener('DOMContentLoaded', function () {
             return false;
         }
 
-        const amount = amountInput ? Number(amountInput.value) : NaN;
+        const amount = amountInput ? parseAmount(amountInput.value) : NaN;
         if (Number.isNaN(amount)) {
             return false;
         }

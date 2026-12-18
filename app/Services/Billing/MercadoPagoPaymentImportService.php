@@ -18,6 +18,7 @@ class MercadoPagoPaymentImportService
     public function __construct(
         private readonly StripeInvoiceOutOfBandPaymentService $stripeOutOfBandPaymentService,
         private readonly StripeInvoiceCoreImportService $stripeInvoiceCoreImportService,
+        private readonly MercadoPagoOverpaymentService $mercadoPagoOverpaymentService,
     ) {}
 
     /**
@@ -328,6 +329,12 @@ class MercadoPagoPaymentImportService
             $existing->fill($payload);
             $existing->save();
 
+            if ($existing->invoice_id !== null)
+            {
+                $this->mercadoPagoOverpaymentService->holdExcessForObservation($existing);
+                $existing->refresh();
+            }
+
             if ($wasUnlinked && $existing->invoice_id !== null)
             {
                 $this->finalizeLinkedInvoice($existing);
@@ -340,6 +347,12 @@ class MercadoPagoPaymentImportService
             $payload,
             ['team_id' => $row->team_id],
         ));
+
+        if ($payment->invoice_id !== null)
+        {
+            $this->mercadoPagoOverpaymentService->holdExcessForObservation($payment);
+            $payment->refresh();
+        }
 
         $this->finalizeLinkedInvoice($payment);
 
@@ -367,6 +380,27 @@ class MercadoPagoPaymentImportService
 
         foreach ($payments as $payment)
         {
+            $this->mercadoPagoOverpaymentService->holdExcessForObservation($payment);
+        }
+
+        $payments = Payment::withoutGlobalScopes()
+            ->where('team_id', $invoice->team_id)
+            ->where('invoice_id', $invoice->id)
+            ->where('source_provider', 'mercadopago')
+            ->where('status', '!=', 0)
+            ->get();
+
+        foreach ($payments as $payment)
+        {
+            if ($this->finalizeLinkedInvoice($payment))
+            {
+                $stripeUpdated = true;
+            }
+        }
+
+        $distributed = $this->mercadoPagoOverpaymentService->distributeObservationForInvoice($invoice->fresh() ?? $invoice);
+        foreach ($distributed as $payment)
+        {
             if ($this->finalizeLinkedInvoice($payment))
             {
                 $stripeUpdated = true;
@@ -376,6 +410,7 @@ class MercadoPagoPaymentImportService
         return [
             'count' => $payments->count(),
             'stripe_updated' => $stripeUpdated,
+            'distributed' => $distributed->count(),
         ];
     }
 

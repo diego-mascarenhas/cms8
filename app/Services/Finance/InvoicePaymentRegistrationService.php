@@ -10,6 +10,7 @@ use App\Models\PaymentAccount;
 use App\Models\PaymentSync;
 use App\Models\PaymentType;
 use App\Models\User;
+use App\Services\Billing\MercadoPagoOverpaymentService;
 use App\Services\Billing\StripeInvoiceOutOfBandPaymentService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Validation\ValidationException;
@@ -29,6 +30,7 @@ class InvoicePaymentRegistrationService
     public function __construct(
         private readonly InvoiceCurrencyService $invoiceCurrencyService,
         private readonly StripeInvoiceOutOfBandPaymentService $stripeOutOfBandPaymentService,
+        private readonly MercadoPagoOverpaymentService $mercadoPagoOverpaymentService,
     ) {}
 
     public function canRegisterPayment(User $user, Invoice $invoice): bool
@@ -560,22 +562,36 @@ class InvoicePaymentRegistrationService
 
         return Payment::query()->getModel()->getConnection()->transaction(function () use ($invoice, $data, $amount, $account, $transactionType, $operation, $remarks, $sync): Payment
         {
-            $payment = Payment::withoutGlobalScopes()->create([
-                'team_id' => $invoice->team_id,
-                'enterprise_id' => $invoice->enterprise_id,
-                'transaction_type' => $transactionType,
-                'date' => $data['date'],
-                'invoice_id' => $invoice->id,
-                'account_id' => $account->id,
-                'type_id' => (int) $data['type_id'],
-                'amount' => $amount,
-                'remarks' => $remarks,
-                'status' => 2,
-                'source_provider' => 'mercadopago',
-                'source_reference_id' => $this->nextMercadoPagoReference($operation, (int) $invoice->id),
-                'source_synced_at' => $sync?->last_synced_at ?? now(),
-            ]);
+            $payment = $this->mercadoPagoOverpaymentService->consumeObservation(
+                (int) $invoice->team_id,
+                $operation,
+                $invoice,
+                $amount,
+            );
 
+            $consumedAmount = $payment instanceof Payment ? round((float) $payment->amount, 2) : 0.0;
+            $pendingAmount = round($amount - $consumedAmount, 2);
+
+            if ($pendingAmount > 0.05)
+            {
+                $payment = Payment::withoutGlobalScopes()->create([
+                    'team_id' => $invoice->team_id,
+                    'enterprise_id' => $invoice->enterprise_id,
+                    'transaction_type' => $transactionType,
+                    'date' => $data['date'],
+                    'invoice_id' => $invoice->id,
+                    'account_id' => $account->id,
+                    'type_id' => (int) $data['type_id'],
+                    'amount' => $pendingAmount,
+                    'remarks' => $remarks,
+                    'status' => 2,
+                    'source_provider' => 'mercadopago',
+                    'source_reference_id' => $this->nextMercadoPagoReference($operation, (int) $invoice->id),
+                    'source_synced_at' => $sync?->last_synced_at ?? now(),
+                ]);
+            }
+
+            $this->mercadoPagoOverpaymentService->parkUnusedSyncRemainder($sync, $payment);
             $this->stripeOutOfBandPaymentService->markPaidFromPayment($payment);
 
             $invoice->balance = max(0, round((float) $invoice->balance - $amount, 2));
@@ -674,6 +690,8 @@ class InvoicePaymentRegistrationService
         return round((float) Payment::withoutGlobalScopes()
             ->where('team_id', $teamId)
             ->where('source_provider', 'mercadopago')
+            ->whereNotNull('invoice_id')
+            ->where('status', '!=', 0)
             ->where(function ($query) use ($operation): void
             {
                 $query->where('source_reference_id', $operation)
