@@ -42,7 +42,7 @@ class ClientRoster
                     SearchNormalizer::applyColumnsNavbarConditions($names, ['name'], $term);
                 })->orWhereHas('contacts', function ($contacts) use ($term): void
                 {
-                    SearchNormalizer::applyColumnsNavbarConditions($contacts, ['email'], $term);
+                    SearchNormalizer::applyContactNavbarConditions($contacts, $term);
                 });
             });
         }
@@ -145,9 +145,9 @@ class ClientRoster
 
         $logins = $this->lastLogins($contacts->pluck('user_id')->filter()->map(fn ($id): int => (int) $id)->unique()->all());
 
-        $rows = $clients->map(function (Enterprise $client) use ($subscriptions, $usages, $balances, $contactsByClient, $positionsByClient, $logins, $serviceCounts, $staffUserIds, $brief): array
+        $rows = $clients->map(function (Enterprise $client) use ($subscriptions, $usages, $balances, $contactsByClient, $positionsByClient, $logins, $serviceCounts, $staffUserIds, $brief, $term): array
         {
-            return $this->row($client, $subscriptions, $usages, $balances, $contactsByClient, $positionsByClient, $logins, $serviceCounts, $staffUserIds, $brief);
+            return $this->row($client, $subscriptions, $usages, $balances, $contactsByClient, $positionsByClient, $logins, $serviceCounts, $staffUserIds, $brief, $term);
         })->values()->all();
 
         return [
@@ -170,13 +170,16 @@ class ClientRoster
      * @param  array<int, true>  $staffUserIds
      * @return array<string, mixed>
      */
-    private function row(Enterprise $client, $subscriptions, $usages, $balances, array $contactsByClient, array $positionsByClient, array $logins, $serviceCounts, array $staffUserIds, bool $brief = false): array
+    private function row(Enterprise $client, $subscriptions, $usages, $balances, array $contactsByClient, array $positionsByClient, array $logins, $serviceCounts, array $staffUserIds, bool $brief = false, string $term = ''): array
     {
         $people = collect($contactsByClient[(int) $client->id] ?? [])
             ->sortBy(fn (Contact $contact): string => mb_strtolower(trim($contact->name.' '.(string) ($contact->surname ?? ''))));
         $positions = $positionsByClient[(int) $client->id] ?? [];
         $administrator = $this->companyAdministrator($people, $positions, (int) $client->id);
-        $primary = $administrator
+        $companyMatches = $this->textMatches($term, (string) $client->name);
+        $matched = $companyMatches ? null : $this->matchingContact($people, $term);
+        $primary = $matched
+            ?? $administrator
             ?? $people->first(fn (Contact $contact): bool => trim((string) $contact->email) !== '')
             ?? $people->first();
         $plan = $this->plan($subscriptions->get((string) $client->code));
@@ -246,6 +249,35 @@ class ClientRoster
         }
 
         return $admins->count() === 1 ? $admins->first() : null;
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, Contact>  $people
+     */
+    private function matchingContact($people, string $term): ?Contact
+    {
+        $needle = SearchNormalizer::normalize($term);
+        if ($needle === '')
+        {
+            return null;
+        }
+
+        return $people->first(function (Contact $contact) use ($needle): bool
+        {
+            $fullName = SearchNormalizer::normalize(trim($contact->name.' '.(string) ($contact->surname ?? '')));
+            $email = SearchNormalizer::normalize((string) $contact->email);
+
+            return ($fullName !== '' && str_contains($fullName, $needle))
+                || ($email !== '' && str_contains($email, $needle));
+        });
+    }
+
+    private function textMatches(string $term, string $value): bool
+    {
+        $needle = SearchNormalizer::normalize($term);
+        $haystack = SearchNormalizer::normalize($value);
+
+        return $needle !== '' && $haystack !== '' && str_contains($haystack, $needle);
     }
 
     /**

@@ -308,6 +308,19 @@ class ClientRosterApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.data.0.administrator.name', 'Emilio Arcioni')
             ->assertJsonPath('data.data.0.contact.id', $emilio->id);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/enterprises/roster?search=Devoto')
+            ->assertOk()
+            ->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.data.0.name', 'Norte Studio')
+            ->assertJsonPath('data.data.0.contact.id', $carolina->id)
+            ->assertJsonPath('data.data.0.contact.email', 'crolina@norte.test');
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/enterprises/roster?search=crolina@norte.test')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.contact.id', $carolina->id);
     }
 
     public function test_roster_can_include_every_type_and_search_by_contact_email(): void
@@ -316,6 +329,7 @@ class ClientRosterApiTest extends TestCase
         $this->seed([
             EnterpriseTypeSeeder::class,
             EnterpriseStatusSeeder::class,
+            ContactStatusSeeder::class,
             LanguageSeeder::class,
         ]);
 
@@ -334,6 +348,7 @@ class ClientRosterApiTest extends TestCase
         $contact = Contact::query()->create([
             'team_id' => $team->id,
             'name' => 'Ines',
+            'surname' => 'Escobar',
             'email' => 'iescobar@estudiodoa.com',
             'language' => 'es',
             'creator_id' => $user->id,
@@ -354,5 +369,23 @@ class ClientRosterApiTest extends TestCase
             ->assertJsonPath('data.data.0.id', $alliance->id)
             ->assertJsonPath('data.data.0.name', 'DOA')
             ->assertJsonPath('data.data.0.contact.email', 'iescobar@estudiodoa.com');
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/enterprises/roster?status=2&type=all&search=Ines')
+            ->assertOk()
+            ->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.data.0.id', $alliance->id);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/enterprises/roster?status=2&type=all&search=Escobar')
+            ->assertOk()
+            ->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.data.0.id', $alliance->id);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/enterprises/roster?status=2&type=all&search=Ines Escobar')
+            ->assertOk()
+            ->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.data.0.id', $alliance->id);
     }
 }
