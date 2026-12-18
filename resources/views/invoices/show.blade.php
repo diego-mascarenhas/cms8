@@ -351,16 +351,31 @@
         @else
         <p class="small text-muted mb-2">{{ __('Upload the supplier file so it can be downloaded from the accountant link.') }}</p>
         @endif
-        <form method="POST" action="{{ route('invoice.document.store', $invoice) }}" enctype="multipart/form-data">
+        <form method="POST" action="{{ route('invoice.document.store', $invoice) }}" enctype="multipart/form-data" id="invoiceSupplierDocumentForm">
           @csrf
-          <input type="file" name="document_file" class="form-control mb-2 @error('document_file') is-invalid @enderror" accept=".pdf,.jpg,.jpeg,.png,.webp" required>
+          <input type="file" id="invoice_document_file" name="document_file" class="d-none" accept=".pdf,.jpg,.jpeg,.png,.webp">
+          <div
+            id="invoice-document-drop-zone"
+            class="border rounded p-3 mb-2 position-relative @error('document_file') border-danger @enderror"
+            style="border-style: dashed !important; cursor: pointer;"
+            role="button"
+            tabindex="0"
+            aria-label="{{ __('Drop a file or click to upload') }}"
+          >
+            <div id="invoice-document-file-meta" class="d-none text-center">
+              <span id="invoice-selected-document-name" class="text-primary small text-truncate d-block"></span>
+              <span class="text-muted small">{{ __('Saving document...') }}</span>
+            </div>
+            <div id="invoice-document-drop-empty" class="d-flex flex-column align-items-center justify-content-center text-center">
+              <i class="ti ti-cloud-upload ti-lg mb-2 text-muted"></i>
+              <p class="mb-1 fw-medium">{{ __('Drop a file or click to upload') }}</p>
+              <p class="mb-0 text-muted small">{{ __('PDF, JPG, PNG or WEBP') }}</p>
+            </div>
+          </div>
+          <small id="invoice-document-drop-error" class="text-danger d-none d-block mb-2"></small>
           @error('document_file')
           <small class="text-danger d-block mb-2">{{ $message }}</small>
           @enderror
-          <button type="submit" class="btn btn-primary d-grid w-100">
-            <i class="ti ti-upload ti-xs me-2"></i>
-            {{ __('Save document') }}
-          </button>
         </form>
       </div>
     </div>
@@ -1151,6 +1166,147 @@ document.addEventListener('DOMContentLoaded', function () {
     @endif
 });
 @endif
+
+document.addEventListener('DOMContentLoaded', function () {
+    const form = document.getElementById('invoiceSupplierDocumentForm');
+    const dropZone = document.getElementById('invoice-document-drop-zone');
+    const input = document.getElementById('invoice_document_file');
+    const emptyState = document.getElementById('invoice-document-drop-empty');
+    const fileMeta = document.getElementById('invoice-document-file-meta');
+    const fileName = document.getElementById('invoice-selected-document-name');
+    const errorBox = document.getElementById('invoice-document-drop-error');
+    const allowedExtensions = ['pdf', 'jpg', 'jpeg', 'png', 'webp'];
+    const invalidFileMessage = @json(__('That file type is not allowed.'));
+    let submitting = false;
+
+    if (! form || ! dropZone || ! input) {
+        return;
+    }
+
+    function submitSelectedFile() {
+        if (submitting || ! input.files || input.files.length === 0) {
+            return;
+        }
+        submitting = true;
+        dropZone.style.pointerEvents = 'none';
+        form.submit();
+    }
+
+    function showError(message) {
+        if (! errorBox) {
+            return;
+        }
+        errorBox.textContent = message;
+        errorBox.classList.remove('d-none');
+    }
+
+    function clearError() {
+        if (! errorBox) {
+            return;
+        }
+        errorBox.textContent = '';
+        errorBox.classList.add('d-none');
+    }
+
+    function extensionOf(file) {
+        const name = String(file && file.name ? file.name : '');
+        const parts = name.split('.');
+        return parts.length > 1 ? parts.pop().toLowerCase() : '';
+    }
+
+    function renderSelectedFile() {
+        const file = input.files && input.files[0] ? input.files[0] : null;
+        const hasFile = !! file;
+
+        if (emptyState) {
+            emptyState.classList.toggle('d-none', hasFile);
+        }
+        if (fileMeta) {
+            fileMeta.classList.toggle('d-none', ! hasFile);
+        }
+        if (fileName) {
+            fileName.textContent = hasFile ? file.name : '';
+        }
+    }
+
+    function assignFile(file) {
+        if (! file) {
+            return;
+        }
+
+        if (! allowedExtensions.includes(extensionOf(file))) {
+            input.value = '';
+            renderSelectedFile();
+            showError(invalidFileMessage);
+            return;
+        }
+
+        try {
+            const transfer = new DataTransfer();
+            transfer.items.add(file);
+            input.files = transfer.files;
+        } catch (error) {
+            return;
+        }
+
+        clearError();
+        renderSelectedFile();
+        submitSelectedFile();
+    }
+
+    dropZone.addEventListener('click', function () {
+        if (submitting) {
+            return;
+        }
+        input.click();
+    });
+
+    dropZone.addEventListener('keydown', function (event) {
+        if (event.key !== 'Enter' && event.key !== ' ') {
+            return;
+        }
+        event.preventDefault();
+        input.click();
+    });
+
+    ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(function (eventName) {
+        dropZone.addEventListener(eventName, function (event) {
+            event.preventDefault();
+            event.stopPropagation();
+        });
+    });
+
+    dropZone.addEventListener('dragenter', function () {
+        dropZone.classList.add('border-primary', 'bg-label-primary');
+    });
+    dropZone.addEventListener('dragover', function () {
+        dropZone.classList.add('border-primary', 'bg-label-primary');
+    });
+    dropZone.addEventListener('dragleave', function () {
+        dropZone.classList.remove('border-primary', 'bg-label-primary');
+    });
+    dropZone.addEventListener('drop', function (event) {
+        dropZone.classList.remove('border-primary', 'bg-label-primary');
+        const files = event.dataTransfer && event.dataTransfer.files ? event.dataTransfer.files : null;
+        if (! files || files.length === 0) {
+            return;
+        }
+        assignFile(files[0]);
+    });
+
+    input.addEventListener('change', function () {
+        const file = input.files && input.files[0] ? input.files[0] : null;
+        if (file && ! allowedExtensions.includes(extensionOf(file))) {
+            input.value = '';
+            renderSelectedFile();
+            showError(invalidFileMessage);
+            return;
+        }
+        clearError();
+        renderSelectedFile();
+        submitSelectedFile();
+    });
+});
 </script>
 @endsection
 @endsection
