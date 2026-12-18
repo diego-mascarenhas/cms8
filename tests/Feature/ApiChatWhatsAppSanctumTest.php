@@ -236,6 +236,7 @@ class ApiChatWhatsAppSanctumTest extends TestCase
 
         $response->assertOk();
         $this->assertTrue($response->json('messages.0.from_assistant'));
+        $this->assertSame('Asistente', $response->json('messages.0.sender_name'));
         $this->assertSame('robot', $response->json('messages.0.sender_avatar.icon'));
     }
 
@@ -381,6 +382,7 @@ class ApiChatWhatsAppSanctumTest extends TestCase
 
         $response->assertOk();
         $this->assertFalse($response->json('messages.0.from_assistant'));
+        $this->assertSame('Diego Perez', $response->json('messages.0.sender_name'));
         $this->assertSame('DP', $response->json('messages.0.sender_avatar.initials'));
     }
 

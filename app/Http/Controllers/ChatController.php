@@ -93,12 +93,20 @@ class ChatController extends Controller
      */
     private function applyConversationPhoneFilter($query, string $phone): void
     {
-        $norm = $this->normalizePhoneForList($phone);
-        $query->where(function ($q) use ($norm)
+        $digits = preg_replace('/[^0-9]/', '', $this->normalizePhoneForList($phone)) ?? '';
+        $candidates = $digits !== '' ? $this->chatPhoneCandidates($digits) : [];
+        $query->where(function ($q) use ($candidates)
         {
-            $q->where('from', $norm)->orWhere('to', $norm)
-                ->orWhere('from', 'like', $norm.':%')
-                ->orWhere('to', 'like', $norm.':%');
+            foreach ($candidates as $candidate)
+            {
+                $q->orWhere(function ($match) use ($candidate)
+                {
+                    $match->where('from', $candidate)
+                        ->orWhere('to', $candidate)
+                        ->orWhere('from', 'like', $candidate.':%')
+                        ->orWhere('to', 'like', $candidate.':%');
+                });
+            }
         });
     }
 
@@ -1534,13 +1542,16 @@ class ChatController extends Controller
 
         $messages = $this->mergePendingScheduledMessages($messages, (string) $phone);
 
-        $norm = $this->normalizePhoneForList((string) $phone);
+        $readCandidates = $normPhone !== '' ? $this->chatPhoneCandidates($normPhone) : [];
         $this->conversationQueryForTeam()
             ->where('direction', 'inbound')
             ->where('status', 'received')
-            ->where(function ($q) use ($norm)
+            ->where(function ($q) use ($readCandidates)
             {
-                $q->where('from', $norm)->orWhere('from', 'like', $norm.':%');
+                foreach ($readCandidates as $candidate)
+                {
+                    $q->orWhere('from', $candidate)->orWhere('from', 'like', $candidate.':%');
+                }
             })
             ->update(['status' => 'read']);
 
@@ -1576,6 +1587,7 @@ class ChatController extends Controller
                     'media' => [],
                     'transcribed_audio' => false,
                     'from_assistant' => $fromAssistant,
+                    'sender_name' => $this->whatsAppSenderName($message, $messageUsers),
                     'sender_avatar' => $this->whatsAppMessageSenderAvatar($message, $messageUsers, $authUser),
                     'usage' => $usageById[$message->id] ?? null,
                     'can_delete' => false,
@@ -1585,6 +1597,7 @@ class ChatController extends Controller
             $payload = $message->toArray();
             $payload['channel'] = $message->channel ?? 'whatsapp';
             $payload['from_assistant'] = $this->whatsAppMessageIsFromAssistant($message);
+            $payload['sender_name'] = $this->whatsAppSenderName($message, $messageUsers);
             $payload['sender_avatar'] = $this->whatsAppMessageSenderAvatar($message, $messageUsers, $authUser);
             $payload['transcribed_audio'] = $message instanceof Conversation
                 ? $message->isTranscribedAudio()
@@ -4092,8 +4105,16 @@ class ChatController extends Controller
             return null;
         }
 
+        $candidates = $this->chatPhoneCandidates($phone);
+
         return rescue(fn (): ?Conversation => Conversation::query()->whatsapp()->inbound()
-            ->where(fn ($query) => $query->where('from', $phone)->orWhere('from', 'like', $phone.':%'))
+            ->where(function ($query) use ($candidates)
+            {
+                foreach ($candidates as $candidate)
+                {
+                    $query->orWhere('from', $candidate)->orWhere('from', 'like', $candidate.':%');
+                }
+            })
             ->where(fn ($query) => $query->where('to', $teamPhone)->orWhere('to', 'like', $teamPhone.':%'))
             ->whereNotIn('status', ['failed', 'undelivered', 'deleted'])
             ->latest()->orderByDesc('id')->first(['id', 'created_at']));
@@ -5090,6 +5111,27 @@ class ChatController extends Controller
         $userId = $message->user_id ?? null;
 
         return $direction === 'outbound' && empty($userId);
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, User>  $messageUsers
+     */
+    private function whatsAppSenderName(object $message, $messageUsers): ?string
+    {
+        if ((string) ($message->direction ?? '') !== 'outbound')
+        {
+            return null;
+        }
+
+        if ($this->whatsAppMessageIsFromAssistant($message))
+        {
+            return 'Asistente';
+        }
+
+        $sender = $message->user_id ? $messageUsers->get($message->user_id) : null;
+        $name = trim((string) ($sender->name ?? ''));
+
+        return $name !== '' ? $name : null;
     }
 
     /**
