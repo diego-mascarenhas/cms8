@@ -38,12 +38,19 @@ class ContactWeeklyAvailabilityHoursTest extends TestCase
     {
         [$admin, $contact] = $this->adminContact();
 
-        $this->actingAs($admin)
+        $html = $this->actingAs($admin)
             ->get(route('contact.show', $contact->id))
             ->assertOk()
             ->assertSee('Franjas horarias', false)
+            ->assertSee('ti ti-plus me-1', false)
+            ->assertSee('ti ti-trash me-1', false)
             ->assertSee('Agregar franja', false)
-            ->assertSee('09:00–18:00', false);
+            ->assertSee('availability-day-slots', false)
+            ->assertSee('card-header d-flex align-items-center justify-content-between', false)
+            ->assertSee('09:00–18:00', false)
+            ->getContent();
+
+        $this->assertTrue(strpos($html, 'Fechas específicas de no disponibilidad') < strpos($html, 'Franjas horarias'));
     }
 
     public function test_a_day_can_store_several_bands(): void

@@ -60,6 +60,7 @@ class MeetingDeskController extends Controller
                 $request->integer('poll_id'),
                 $request->integer('slot_id'),
             ),
+            'hours' => $this->desk->saveHostAvailability($team, $user, $request->validated()),
         };
 
         return response()->json($payload)->header('Cache-Control', 'private, no-store');
