@@ -53,7 +53,7 @@ class GrowhitLiveMeetingRequest extends FormRequest
             ];
         }
 
-        if ($this->routeIs('api.growhit-game.meetings.scheduled'))
+        if ($this->routeIs('api.growhit-game.meetings.scheduled', 'api.growhit-game.meetings.close'))
         {
             return $scope + ['room' => ['required', 'uuid']];
         }

@@ -925,6 +925,8 @@ Route::middleware('auth.api')->group(function ()
     {
         Route::post('scheduled', [\App\Http\Controllers\Api\GrowhitLiveMeetingController::class, 'scheduled'])
             ->name('api.growhit-game.meetings.scheduled');
+        Route::post('close', [\App\Http\Controllers\Api\GrowhitLiveMeetingController::class, 'close'])
+            ->name('api.growhit-game.meetings.close');
         Route::post('live-turn', [\App\Http\Controllers\Api\GrowhitLiveMeetingController::class, 'turn'])
             ->name('api.growhit-game.meetings.live-turn');
         Route::post('live-analysis', [\App\Http\Controllers\Api\GrowhitLiveMeetingController::class, 'analysis'])

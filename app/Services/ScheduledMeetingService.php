@@ -26,7 +26,7 @@ class ScheduledMeetingService
         return rtrim(config('calendar.meet_url'), '/').'#guest.'.strtr(Crypt::encryptString($payload), '+/', '-_');
     }
 
-    /** @return array{room: string, name: string} */
+    /** @return array{room: string, name: string, objectives: list<string>, title: string, ends_at: string, can_close: bool} */
     public function guest(string $invitation): array
     {
         try
@@ -39,14 +39,31 @@ class ScheduledMeetingService
 
         abort_unless(($data['purpose'] ?? null) === 'meeting-guest-v1', 403);
         $event = $this->event($data['team'], $data['room']);
-        abort_unless($event->start->timestamp === $data['start'] && $event->end->timestamp === $data['end']
+        abort_unless($event->start->timestamp === $data['start'] && $event->end->timestamp <= $data['end']
             && Team::query()->find($event->team_id)?->hasModule('meetings'), 403);
 
         $guest = $event->guests()->wherePivot('id', $data['membership'])
             ->where('contacts.team_id', $event->team_id)->first();
         abort_unless($guest && strtolower(trim((string) $guest->email)) === $data['email'], 403);
 
-        return ['room' => $event->meeting_room, 'name' => trim($guest->name.' '.$guest->surname) ?: 'Invitado'];
+        return [
+            'room' => $event->meeting_room,
+            'name' => trim($guest->name.' '.$guest->surname) ?: 'Invitado',
+            'objectives' => $event->meeting_objectives ?? [],
+            'title' => $event->title,
+            'ends_at' => $event->end->toIso8601String(),
+            'can_close' => false,
+        ];
+    }
+
+    public function close(CalendarEvent $event): CalendarEvent
+    {
+        if ($event->end->isFuture())
+        {
+            $event->update(['end' => now()]);
+        }
+
+        return $event->refresh();
     }
 
     public function scheduledEvent(int $teamId, string $room): CalendarEvent
