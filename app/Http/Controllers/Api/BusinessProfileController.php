@@ -11,6 +11,7 @@ use App\Http\Requests\UpdateBusinessProfileRequest;
 use App\Services\Business\BusinessProfileService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class BusinessProfileController extends Controller
@@ -132,6 +133,37 @@ class BusinessProfileController extends Controller
             'success' => true,
             'data' => $this->profiles->generateSummary($team),
         ]);
+    }
+
+    public function generateStrategyAnalysis(Request $request): JsonResponse
+    {
+        $team = $this->teamOrError($request);
+        if ($team instanceof JsonResponse)
+        {
+            return $team;
+        }
+
+        if ($request->user()?->cannot('update', $team))
+        {
+            return response()->json([
+                'success' => false,
+                'message' => __('No podés editar el negocio de este equipo.'),
+            ], 403);
+        }
+
+        try
+        {
+            return response()->json([
+                'success' => true,
+                'data' => $this->profiles->generateStrategyAnalysis($team),
+            ]);
+        } catch (RuntimeException $exception)
+        {
+            return response()->json([
+                'success' => false,
+                'message' => $exception->getMessage(),
+            ], 422);
+        }
     }
 
     public function queueInsights(Request $request): JsonResponse
