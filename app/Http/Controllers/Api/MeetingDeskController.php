@@ -29,7 +29,14 @@ class MeetingDeskController extends Controller
 
         $payload = match ($action)
         {
-            'client' => $this->desk->storeClient($team, $user, $request->validated('name'), $request->validated('email')),
+            'client' => $this->desk->storeClient(
+                $team,
+                $user,
+                $request->validated('name'),
+                $request->validated('email'),
+                $request->validated('surname'),
+                $request->validated('phone'),
+            ),
             'schedule' => $this->desk->schedule(
                 $team,
                 $user,

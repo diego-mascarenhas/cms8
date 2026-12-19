@@ -22,7 +22,10 @@ class StoreApiContactRequest extends FormRequest
             'surname' => ['nullable', 'string', 'max:255'],
             'email' => ['required_without:phone', 'nullable', 'email:rfc', 'max:255'],
             'phone' => ['required_without:email', 'nullable', 'string', 'max:40'],
+            'country' => ['nullable', 'integer', 'exists:countries,id'],
             'category_id' => ['nullable', 'integer'],
+            'category_ids' => ['nullable', 'array'],
+            'category_ids.*' => ['integer'],
         ];
     }
 
@@ -37,6 +40,7 @@ class StoreApiContactRequest extends FormRequest
             'email.required_without' => 'Indicá un email o un teléfono.',
             'email.email' => 'Ingresá un email válido.',
             'phone.required_without' => 'Indicá un teléfono o un email.',
+            'country.exists' => 'Elegí un país válido.',
         ];
     }
 }

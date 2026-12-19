@@ -8,18 +8,20 @@ use App\Jobs\RunGrowhitAgent;
 use App\Models\Attendance;
 use App\Models\Brand;
 use App\Models\CalendarEvent;
+use App\Models\Category;
 use App\Models\Contact;
+use App\Models\ContactSentimentHistory;
 use App\Models\ContactStatus;
 use App\Models\Conversation;
 use App\Models\Email;
 use App\Models\Enterprise;
 use App\Models\EnterpriseDepartment;
 use App\Models\EnterpriseOrganization;
+use App\Models\List60;
+use App\Models\List60Status;
 use App\Models\Mailbox;
 use App\Models\Message;
 use App\Models\Module;
-use App\Models\Opportunity;
-use App\Models\OpportunityStage;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\Project;
@@ -38,13 +40,14 @@ use App\Services\PaidAds\PaidAdVideoGenerationService;
 use App\Services\PaidAds\PaidAdVideoScriptService;
 use App\Services\UserResolverService;
 use App\Support\WhatsAppDriver;
+use Database\Seeders\ContactSentimentSeeder;
 use Database\Seeders\ContactStatusSeeder;
 use Database\Seeders\CountrySeeder;
 use Database\Seeders\EnterpriseDepartmentSeeder;
 use Database\Seeders\EnterpriseStatusSeeder;
 use Database\Seeders\EnterpriseTypeSeeder;
 use Database\Seeders\LanguageSeeder;
-use Database\Seeders\OpportunityStageSeeder;
+use Database\Seeders\List60StatusesSeeder;
 use Database\Seeders\ProjectStatusSeeder;
 use Database\Seeders\TaskStatusSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -53,6 +56,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Ai\AnonymousAgent;
 use Laravel\Ai\Responses\Data\Meta;
 use Laravel\Ai\Responses\Data\Usage;
@@ -117,8 +121,8 @@ class GrowhitGameApiTest extends TestCase
     public function test_staff_can_read_team_commercial_lists_and_matching_counters_without_management_permissions(): void
     {
         $this->seed([
-            ContactStatusSeeder::class, CountrySeeder::class, LanguageSeeder::class, OpportunityStageSeeder::class,
-            EnterpriseTypeSeeder::class, EnterpriseStatusSeeder::class, ProjectStatusSeeder::class,
+            ContactStatusSeeder::class, CountrySeeder::class, LanguageSeeder::class,
+            EnterpriseTypeSeeder::class, EnterpriseStatusSeeder::class, ProjectStatusSeeder::class, List60StatusesSeeder::class,
         ]);
         $owner = $this->manager();
         $other = $this->manager();
@@ -136,12 +140,25 @@ class GrowhitGameApiTest extends TestCase
             Contact::factory()->create($assigned + [
                 'surname' => 'Gil', 'status_id' => ContactStatus::query()->where('name', 'Cliente')->firstOrFail()->id,
             ]);
-            Opportunity::query()->create($assigned + [
-                'name' => 'Proposal', 'contact_id' => $lead->id, 'opened_at' => today(),
-                'opportunity_stage_id' => OpportunityStage::query()->firstOrFail()->id,
+            List60::query()->create([
+                'contact_id' => $lead->id,
+                'type_id' => 1,
+                'date_next' => today()->addDays(3),
+                'notes' => 'Follow up',
+                'responsible_id' => $manager->id,
+                'status_id' => List60Status::query()->where('name', 'Sin contactar')->firstOrFail()->id,
             ]);
             Project::query()->create($assigned + [
                 'name' => 'Launch', 'enterprise_id' => $company->id, 'status_id' => 1,
+            ]);
+            Project::query()->create($assigned + [
+                'name' => 'Closed invoice', 'enterprise_id' => $company->id, 'status_id' => 12,
+            ]);
+            Project::query()->create($assigned + [
+                'name' => 'Rejected', 'enterprise_id' => $company->id, 'status_id' => 13,
+            ]);
+            Project::query()->create($assigned + [
+                'name' => 'Gifted', 'enterprise_id' => $company->id, 'status_id' => 14,
             ]);
             Order::factory()->create($team + ['order_number' => 'P-'.$manager->id, 'contact_id' => $lead->id]);
             if ($manager->is($owner))
@@ -162,7 +179,8 @@ class GrowhitGameApiTest extends TestCase
             ->assertJsonPath('data.0.enterprise', 'Studio')->assertJsonPath('data.0.id', $ownerLeadId)
             ->assertJsonMissingPath('data.0.email');
         $this->getJson($base.'sections/opportunities'.$scope)->assertOk()
-            ->assertJsonPath('pagination.total', 1)->assertJsonPath('data.0.contact', 'Ana Gil')
+            ->assertJsonPath('pagination.total', 1)->assertJsonPath('data.0.name', 'Ana Gil')
+            ->assertJsonPath('data.0.status', 'Sin contactar')
             ->assertJsonPath('data.0.responsible', $owner->name);
         $this->getJson($base.'projects'.$scope)->assertOk()
             ->assertJsonPath('data.total', 1)->assertJsonPath('data.data.0.name', 'Launch');
@@ -173,6 +191,91 @@ class GrowhitGameApiTest extends TestCase
         $this->getJson($base.'projects?gameUser='.$owner->id.'&gameTeam='.$owner->current_team_id)->assertConflict();
         $this->getJson($base.'contacts'.$scope)->assertForbidden();
         $this->postJson($base.'warehouse/orders/1'.$scope, ['confirmed' => true])->assertForbidden();
+    }
+
+    public function test_staff_can_store_a_lead_with_basic_contact_data(): void
+    {
+        $this->seed([ContactStatusSeeder::class, ContactSentimentSeeder::class, CountrySeeder::class, LanguageSeeder::class]);
+        $owner = $this->manager();
+        $member = $this->teammate($owner, 'collaborator');
+        $member->removeRole('admin');
+        Role::firstOrCreate(['name' => 'collaborator', 'guard_name' => 'web']);
+        $member->assignRole('collaborator');
+        Auth::forgetGuards();
+        $this->withToken($member->createToken('game-test')->plainTextToken);
+        $scope = '?gameUser='.$member->id.'&gameTeam='.$owner->current_team_id;
+        $leadStatusId = (int) ContactStatus::query()->where('name', 'Lead')->value('id');
+
+        $module = Module::query()->firstOrCreate(
+            ['key' => 'contacts'],
+            ['name' => 'Contacts', 'description' => 'Contacts', 'is_core' => 1, 'status' => 1, 'order' => 0],
+        );
+        $firstCategory = Category::factory()->create([
+            'team_id' => $owner->current_team_id,
+            'module_id' => $module->id,
+            'name' => 'Web',
+        ]);
+        $secondCategory = Category::factory()->create([
+            'team_id' => $owner->current_team_id,
+            'module_id' => $module->id,
+            'name' => 'Referido',
+        ]);
+
+        $this->getJson('/api/growhit-game/operations/leads/options'.$scope)->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonFragment(['id' => 724, 'name' => 'España'])
+            ->assertJsonFragment(['id' => $firstCategory->id, 'name' => 'Web']);
+
+        $this->postJson('/api/growhit-game/operations/leads'.$scope, [
+            'confirmed' => true,
+            'name' => 'Luis',
+            'surname' => 'Nuevo',
+            'email' => 'Luis@Example.test',
+            'phone' => '+34 600 111 222',
+            'country' => 724,
+            'category_ids' => [$firstCategory->id, $secondCategory->id],
+        ])->assertCreated()->assertJsonPath('success', true)->assertJsonPath('data.email', 'luis@example.test');
+
+        $this->assertDatabaseHas('contacts', [
+            'team_id' => $owner->current_team_id,
+            'name' => 'Luis',
+            'surname' => 'Nuevo',
+            'email' => 'luis@example.test',
+            'phone' => 34600111222,
+            'country' => 724,
+            'status_id' => $leadStatusId,
+            'creator_id' => $member->id,
+        ]);
+        $lead = Contact::query()->where('email', 'luis@example.test')->first();
+        $this->assertNotNull($lead);
+        $this->assertEqualsCanonicalizing(
+            [$firstCategory->id, $secondCategory->id],
+            $lead->categories()->pluck('categories.id')->all(),
+        );
+        $this->assertDatabaseHas('game_experiences', [
+            'team_id' => $owner->current_team_id,
+            'user_id' => $member->id,
+            'action' => 'lead_created',
+        ]);
+        ContactSentimentHistory::query()->create([
+            'contact_id' => $lead->id,
+            'sentiment_id' => 4,
+            'intent_id' => 1,
+            'notes' => 'Quiere comprar',
+        ]);
+        Storage::fake('public');
+        Storage::disk('public')->put('whatsapp/avatars/'.$owner->current_team_id.'/34600111222.jpg', 'photo');
+        $this->getJson('/api/growhit-game/operations/leads'.$scope.'&search=Luis')->assertOk()
+            ->assertJsonPath('data.0.display_name', 'Luis Nuevo')
+            ->assertJsonPath('data.0.sentiment.name', 'Positivo')
+            ->assertJsonPath('data.0.sentiment.emoji', '🙂')
+            ->assertJsonPath('data.0.intent.name', 'Comprar')
+            ->assertJsonPath('data.0.intent.emoji', '🛒');
+        $this->assertNotEmpty($this->getJson('/api/growhit-game/operations/leads'.$scope.'&search=Luis')->json('data.0.whatsapp_avatar_url'));
+        $this->postJson('/api/growhit-game/operations/leads'.$scope, [
+            'name' => 'Sin confirmar',
+            'email' => 'noconfirm@example.test',
+        ])->assertUnprocessable();
     }
 
     public function test_client_membership_cannot_read_game_commercial_lists_even_with_global_admin_role(): void

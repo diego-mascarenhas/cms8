@@ -50,7 +50,8 @@ class EnsureGrowhitWorkspace
     public function handle(Request $request, Closure $next, string $access = 'manager'): Response
     {
         $user = $request->user();
-        if ($access === 'staff' && $request->isMethod('GET'))
+        $leadWrite = $access === 'staff' && $request->isMethod('POST') && $request->routeIs('api.growhit-game.operations.leads.store');
+        if ($access === 'staff' && ($request->isMethod('GET') || $leadWrite))
         {
             $team = $user->currentTeam;
             abort_unless($team instanceof Team && AssignableTeamUsers::includes($user, $team), 403);
@@ -74,7 +75,7 @@ class EnsureGrowhitWorkspace
         {
             $this->checkWhatsApp($request, $team);
         }
-        if ($request->isMethod('POST'))
+        if ($request->isMethod('POST') || ($request->isMethod('PUT') && $request->is('api/growhit-game/operations/*')))
         {
             abort_unless($request->boolean('confirmed'), 422);
             if ($section === 'tickets')

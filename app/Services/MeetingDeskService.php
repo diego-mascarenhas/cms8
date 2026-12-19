@@ -8,7 +8,6 @@ use App\Models\CalendarEvent;
 use App\Models\Contact;
 use App\Models\ContactStatus;
 use App\Models\ContactWeeklyAvailability;
-use App\Models\Enterprise;
 use App\Models\MeetingPoll;
 use App\Models\MeetingPollGuest;
 use App\Models\Team;
@@ -29,6 +28,7 @@ class MeetingDeskService
 {
     public function __construct(
         private readonly CalendarEventInvitationService $invitations,
+        private readonly GameExperienceService $experience,
     ) {}
 
     /**
@@ -47,10 +47,12 @@ class MeetingDeskService
     /**
      * @return array{id: string, name: string, email: string, kind: string}
      */
-    public function storeClient(Team $team, User $user, string $name, string $email): array
+    public function storeClient(Team $team, User $user, string $name, string $email, ?string $surname = null, ?string $phone = null): array
     {
         $email = strtolower(trim($email));
         $name = trim($name);
+        $surname = trim((string) $surname);
+        $digits = preg_replace('/[^\d]/', '', (string) $phone);
         $existing = Contact::withoutGlobalScopes()
             ->where('team_id', $team->id)
             ->whereRaw('lower(email) = ?', [$email])
@@ -60,33 +62,20 @@ class MeetingDeskService
             return $this->personFromContact($existing);
         }
 
-        $statusId = (int) (ContactStatus::query()->where('name', 'Cliente')->value('id') ?? 5);
-        $contact = DB::transaction(function () use ($team, $user, $name, $email, $statusId): Contact
-        {
-            $enterprise = Enterprise::query()->create([
-                'team_id' => $team->id,
-                'type_id' => 1,
-                'name' => $name,
-                'email' => $email,
-                'status_id' => 2,
-                'creator_id' => $user->id,
-                'responsible_id' => $user->id,
-            ]);
-            $contact = Contact::withoutGlobalScopes()->create([
-                'team_id' => $team->id,
-                'name' => $name,
-                'email' => $email,
-                'language' => 'es',
-                'country' => 724,
-                'status_id' => $statusId,
-                'creator_id' => $user->id,
-                'responsible_id' => $user->id,
-                'current_enterprise_id' => $enterprise->id,
-            ]);
-            $contact->enterprises()->attach($enterprise->id);
-
-            return $contact;
-        });
+        $statusId = (int) (ContactStatus::query()->where('name', 'Lead')->value('id') ?? 1);
+        $contact = Contact::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => $name,
+            'surname' => $surname !== '' ? $surname : null,
+            'email' => $email,
+            'phone' => is_string($digits) && $digits !== '' ? (int) $digits : null,
+            'language' => 'es',
+            'country' => 724,
+            'status_id' => $statusId,
+            'creator_id' => $user->id,
+            'responsible_id' => $user->id,
+        ]);
+        $this->experience->award((int) $team->id, (int) $user->id, 'lead_created', 'contact:'.$contact->id);
 
         return $this->personFromContact($contact);
     }

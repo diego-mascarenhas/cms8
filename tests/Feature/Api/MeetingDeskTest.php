@@ -7,6 +7,7 @@ use App\Mail\MeetingInviteMail;
 use App\Mail\MeetingPollMail;
 use App\Models\CalendarEvent;
 use App\Models\Contact;
+use App\Models\ContactStatus;
 use App\Models\Enterprise;
 use App\Models\MeetingPoll;
 use App\Models\MeetingPollGuest;
@@ -73,22 +74,33 @@ class MeetingDeskTest extends TestCase
             ->assertJsonMissing(['name' => 'Sin correo']);
     }
 
-    public function test_a_missing_person_can_be_stored_as_a_client(): void
+    public function test_a_missing_person_can_be_stored_as_a_lead(): void
     {
         $user = $this->manager();
+        $leadStatusId = (int) ContactStatus::query()->where('name', 'Lead')->value('id');
 
         $this->postJson(self::DESK, $this->scope($user) + [
             'action' => 'client',
-            'name' => 'Luis Nuevo',
+            'name' => 'Luis',
+            'surname' => 'Nuevo',
             'email' => 'Luis@Example.test',
-        ])->assertOk()->assertJsonPath('email', 'luis@example.test')->assertJsonPath('kind', 'contact');
+            'phone' => '+34 600 111 222',
+        ])->assertOk()->assertJsonPath('email', 'luis@example.test')->assertJsonPath('name', 'Luis Nuevo')->assertJsonPath('kind', 'contact');
 
         $this->assertDatabaseHas('contacts', [
             'team_id' => $user->current_team_id,
             'email' => 'luis@example.test',
-            'name' => 'Luis Nuevo',
+            'name' => 'Luis',
+            'surname' => 'Nuevo',
+            'phone' => 34600111222,
+            'status_id' => $leadStatusId,
         ]);
-        $this->assertTrue(Enterprise::query()->clients()->where('team_id', $user->current_team_id)->where('email', 'luis@example.test')->exists());
+        $this->assertFalse(Enterprise::query()->where('team_id', $user->current_team_id)->where('email', 'luis@example.test')->exists());
+        $this->assertDatabaseHas('game_experiences', [
+            'team_id' => $user->current_team_id,
+            'user_id' => $user->id,
+            'action' => 'lead_created',
+        ]);
     }
 
     public function test_scheduling_a_meeting_emails_availability_links(): void

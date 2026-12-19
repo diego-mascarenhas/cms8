@@ -15,6 +15,7 @@ use App\Models\Module;
 use App\Models\User;
 use App\Services\ApolloService;
 use App\Services\Contacts\ContactProfileBuilder;
+use App\Services\GameExperienceService;
 use App\Services\InboxContactAccessService;
 use App\Services\MailerAudienceCsvImportService;
 use App\Services\Prospecting\ProspectDirectory;
@@ -53,20 +54,25 @@ class ContactController extends Controller
             'email' => $email !== '' ? Str::lower($email) : null,
             'phone' => $phone,
             'language' => $this->defaultLanguageCode(),
-            'country' => $this->defaultCountryId(),
+            'country' => isset($validated['country']) ? (int) $validated['country'] : $this->defaultCountryId(),
             'creator_id' => $user->id,
             'responsible_id' => $user->id,
             'status_id' => $leadId,
         ]);
+        app(GameExperienceService::class)->award((int) $team->id, (int) $user->id, 'lead_created', 'contact:'.$contact->id);
 
-        $categoryId = isset($validated['category_id']) ? (int) $validated['category_id'] : 0;
-        if ($categoryId > 0)
+        $categoryIds = [];
+        if (isset($validated['category_ids']) && is_array($validated['category_ids']))
         {
-            $validIds = Category::onlyExistingIds([$categoryId]);
-            if ($validIds !== [])
-            {
-                $contact->categories()->sync($validIds);
-            }
+            $categoryIds = $validated['category_ids'];
+        } elseif (isset($validated['category_id']))
+        {
+            $categoryIds = [$validated['category_id']];
+        }
+        $validIds = $this->teamContactCategoryIds((int) $team->id, $categoryIds);
+        if ($validIds !== [])
+        {
+            $contact->categories()->sync($validIds);
         }
 
         return response()->json([
@@ -77,6 +83,46 @@ class ContactController extends Controller
                 'email' => $contact->email,
             ],
         ], 201);
+    }
+
+    public function leadOptions(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $team = $user?->currentTeam;
+
+        if (! $user || ! $team)
+        {
+            return response()->json([
+                'success' => false,
+                'message' => 'Usuario no tiene equipo asignado',
+            ], 400);
+        }
+
+        if (! $user->can('create', Contact::class) && ! $user->can('viewAny', Contact::class))
+        {
+            return response()->json([
+                'success' => false,
+                'message' => 'No tienes permisos para ver contactos',
+            ], 403);
+        }
+
+        $moduleId = Module::query()->where('key', 'contacts')->value('id');
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'categories' => Category::getOptions($team->id, null, $moduleId)->values(),
+                'countries' => Country::query()
+                    ->orderBy('name')
+                    ->get(['id', 'name', 'code'])
+                    ->map(fn (Country $country): array => [
+                        'id' => $country->id,
+                        'name' => $country->name,
+                        'code' => strtolower((string) $country->code),
+                    ])
+                    ->values(),
+            ],
+        ]);
     }
 
     public function importSchema(Request $request, MailerAudienceCsvImportService $importer): JsonResponse
@@ -604,6 +650,7 @@ class ContactController extends Controller
             'phone' => $contact->phone,
             'country' => $contact->country,
             'avatar_url' => $contact->avatarUrl(40),
+            'whatsapp_avatar_url' => $contact->whatsAppPhotoUrl(),
             'enterprise' => $enterprise?->name,
             'enterprise_id' => $enterprise?->id,
             'user' => app(InboxContactAccessService::class)->presentForContact(auth()->user()?->currentTeam, $contact),
@@ -655,6 +702,39 @@ class ContactController extends Controller
         }
 
         return $path;
+    }
+
+    /**
+     * @param  iterable<int|string|null>  $ids
+     * @return list<int>
+     */
+    private function teamContactCategoryIds(int $teamId, iterable $ids): array
+    {
+        $normalized = [];
+        foreach ($ids as $id)
+        {
+            $int = (int) $id;
+            if ($int > 0)
+            {
+                $normalized[$int] = $int;
+            }
+        }
+        if ($normalized === [])
+        {
+            return [];
+        }
+
+        $moduleId = Module::query()->where('key', 'contacts')->value('id');
+        $query = Category::query()->where('team_id', $teamId)->whereIn('id', array_values($normalized));
+        if ($moduleId)
+        {
+            $query->where(function ($category) use ($moduleId)
+            {
+                $category->where('module_id', $moduleId)->orWhereNull('module_id');
+            });
+        }
+
+        return $query->pluck('id')->all();
     }
 
     private function defaultCountryId(): int

@@ -39,7 +39,9 @@ class MeetingDeskRequest extends FormRequest
         return $scope + [
             'action' => ['required', 'string', 'in:client,schedule,invite,confirm,book,hours'],
             'name' => [$action === 'client' ? 'required' : 'prohibited', 'string', 'max:255'],
+            'surname' => [$action === 'client' ? 'nullable' : 'prohibited', 'string', 'max:255'],
             'email' => [$action === 'client' ? 'required' : 'prohibited', 'email:rfc', 'max:255'],
+            'phone' => [$action === 'client' ? 'nullable' : 'prohibited', 'string', 'max:40'],
             'title' => [in_array($action, ['schedule', 'book'], true) ? 'required' : 'prohibited', 'string', 'max:255'],
             'template' => [in_array($action, ['schedule', 'invite', 'book'], true) ? 'required' : 'prohibited', 'string', 'max:64'],
             'participants' => [in_array($action, ['schedule', 'invite', 'book'], true) ? 'required' : 'prohibited', 'array', 'min:1', 'max:40'],
@@ -128,8 +130,8 @@ class MeetingDeskRequest extends FormRequest
             'participants.required' => 'Elegí al menos una persona.',
             'slots.required' => 'Indicá al menos una fecha.',
             'template.required' => 'Elegí el tipo de reunión.',
-            'email.required' => 'Ingresá el correo del cliente.',
-            'name.required' => 'Ingresá el nombre del cliente.',
+            'email.required' => 'Ingresá el correo del lead.',
+            'name.required' => 'Ingresá el nombre del lead.',
         ];
     }
 }

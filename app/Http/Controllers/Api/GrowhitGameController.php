@@ -13,10 +13,11 @@ use App\Models\Contact;
 use App\Models\Enterprise;
 use App\Models\EnterpriseDepartment;
 use App\Models\EnterpriseOrganization;
-use App\Models\Opportunity;
+use App\Models\List60;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Project;
+use App\Models\ProjectStatus;
 use App\Models\Task;
 use App\Models\TaskBoard;
 use App\Models\TaskStatus;
@@ -106,8 +107,8 @@ class GrowhitGameController extends Controller
             'metrics' => [
                 'leads' => $this->teamLeads($team)->count(),
                 'clients' => $clients->count(),
-                'opportunities' => $this->teamOpportunities($team)->count(),
-                'projects' => $projects->count(),
+                'opportunities' => $this->teamFollowUps($team)->count(),
+                'projects' => $this->relevantTeamProjects($team)->count(),
                 'orders' => Order::query()->where('team_id', $team->id)->count(),
             ],
             'departments' => $departments->values(),
@@ -363,10 +364,13 @@ class GrowhitGameController extends Controller
             ->whereHas('status', fn (Builder $status): Builder => $status->where('name', 'Lead'));
     }
 
-    /** @return Builder<Opportunity> */
-    private function teamOpportunities(Team $team): Builder
+    /** @return Builder<List60> */
+    private function teamFollowUps(Team $team): Builder
     {
-        return Opportunity::query()->withoutGlobalScope('ownership')->where('team_id', $team->id);
+        return List60::query()->whereHas(
+            'contact',
+            fn (Builder $contact): Builder => $contact->withoutGlobalScope('ownership')->where('team_id', $team->id),
+        );
     }
 
     /** @return Builder<Project> */
@@ -375,33 +379,86 @@ class GrowhitGameController extends Controller
         return Project::query()->withoutGlobalScope('ownership')->where('team_id', $team->id);
     }
 
+    /** @return Builder<Project> */
+    private function relevantTeamProjects(Team $team): Builder
+    {
+        return $this->teamProjects($team)->whereNotIn('status_id', ProjectStatus::hiddenFromDefaultListStatusIds());
+    }
+
     public function leads(Request $request): JsonResponse
     {
         $query = $this->teamLeads($request->user()->currentTeam)
-            ->with(['currentEnterprise:id,name', 'responsible:id,name']);
+            ->with([
+                'currentEnterprise:id,name',
+                'responsible:id,name',
+                'currentSentiment.sentiment',
+                'currentSentiment.intent',
+            ]);
 
-        return $this->operationPage($request, $query, ['name', 'surname'], fn (Contact $lead): array => [
-            'id' => $lead->id,
-            'display_name' => trim($lead->name.' '.$lead->surname),
-            'enterprise' => $lead->currentEnterprise?->name,
-            'responsible' => $lead->responsible?->name,
-        ]);
+        return $this->operationPage($request, $query, ['name', 'surname'], function (Contact $lead): array
+        {
+            $sentiment = $lead->currentSentiment?->sentiment;
+            $intent = $lead->currentSentiment?->intent;
+
+            return [
+                'id' => $lead->id,
+                'display_name' => trim($lead->name.' '.$lead->surname),
+                'enterprise' => $lead->currentEnterprise?->name,
+                'responsible' => $lead->responsible?->name,
+                'whatsapp_avatar_url' => $lead->whatsAppPhotoUrl(),
+                'sentiment' => $sentiment ? [
+                    'id' => $sentiment->id,
+                    'name' => $sentiment->name,
+                    'emoji' => $sentiment->emoji,
+                ] : null,
+                'intent' => $intent ? [
+                    'id' => $intent->id,
+                    'name' => $intent->displayName(),
+                    'emoji' => $intent->emoji,
+                ] : null,
+            ];
+        });
     }
 
     public function opportunities(Request $request): JsonResponse
     {
-        $query = $this->teamOpportunities($request->user()->currentTeam)
+        $query = $this->teamFollowUps($request->user()->currentTeam)
             ->with([
-                'contact' => fn ($contact) => $contact->withoutGlobalScope('ownership')->select('id', 'name', 'surname'),
-                'responsible:id,name', 'stage:id,name',
+                'contact' => fn ($contact) => $contact->withoutGlobalScope('ownership')
+                    ->select('id', 'name', 'surname', 'current_enterprise_id')
+                    ->with('currentEnterprise:id,name'),
+                'responsible:id,name',
+                'status:id,name',
             ]);
+        $search = $request->string('search')->trim()->limit(120, '')->toString();
+        if ($search !== '')
+        {
+            $query->whereHas('contact', function (Builder $contact) use ($search): void
+            {
+                $contact->withoutGlobalScope('ownership')->where(function (Builder $match) use ($search): void
+                {
+                    SearchNormalizer::applyColumnsNavbarConditions($match, ['name', 'surname'], $search);
+                });
+            });
+        }
+        $page = $query->orderBy('date_next')->orderBy('id')->paginate(min(50, max(1, $request->integer('per_page', 20))));
 
-        return $this->operationPage($request, $query, ['name'], fn (Opportunity $opportunity): array => [
-            'name' => $opportunity->name,
-            'contact' => trim($opportunity->contact?->name.' '.$opportunity->contact?->surname),
-            'stage' => $opportunity->stage?->name,
-            'amount' => $opportunity->estimated_amount,
-            'responsible' => $opportunity->responsible?->name,
+        return response()->json([
+            'success' => true,
+            'data' => $page->getCollection()->map(fn (List60 $entry): array => [
+                'id' => $entry->id,
+                'name' => trim($entry->contact?->name.' '.$entry->contact?->surname),
+                'enterprise' => $entry->contact?->currentEnterprise?->name,
+                'status' => $entry->status?->name,
+                'date_next' => $entry->date_next?->format('Y-m-d'),
+                'responsible' => $entry->responsible?->name,
+                'contact_id' => $entry->contact_id,
+            ])->values(),
+            'pagination' => [
+                'current_page' => $page->currentPage(),
+                'last_page' => $page->lastPage(),
+                'total' => $page->total(),
+            ],
         ]);
     }
 
@@ -411,6 +468,7 @@ class GrowhitGameController extends Controller
             ->with(['contact' => fn ($contact) => $contact->withoutGlobalScope('ownership')->select('id', 'name', 'surname')]);
 
         return $this->operationPage($request, $query, ['order_number'], fn (Order $order): array => [
+            'id' => $order->id,
             'order_number' => $order->order_number,
             'contact' => ['name' => trim($order->contact?->name.' '.$order->contact?->surname)],
             'payment_status_label' => $order->payment_status_label,
@@ -444,7 +502,7 @@ class GrowhitGameController extends Controller
     {
         $user = $request->user();
         $search = $request->string('search')->trim()->limit(120, '')->toString();
-        $projects = $this->teamProjects($user->currentTeam)
+        $projects = $this->relevantTeamProjects($user->currentTeam)
             ->select(['id', 'name', 'price', 'board_id', 'enterprise_id', 'responsible_id', 'status_id'])
             ->with([
                 'client:id,name', 'status:id,name', 'responsible:id,name',
