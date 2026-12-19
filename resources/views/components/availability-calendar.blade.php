@@ -97,6 +97,56 @@
         <p class="text-muted w-100 mt-2">Los días marcados en <strong class="text-danger">rojo</strong> indican que <strong class="text-danger">NO</strong> está disponible ese día de la semana.</p>
     </div>
 
+    @php
+        $clockOptions = array_combine(
+            \App\Models\ContactWeeklyAvailability::clockTimes(),
+            \App\Models\ContactWeeklyAvailability::clockTimes(),
+        );
+        $weeklyAvailability->loadMissing('slots');
+    @endphp
+    <h6 class="mb-3">Franjas horarias</h6>
+    <p class="text-muted mb-3">Cada día disponible puede tener varias franjas. Por ejemplo 09:00–13:00 y 18:00–20:00.</p>
+    <div class="availability-slots mb-4">
+        @foreach (\App\Models\ContactWeeklyAvailability::WEEKDAYS as $weekday)
+            @php
+                $daySlots = $weeklyAvailability->slotsFor($weekday);
+            @endphp
+            <div class="availability-day-slots mb-3" data-day="{{ $weekday }}" @if (! $weeklyAvailability->{$weekday}) hidden @endif>
+                <div class="d-flex align-items-center justify-content-between mb-2">
+                    <strong>{{ \App\Models\ContactWeeklyAvailability::weekdayLabel($weekday) }}</strong>
+                    <button type="button" class="btn btn-sm btn-outline-primary availability-add-slot">Agregar franja</button>
+                </div>
+                <div class="availability-day-slot-list">
+                    @foreach ($daySlots as $index => $slot)
+                        <div class="row g-2 align-items-end availability-slot mb-2">
+                            <div class="col-md-5">
+                                <x-input-select
+                                    id="availability-slot-{{ $weekday }}-{{ $index }}-start"
+                                    label="Desde"
+                                    :options="$clockOptions"
+                                    :value="$slot->clockStart()"
+                                    :allow-clear="false"
+                                />
+                            </div>
+                            <div class="col-md-5">
+                                <x-input-select
+                                    id="availability-slot-{{ $weekday }}-{{ $index }}-end"
+                                    label="Hasta"
+                                    :options="$clockOptions"
+                                    :value="$slot->clockEnd()"
+                                    :allow-clear="false"
+                                />
+                            </div>
+                            <div class="col-md-2">
+                                <button type="button" class="btn btn-outline-danger w-100 availability-remove-slot">Quitar</button>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+        @endforeach
+    </div>
+
     <h6 class="mb-3">Fechas específicas de no disponibilidad</h6>
     <p class="text-muted mb-4">Selecciona los días específicos en los que no estará disponible.</p>
 
@@ -177,6 +227,150 @@ document.addEventListener('DOMContentLoaded', function() {
         saturday: {{ $weeklyAvailability->saturday ? 'true' : 'false' }},
         sunday: {{ $weeklyAvailability->sunday ? 'true' : 'false' }}
     };
+    const clockTimes = @json(\App\Models\ContactWeeklyAvailability::clockTimes());
+    let slotSerial = 0;
+
+    function initHourSelects() {
+        if (!window.jQuery || !jQuery.fn.select2) {
+            return;
+        }
+        document.querySelectorAll('.availability-calendar-component .availability-slot select').forEach(function(select) {
+            const $el = jQuery(select);
+            if ($el.hasClass('select2-hidden-accessible')) {
+                $el.select2('destroy');
+            }
+            $el.select2({
+                allowClear: false,
+                width: '100%',
+                dropdownParent: jQuery(document.body)
+            });
+        });
+    }
+
+    function collectSlots() {
+        const slots = [];
+        document.querySelectorAll('.availability-calendar-component .availability-day-slots').forEach(function(dayBlock) {
+            const weekday = dayBlock.getAttribute('data-day');
+            if (!weeklyAvailability[weekday]) {
+                return;
+            }
+            dayBlock.querySelectorAll('.availability-slot').forEach(function(slot) {
+                const start = slot.querySelector('.availability-slot-start, select[id$="-start"]');
+                const end = slot.querySelector('.availability-slot-end, select[id$="-end"]');
+                if (start && end) {
+                    slots.push({
+                        weekday: weekday,
+                        start_time: start.value,
+                        end_time: end.value
+                    });
+                }
+            });
+        });
+        return slots;
+    }
+
+    function slotIsValid(slot) {
+        return slot.start_time && slot.end_time && slot.start_time < slot.end_time;
+    }
+
+    function saveWeeklyAvailability(showNotice, includeSlots) {
+        const payload = Object.assign({}, weeklyAvailability);
+        if (includeSlots) {
+            payload.slots = collectSlots();
+            if (payload.slots.some(function(slot) { return !slotIsValid(slot); })) {
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire({
+                        title: 'Horario no válido',
+                        text: 'Cada franja necesita una hora de fin posterior a la de inicio.',
+                        icon: 'info',
+                        customClass: {
+                            confirmButton: 'btn btn-primary'
+                        },
+                        buttonsStyling: false
+                    });
+                }
+                return Promise.resolve(null);
+            }
+        }
+
+        return fetch(`/collaborator/${collaboratorId}/absences/update-weekly`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': csrfToken
+            },
+            body: JSON.stringify(payload)
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.status === 'success' && showNotice && typeof Swal !== 'undefined') {
+                Swal.fire({
+                    title: 'Actualizado',
+                    text: 'La disponibilidad semanal ha sido actualizada',
+                    icon: 'success',
+                    customClass: {
+                        confirmButton: 'btn btn-primary'
+                    },
+                    buttonsStyling: false
+                });
+            }
+            return data;
+        })
+        .catch(error => console.error('Error:', error));
+    }
+
+    function clockOptionsHtml(selected) {
+        return clockTimes.map(function(time) {
+            return '<option value="' + time + '"' + (time === selected ? ' selected' : '') + '>' + time + '</option>';
+        }).join('');
+    }
+
+    function addSlotRow(dayBlock, start, end) {
+        const weekday = dayBlock.getAttribute('data-day');
+        const index = weekday + '-' + (++slotSerial);
+        const row = document.createElement('div');
+        row.className = 'row g-2 align-items-end availability-slot mb-2';
+        row.innerHTML = '<div class="col-md-5"><div class="form-group"><label class="form-label" for="availability-slot-' + index + '-start">Desde</label><select id="availability-slot-' + index + '-start" class="form-control select2 availability-slot-start">' + clockOptionsHtml(start) + '</select></div></div>'
+            + '<div class="col-md-5"><div class="form-group"><label class="form-label" for="availability-slot-' + index + '-end">Hasta</label><select id="availability-slot-' + index + '-end" class="form-control select2 availability-slot-end">' + clockOptionsHtml(end) + '</select></div></div>'
+            + '<div class="col-md-2"><button type="button" class="btn btn-outline-danger w-100 availability-remove-slot">Quitar</button></div>';
+        dayBlock.querySelector('.availability-day-slot-list').appendChild(row);
+        initHourSelects();
+        bindSlotEvents(row);
+    }
+
+    function bindSlotEvents(scope) {
+        const root = scope || document.querySelector('.availability-calendar-component');
+        root.querySelectorAll('.availability-remove-slot').forEach(function(button) {
+            if (button.dataset.bound === 'true') {
+                return;
+            }
+            button.dataset.bound = 'true';
+            button.addEventListener('click', function() {
+                const list = button.closest('.availability-day-slot-list');
+                if (list.querySelectorAll('.availability-slot').length < 2) {
+                    return;
+                }
+                button.closest('.availability-slot').remove();
+                saveWeeklyAvailability(false, true);
+            });
+        });
+        if (window.jQuery) {
+            jQuery(root).find('.availability-slot select').off('change.availabilitySlot').on('change.availabilitySlot', function() {
+                saveWeeklyAvailability(false, true);
+            });
+        }
+    }
+
+    initHourSelects();
+    bindSlotEvents();
+    document.getElementById('availability-tab')?.addEventListener('shown.bs.tab', initHourSelects);
+
+    document.querySelectorAll('.availability-calendar-component .availability-add-slot').forEach(function(button) {
+        button.addEventListener('click', function() {
+            addSlotRow(button.closest('.availability-day-slots'), '18:00', '20:00');
+            saveWeeklyAvailability(false, true);
+        });
+    });
 
     weekdayToggles.forEach(toggle => {
         toggle.addEventListener('click', function() {
@@ -194,36 +388,19 @@ document.addEventListener('DOMContentLoaded', function() {
                 weeklyAvailability[day] = false;
             }
 
-            // Send update to server
-            fetch(`/collaborator/${collaboratorId}/absences/update-weekly`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': csrfToken
-                },
-                body: JSON.stringify(weeklyAvailability)
-            })
-            .then(response => response.json())
-            .then(data => {
-                if (data.status === 'success') {
-                    // Actualizar el calendario para reflejar el cambio sin refrescar
-                    updateCalendarForWeekday(day, !weeklyAvailability[day]);
-
-                    // Show success message if SweetAlert2 is available
-                    if (typeof Swal !== 'undefined') {
-                        Swal.fire({
-                            title: 'Actualizado',
-                            text: 'La disponibilidad semanal ha sido actualizada',
-                            icon: 'success',
-                            customClass: {
-                                confirmButton: 'btn btn-primary'
-                            },
-                            buttonsStyling: false
-                        });
-                    }
+            const dayBlock = document.querySelector('.availability-day-slots[data-day="' + day + '"]');
+            if (dayBlock) {
+                dayBlock.hidden = !weeklyAvailability[day];
+                if (weeklyAvailability[day] && dayBlock.querySelectorAll('.availability-slot').length === 0) {
+                    addSlotRow(dayBlock, '09:00', '18:00');
                 }
-            })
-            .catch(error => console.error('Error:', error));
+            }
+
+            saveWeeklyAvailability(true, weeklyAvailability[day]).then(data => {
+                if (data && data.status === 'success') {
+                    updateCalendarForWeekday(day, !weeklyAvailability[day]);
+                }
+            });
         });
     });
 

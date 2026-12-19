@@ -381,6 +381,7 @@ class GrowhitGameController extends Controller
             ->with(['currentEnterprise:id,name', 'responsible:id,name']);
 
         return $this->operationPage($request, $query, ['name', 'surname'], fn (Contact $lead): array => [
+            'id' => $lead->id,
             'display_name' => trim($lead->name.' '.$lead->surname),
             'enterprise' => $lead->currentEnterprise?->name,
             'responsible' => $lead->responsible?->name,

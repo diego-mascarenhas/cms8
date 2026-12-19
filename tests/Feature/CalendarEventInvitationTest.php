@@ -154,7 +154,14 @@ class CalendarEventInvitationTest extends TestCase
         $endpoint = route('api.growhit-game.meetings.invitation');
         $this->postJson($endpoint, $links[0] + ['name' => 'Otro'])
             ->assertOk()->assertHeader('Cache-Control', 'no-store, private')
-            ->assertExactJson(['room' => $event->meeting_room, 'name' => trim($ana->name.' '.$ana->surname)]);
+            ->assertExactJson([
+                'room' => $event->meeting_room,
+                'name' => trim($ana->name.' '.$ana->surname),
+                'objectives' => ['Definir fecha'],
+                'title' => 'Planificación',
+                'ends_at' => $event->end->toIso8601String(),
+                'can_close' => false,
+            ]);
         $this->postJson($endpoint, ['invitation' => 'invalid'])->assertForbidden();
         $this->postJson($endpoint, ['invitation' => $event->meeting_room])->assertForbidden();
         $event->guests()->detach($ana->id);
@@ -187,6 +194,7 @@ class CalendarEventInvitationTest extends TestCase
         $this->withToken($user->createToken('test')->plainTextToken);
         $this->postJson($endpoint, $scope)->assertOk()->assertExactJson([
             'room' => $room, 'name' => $user->name, 'objectives' => ['Definir fecha'],
+            'title' => 'Planificación', 'ends_at' => $event->end->toIso8601String(), 'can_close' => true,
         ]);
         $this->postJson($endpoint, ['team_id' => $user->current_team_id + 1] + $scope)->assertConflict();
         $this->postJson($endpoint, ['room' => (string) Str::uuid()] + $scope)->assertForbidden();
@@ -202,6 +210,61 @@ class CalendarEventInvitationTest extends TestCase
             && ! str_contains($prompt->prompt, 'Nota privada'));
         $event->delete();
         $this->postJson($analysis, $body)->assertForbidden();
+    }
+
+    public function test_host_closes_the_scheduled_room_by_writing_end_and_guests_keep_access_within_two_hours(): void
+    {
+        Mail::fake();
+        $this->travelTo(now()->setDate(2026, 10, 26)->setTime(10, 5));
+        $user = $this->calendarUser();
+        $this->enableTeamModules($user->currentTeam, ['meetings']);
+        $ana = $this->guest($user, 'ana@example.com', 'Ana');
+        $created = $this->actingAs($user)->postJson(route('app-calendar-events-store'), [
+            'title' => 'Planificación',
+            'start' => '2026-10-26 10:00:00',
+            'end' => '2026-10-26 11:00:00',
+            'guests' => [$ana->id],
+            'meeting_objectives' => ['Definir fecha'],
+        ])->assertCreated();
+        $event = CalendarEvent::findOrFail($created->json('id'));
+        $mail = Mail::sent(CalendarEventInvitationMail::class, fn ($mail) => $mail->hasTo($ana->email))->sole();
+        $invitation = explode('#guest.', $mail->url)[1];
+        $scope = ['team_id' => $user->current_team_id, 'user_id' => $user->id, 'room' => $event->meeting_room];
+        $this->withToken($user->createToken('test')->plainTextToken);
+        $this->postJson(route('api.growhit-game.meetings.close'), $scope)
+            ->assertOk()
+            ->assertJsonPath('can_close', false)
+            ->assertJsonPath('objectives.0', 'Definir fecha');
+        $event->refresh();
+        $this->assertTrue($event->end->equalTo(now()) || $event->end->lte(now()->addSecond()));
+        $this->postJson(route('api.growhit-game.meetings.scheduled'), $scope)
+            ->assertOk()->assertJsonPath('can_close', false);
+        $this->app['auth']->forgetGuards();
+        $this->postJson(route('api.growhit-game.meetings.invitation'), ['invitation' => $invitation])
+            ->assertOk()->assertJsonPath('ends_at', $event->end->toIso8601String());
+        $this->travelTo($event->end->copy()->addHours(3));
+        $this->withToken($user->createToken('later')->plainTextToken);
+        $this->postJson(route('api.growhit-game.meetings.scheduled'), $scope)->assertForbidden();
+    }
+
+    public function test_a_member_without_calendar_update_cannot_close_the_room(): void
+    {
+        $user = $this->calendarUser();
+        $this->enableTeamModules($user->currentTeam, ['meetings']);
+        $room = (string) Str::uuid();
+        $event = CalendarEvent::create([
+            'team_id' => $user->current_team_id, 'start' => now(), 'end' => now()->addHour(),
+            'title' => 'Planificación', 'meeting_objectives' => ['Definir fecha'],
+            'meeting_room' => $room, 'url' => config('calendar.meet_url').'#calendar.'.$room,
+        ]);
+        $employee = User::factory()->create(['current_team_id' => $user->current_team_id]);
+        $employee->assignRole('admin');
+        $user->currentTeam->users()->attach($employee->id, ['role' => 'employee']);
+        $this->withToken($employee->createToken('member')->plainTextToken);
+        $this->postJson(route('api.growhit-game.meetings.close'), [
+            'team_id' => $user->current_team_id, 'user_id' => $employee->id, 'room' => $room,
+        ])->assertForbidden();
+        $this->assertTrue($event->refresh()->end->isFuture());
     }
 
     private function calendarUser(): User

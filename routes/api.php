@@ -920,11 +920,20 @@ Route::middleware('auth.api')->group(function ()
     Route::post('growhit-game/meetings/invitation', [\App\Http\Controllers\Api\GrowhitLiveMeetingController::class, 'invitation'])
         ->withoutMiddleware('auth.api')->middleware('throttle:90,1,meeting-invitation-')
         ->name('api.growhit-game.meetings.invitation');
+    Route::post('growhit-game/meetings/availability', [\App\Http\Controllers\Api\MeetingDeskController::class, 'availability'])
+        ->withoutMiddleware('auth.api')->middleware('throttle:90,1,meeting-availability-')
+        ->name('api.growhit-game.meetings.availability');
+    Route::get('growhit-game/meetings/desk', [\App\Http\Controllers\Api\MeetingDeskController::class, 'show'])
+        ->middleware('throttle:60,1')->name('api.growhit-game.meetings.desk');
+    Route::post('growhit-game/meetings/desk', [\App\Http\Controllers\Api\MeetingDeskController::class, 'store'])
+        ->middleware('throttle:20,1')->name('api.growhit-game.meetings.desk.store');
 
     Route::prefix('growhit-game/meetings')->withoutMiddleware('auth.api')->middleware(['auth:sanctum', 'throttle:growhit-live-meeting'])->group(function ()
     {
         Route::post('scheduled', [\App\Http\Controllers\Api\GrowhitLiveMeetingController::class, 'scheduled'])
             ->name('api.growhit-game.meetings.scheduled');
+        Route::post('close', [\App\Http\Controllers\Api\GrowhitLiveMeetingController::class, 'close'])
+            ->name('api.growhit-game.meetings.close');
         Route::post('live-turn', [\App\Http\Controllers\Api\GrowhitLiveMeetingController::class, 'turn'])
             ->name('api.growhit-game.meetings.live-turn');
         Route::post('live-analysis', [\App\Http\Controllers\Api\GrowhitLiveMeetingController::class, 'analysis'])

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\UpdateContactWeeklyAvailabilityRequest;
 use App\Models\Contact;
 use App\Models\ContactWeeklyAvailability;
 use Carbon\Carbon;
@@ -108,21 +109,10 @@ class CollaboratorAvailabilityController extends Controller
     /**
      * Update weekly availability
      */
-    public function updateWeekly(Request $request, $id)
+    public function updateWeekly(UpdateContactWeeklyAvailabilityRequest $request, $id)
     {
-        $request->validate([
-            'monday' => 'required|boolean',
-            'tuesday' => 'required|boolean',
-            'wednesday' => 'required|boolean',
-            'thursday' => 'required|boolean',
-            'friday' => 'required|boolean',
-            'saturday' => 'required|boolean',
-            'sunday' => 'required|boolean',
-        ]);
-
         $contact = Contact::findOrFail($id);
 
-        // Get or create weekly availability
         $weeklyAvailability = $contact->weeklyAvailability;
         if (! $weeklyAvailability)
         {
@@ -131,15 +121,7 @@ class CollaboratorAvailabilityController extends Controller
             $weeklyAvailability->team_id = auth()->user()->currentTeam->id;
         }
 
-        // Update values
-        $weeklyAvailability->monday = $request->monday;
-        $weeklyAvailability->tuesday = $request->tuesday;
-        $weeklyAvailability->wednesday = $request->wednesday;
-        $weeklyAvailability->thursday = $request->thursday;
-        $weeklyAvailability->friday = $request->friday;
-        $weeklyAvailability->saturday = $request->saturday;
-        $weeklyAvailability->sunday = $request->sunday;
-        $weeklyAvailability->save();
+        $weeklyAvailability->applyWeekly($request->validated());
 
         return response()->json([
             'status' => 'success',

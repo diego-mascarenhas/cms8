@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\GrowhitLiveMeetingRequest;
 use App\Http\Requests\Api\MeetingInvitationRequest;
+use App\Models\CalendarEvent;
 use App\Services\Billing\AiWallet;
 use App\Services\ElevenLabsRealtimeTranscriber;
 use App\Services\GrowhitMeetingAnalysisService;
@@ -28,11 +29,32 @@ class GrowhitLiveMeetingController extends Controller
         $event = $this->meetings->event($request->validated('team_id'), $request->validated('room'));
         $this->authorize('view', $event);
 
-        return response()->json([
-            'room' => $event->meeting_room,
+        return response()->json($this->roomPayload($event, $request->user()->can('update', $event) && $event->end->isFuture()) + [
             'name' => $request->user()->name,
-            'objectives' => $event->meeting_objectives ?? [],
         ])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function close(GrowhitLiveMeetingRequest $request): JsonResponse
+    {
+        $event = $this->meetings->event($request->validated('team_id'), $request->validated('room'));
+        $this->authorize('update', $event);
+        $event = $this->meetings->close($event);
+
+        return response()->json($this->roomPayload($event, false) + [
+            'name' => $request->user()->name,
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    /** @return array{room: string, objectives: list<string>, title: string, ends_at: string, can_close: bool} */
+    private function roomPayload(CalendarEvent $event, bool $canClose): array
+    {
+        return [
+            'room' => $event->meeting_room,
+            'objectives' => $event->meeting_objectives ?? [],
+            'title' => $event->title,
+            'ends_at' => $event->end->toIso8601String(),
+            'can_close' => $canClose,
+        ];
     }
 
     public function turn(

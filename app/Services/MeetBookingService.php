@@ -33,37 +33,47 @@ class MeetBookingService
         $timezone = CalendarEventDateTimeParser::wallClockTimezone();
         $day = Carbon::parse($day->toDateString(), $timezone)->startOfDay();
 
-        if (! $this->dayIsOpen($teamId, $day))
+        $windows = $this->workWindows($teamId, $day);
+        if ($windows === [])
         {
             return [];
         }
 
-        $dayStart = $day->copy()->setTime(self::WORKDAY_START_HOUR, 0);
-        $dayEnd = $day->copy()->setTime(self::WORKDAY_END_HOUR, 0);
         $earliest = Carbon::now($timezone)->addMinutes(self::LEAD_MINUTES);
-        $busy = $this->busyEvents($teamId, $dayStart, $dayEnd);
         $slots = [];
-        $cursor = $dayStart->copy();
+        $seen = [];
 
-        while ($cursor->lt($dayEnd))
+        foreach ($windows as $window)
         {
-            $slotEnd = $cursor->copy()->addMinutes(self::SLOT_MINUTES);
-            if ($slotEnd->gt($dayEnd))
-            {
-                break;
-            }
+            $dayStart = $day->copy()->setTimeFromTimeString($window['starts_at']);
+            $dayEnd = $day->copy()->setTimeFromTimeString($window['ends_at']);
+            $busy = $this->busyEvents($teamId, $dayStart, $dayEnd);
+            $cursor = $dayStart->copy();
 
-            if ($cursor->greaterThanOrEqualTo($earliest) && ! $this->overlaps($cursor, $slotEnd, $busy))
+            while ($cursor->lt($dayEnd))
             {
-                $slots[] = [
-                    'start' => $cursor->format('Y-m-d H:i'),
-                    'end' => $slotEnd->format('Y-m-d H:i'),
-                    'label' => $cursor->format('H:i'),
-                ];
-            }
+                $slotEnd = $cursor->copy()->addMinutes(self::SLOT_MINUTES);
+                if ($slotEnd->gt($dayEnd))
+                {
+                    break;
+                }
 
-            $cursor->addMinutes(self::SLOT_STEP_MINUTES);
+                $label = $cursor->format('H:i');
+                if (! isset($seen[$label]) && $cursor->greaterThanOrEqualTo($earliest) && ! $this->overlaps($cursor, $slotEnd, $busy))
+                {
+                    $seen[$label] = true;
+                    $slots[] = [
+                        'start' => $cursor->format('Y-m-d H:i'),
+                        'end' => $slotEnd->format('Y-m-d H:i'),
+                        'label' => $label,
+                    ];
+                }
+
+                $cursor->addMinutes(self::SLOT_STEP_MINUTES);
+            }
         }
+
+        usort($slots, fn (array $left, array $right): int => strcmp($left['start'], $right['start']));
 
         return $slots;
     }
@@ -179,15 +189,24 @@ class MeetBookingService
         ];
     }
 
-    private function dayIsOpen(int $teamId, CarbonInterface $day): bool
+    /**
+     * @return list<array{starts_at: string, ends_at: string}>
+     */
+    private function workWindows(int $teamId, CarbonInterface $day): array
     {
         $hosts = $this->hosts($teamId);
         if ($hosts->isEmpty())
         {
-            return ! $day->isWeekend();
+            return $day->isWeekend()
+                ? []
+                : [[
+                    'starts_at' => sprintf('%02d:00', self::WORKDAY_START_HOUR),
+                    'ends_at' => sprintf('%02d:00', self::WORKDAY_END_HOUR),
+                ]];
         }
 
         $column = strtolower($day->format('l'));
+        $windows = [];
 
         foreach ($hosts as $host)
         {
@@ -202,11 +221,21 @@ class MeetBookingService
 
             if ($weeklyOpen && ! $absent)
             {
-                return true;
+                $bands = $weekly?->bandsFor($column) ?? [[
+                    'start_time' => sprintf('%02d:00', self::WORKDAY_START_HOUR),
+                    'end_time' => sprintf('%02d:00', self::WORKDAY_END_HOUR),
+                ]];
+                foreach ($bands as $band)
+                {
+                    $windows[] = [
+                        'starts_at' => $band['start_time'],
+                        'ends_at' => $band['end_time'],
+                    ];
+                }
             }
         }
 
-        return false;
+        return $windows;
     }
 
     /**
@@ -221,7 +250,7 @@ class MeetBookingService
             {
                 $query->whereIn('name', ['admin', 'collaborator']);
             })
-            ->with(['weeklyAvailability', 'absences'])
+            ->with(['weeklyAvailability.slots', 'absences'])
             ->get();
     }
 

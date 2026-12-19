@@ -144,6 +144,10 @@ class GrowhitGameApiTest extends TestCase
                 'name' => 'Launch', 'enterprise_id' => $company->id, 'status_id' => 1,
             ]);
             Order::factory()->create($team + ['order_number' => 'P-'.$manager->id, 'contact_id' => $lead->id]);
+            if ($manager->is($owner))
+            {
+                $ownerLeadId = $lead->id;
+            }
         }
 
         Auth::forgetGuards();
@@ -155,7 +159,8 @@ class GrowhitGameApiTest extends TestCase
         $scope = '?gameUser='.$member->id.'&gameTeam='.$owner->current_team_id;
         $this->getJson($base.'leads'.$scope.'&search=Gil')->assertOk()
             ->assertJsonPath('pagination.total', 1)->assertJsonPath('data.0.display_name', 'Ana Gil')
-            ->assertJsonPath('data.0.enterprise', 'Studio')->assertJsonMissingPath('data.0.email');
+            ->assertJsonPath('data.0.enterprise', 'Studio')->assertJsonPath('data.0.id', $ownerLeadId)
+            ->assertJsonMissingPath('data.0.email');
         $this->getJson($base.'sections/opportunities'.$scope)->assertOk()
             ->assertJsonPath('pagination.total', 1)->assertJsonPath('data.0.contact', 'Ana Gil')
             ->assertJsonPath('data.0.responsible', $owner->name);
@@ -741,7 +746,11 @@ class GrowhitGameApiTest extends TestCase
         $owner = $this->manager();
         $peer = $this->teammate($owner);
         $scope = ['teamId' => $owner->current_team_id, 'userId' => $owner->id];
-        $this->patchJson($url, $scope + ['presence' => 'meeting'])->assertUnprocessable();
+        $this->patchJson($url, $scope + ['presence' => 'meeting'])->assertOk()
+            ->assertJsonFragment(['id' => $owner->id, 'presence' => 'meeting']);
+        $this->patchJson($url, $scope + ['presence' => 'office'])->assertOk()
+            ->assertJsonFragment(['id' => $owner->id, 'presence' => 'office']);
+        $this->patchJson($url, $scope + ['presence' => 'desk'])->assertUnprocessable();
         $this->patchJson($url, ['teamId' => 9999, 'presence' => 'office'] + $scope)->assertConflict();
         $this->patchJson($url, ['userId' => $peer->id, 'presence' => 'mobile'] + $scope)->assertConflict();
         $this->patchJson($url, ['presence' => 'mobile'] + $scope)->assertOk()
