@@ -503,7 +503,7 @@ class GrowhitGameController extends Controller
         $user = $request->user();
         $search = $request->string('search')->trim()->limit(120, '')->toString();
         $projects = $this->relevantTeamProjects($user->currentTeam)
-            ->select(['id', 'name', 'price', 'board_id', 'enterprise_id', 'responsible_id', 'status_id'])
+            ->select(['id', 'name', 'price', 'board_id', 'enterprise_id', 'responsible_id', 'status_id', 'created_at'])
             ->with([
                 'client:id,name', 'status:id,name', 'responsible:id,name',
                 'board' => fn ($board) => $board->select('id')->withSum('tasks', 'estimated_hours'),
@@ -521,6 +521,7 @@ class GrowhitGameController extends Controller
                 'client' => $project->client?->only('name'),
                 'status' => $project->status?->only('name'),
                 'responsible' => $project->responsible?->only('name'),
+                'created_at' => $project->created_at?->toIso8601String(),
             ]),
         ]);
     }

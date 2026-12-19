@@ -647,6 +647,7 @@ Route::middleware('auth.api')->group(function ()
     Route::post('contacts/import', [ContactController::class, 'import']);
     Route::post('contacts/{id}/enrich', [ContactController::class, 'enrich'])->whereNumber('id');
     Route::get('contacts/{id}', [ContactController::class, 'show']);
+    Route::put('contacts/{id}', [ContactController::class, 'update'])->whereNumber('id');
 
     // Clients (enterprises) — Assistant plan module "clients"
     Route::get('clients', [ClientController::class, 'index'])->name('api.clients.index');
@@ -963,6 +964,10 @@ Route::middleware('auth.api')->group(function ()
             ->name('api.growhit-game.operations.leads.options');
         Route::post('leads', [ContactController::class, 'store'])
             ->middleware('throttle:12,1')->name('api.growhit-game.operations.leads.store');
+        Route::get('leads/{id}', [ContactController::class, 'show'])->whereNumber('id');
+        Route::put('leads/{id}', [ContactController::class, 'update'])
+            ->middleware('throttle:12,1')->whereNumber('id')
+            ->name('api.growhit-game.operations.leads.update');
         Route::get('sections/opportunities', [\App\Http\Controllers\Api\GrowhitGameController::class, 'opportunities']);
         Route::get('opportunities/{id}', [\App\Http\Controllers\Api\GrowhitCommercialController::class, 'showOpportunity'])->whereNumber('id');
         Route::get('projects', [\App\Http\Controllers\Api\GrowhitGameController::class, 'estimates']);

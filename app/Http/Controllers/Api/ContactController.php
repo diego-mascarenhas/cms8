@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\ImportMailerAudienceCsvRequest;
 use App\Http\Requests\Api\StoreApiContactRequest;
+use App\Http\Requests\Api\UpdateApiContactRequest;
 use App\Models\Category;
 use App\Models\Contact;
 use App\Models\ContactIntent;
@@ -503,6 +504,68 @@ class ContactController extends Controller
                 'error' => 'Error interno del servidor',
             ], 500);
         }
+    }
+
+    public function update(UpdateApiContactRequest $request, string $id): JsonResponse
+    {
+        $user = $request->user();
+        $team = $user?->currentTeam;
+
+        if (! $user || ! $team)
+        {
+            return response()->json([
+                'success' => false,
+                'message' => 'Usuario no tiene equipo asignado',
+            ], 400);
+        }
+
+        $contact = Contact::query()
+            ->where('team_id', $team->id)
+            ->whereKey($id)
+            ->first();
+
+        if (! $contact || ! $user->can('update', $contact))
+        {
+            return response()->json([
+                'success' => false,
+                'message' => 'Contacto no encontrado',
+            ], 404);
+        }
+
+        $validated = $request->validated();
+        $digits = preg_replace('/[^\d]/', '', (string) ($validated['phone'] ?? ''));
+        $phone = is_string($digits) && $digits !== '' ? (int) $digits : null;
+        $email = trim((string) ($validated['email'] ?? ''));
+
+        $contact->fill([
+            'name' => trim((string) $validated['name']),
+            'surname' => trim((string) ($validated['surname'] ?? '')) ?: null,
+            'email' => $email !== '' ? Str::lower($email) : null,
+            'phone' => $phone,
+        ]);
+        if (array_key_exists('country', $validated) && $validated['country'] !== null)
+        {
+            $contact->country = (int) $validated['country'];
+        }
+        $contact->save();
+
+        if (array_key_exists('category_ids', $validated) || array_key_exists('category_id', $validated))
+        {
+            $categoryIds = [];
+            if (isset($validated['category_ids']) && is_array($validated['category_ids']))
+            {
+                $categoryIds = $validated['category_ids'];
+            } elseif (isset($validated['category_id']))
+            {
+                $categoryIds = [$validated['category_id']];
+            }
+            $contact->categories()->sync($this->teamContactCategoryIds((int) $team->id, $categoryIds));
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => app(ContactProfileBuilder::class)->build($contact->fresh()),
+        ]);
     }
 
     public function enrich(Request $request, string $id, ApolloService $apollo, ProspectDirectory $directory, ContactProfileBuilder $profiles): JsonResponse

@@ -50,7 +50,10 @@ class EnsureGrowhitWorkspace
     public function handle(Request $request, Closure $next, string $access = 'manager'): Response
     {
         $user = $request->user();
-        $leadWrite = $access === 'staff' && $request->isMethod('POST') && $request->routeIs('api.growhit-game.operations.leads.store');
+        $leadWrite = $access === 'staff' && (
+            ($request->isMethod('POST') && $request->routeIs('api.growhit-game.operations.leads.store'))
+            || ($request->isMethod('PUT') && $request->routeIs('api.growhit-game.operations.leads.update'))
+        );
         if ($access === 'staff' && ($request->isMethod('GET') || $leadWrite))
         {
             $team = $user->currentTeam;

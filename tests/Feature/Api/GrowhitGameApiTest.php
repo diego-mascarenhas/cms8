@@ -1774,7 +1774,8 @@ class GrowhitGameApiTest extends TestCase
             ->assertJsonMissingPath('finance.accounts')->assertJsonMissingPath('clients.0.email');
         $this->getJson('/api/growhit-game/operations/projects?gameUser='.$user->id.'&gameTeam='.$user->current_team_id)
             ->assertOk()->assertJsonPath('data.data.0.hours', 3.5)
-            ->assertJsonPath('data.data.0.client.name', 'Studio')->assertJsonMissingPath('data.data.0.data');
+            ->assertJsonPath('data.data.0.client.name', 'Studio')->assertJsonMissingPath('data.data.0.data')
+            ->assertJsonPath('data.data.0.created_at', $project->created_at?->toIso8601String());
 
         $url = '/api/growhit-game/assignments';
         $scope = ['teamId' => $user->current_team_id, 'userId' => $user->id, 'confirmed' => true];
