@@ -29,7 +29,7 @@ class GrowhitPresenceRequest extends FormRequest
             'teamId' => ['required', 'integer', 'min:1'],
             'userId' => ['required', 'integer', 'min:1'],
             'presence' => $this->isMethod('PATCH')
-                ? ['required', 'string', 'in:office,mobile,away,unknown']
+                ? ['required', 'string', 'in:office,mobile,away,meeting,unknown']
                 : ['prohibited'],
         ];
     }

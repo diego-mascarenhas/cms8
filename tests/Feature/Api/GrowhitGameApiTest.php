@@ -741,7 +741,11 @@ class GrowhitGameApiTest extends TestCase
         $owner = $this->manager();
         $peer = $this->teammate($owner);
         $scope = ['teamId' => $owner->current_team_id, 'userId' => $owner->id];
-        $this->patchJson($url, $scope + ['presence' => 'meeting'])->assertUnprocessable();
+        $this->patchJson($url, $scope + ['presence' => 'meeting'])->assertOk()
+            ->assertJsonFragment(['id' => $owner->id, 'presence' => 'meeting']);
+        $this->patchJson($url, $scope + ['presence' => 'office'])->assertOk()
+            ->assertJsonFragment(['id' => $owner->id, 'presence' => 'office']);
+        $this->patchJson($url, $scope + ['presence' => 'desk'])->assertUnprocessable();
         $this->patchJson($url, ['teamId' => 9999, 'presence' => 'office'] + $scope)->assertConflict();
         $this->patchJson($url, ['userId' => $peer->id, 'presence' => 'mobile'] + $scope)->assertConflict();
         $this->patchJson($url, ['presence' => 'mobile'] + $scope)->assertOk()
