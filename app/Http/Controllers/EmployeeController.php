@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\DataTables\EmployeeDataTable;
+use App\Http\Requests\UpdateContactWeeklyAvailabilityRequest;
 use App\Models\Contact;
 use App\Models\ContactStatus;
 use App\Models\ContactWeeklyAvailability;
@@ -347,21 +348,10 @@ class EmployeeController extends Controller
         }
     }
 
-    public function updateWeeklyAvailability(Request $request, $id)
+    public function updateWeeklyAvailability(UpdateContactWeeklyAvailabilityRequest $request, $id)
     {
-        $request->validate([
-            'monday' => 'required|boolean',
-            'tuesday' => 'required|boolean',
-            'wednesday' => 'required|boolean',
-            'thursday' => 'required|boolean',
-            'friday' => 'required|boolean',
-            'saturday' => 'required|boolean',
-            'sunday' => 'required|boolean',
-        ]);
-
         $contact = Contact::findOrFail($id);
 
-        // Get or create weekly availability
         $weeklyAvailability = $contact->weeklyAvailability;
         if (! $weeklyAvailability)
         {
@@ -370,15 +360,7 @@ class EmployeeController extends Controller
             $weeklyAvailability->team_id = auth()->user()->currentTeam->id;
         }
 
-        // Update values
-        $weeklyAvailability->monday = $request->monday;
-        $weeklyAvailability->tuesday = $request->tuesday;
-        $weeklyAvailability->wednesday = $request->wednesday;
-        $weeklyAvailability->thursday = $request->thursday;
-        $weeklyAvailability->friday = $request->friday;
-        $weeklyAvailability->saturday = $request->saturday;
-        $weeklyAvailability->sunday = $request->sunday;
-        $weeklyAvailability->save();
+        $weeklyAvailability->applyWeekly($request->validated());
 
         return response()->json([
             'status' => 'success',

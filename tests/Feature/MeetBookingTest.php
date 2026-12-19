@@ -58,6 +58,31 @@ class MeetBookingTest extends TestCase
         $this->assertSame([], $booking->slots($host->team_id, Carbon::parse('2026-10-27')));
     }
 
+    public function test_slots_follow_the_host_weekday_hours(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-10-26 08:00:00', 'Europe/Madrid'));
+        $host = $this->hostContact();
+        $weekly = $host->weeklyAvailability()->create([
+            'team_id' => $host->team_id,
+            'monday' => true,
+            'tuesday' => true,
+            'wednesday' => true,
+            'thursday' => true,
+            'friday' => true,
+            'saturday' => false,
+            'sunday' => false,
+        ]);
+        $weekly->replaceSlots([
+            ['weekday' => 'monday', 'start_time' => '10:00', 'end_time' => '13:00'],
+            ['weekday' => 'monday', 'start_time' => '16:00', 'end_time' => '18:00'],
+        ]);
+
+        $this->assertSame(
+            ['10:00', '11:00', '12:00', '16:00', '17:00'],
+            array_column(app(MeetBookingService::class)->slots($host->team_id, Carbon::parse('2026-10-26')), 'label'),
+        );
+    }
+
     public function test_slots_require_one_hour_of_notice(): void
     {
         Carbon::setTestNow(Carbon::parse('2026-10-26 08:01:00', 'Europe/Madrid'));

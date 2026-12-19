@@ -7,6 +7,7 @@ use App\Mail\MeetingPollMail;
 use App\Models\CalendarEvent;
 use App\Models\Contact;
 use App\Models\ContactStatus;
+use App\Models\ContactWeeklyAvailability;
 use App\Models\Enterprise;
 use App\Models\MeetingPoll;
 use App\Models\MeetingPollGuest;
@@ -31,7 +32,7 @@ class MeetingDeskService
     ) {}
 
     /**
-     * @return array{templates: list<array{key: string, label: string, prompt: string}>, people: list<array{id: string, name: string, email: string, kind: string}>, polls: list<array<string, mixed>>, availability: array{weekdays: array<string, bool>, absences: list<string>}}
+     * @return array{templates: list<array{key: string, label: string, prompt: string}>, people: list<array{id: string, name: string, email: string, kind: string}>, polls: list<array<string, mixed>>, availability: array{weekdays: array<string, bool>, absences: list<string>, slots: list<array{weekday: string, start_time: string, end_time: string}>}}
      */
     public function catalog(Team $team, User $user): array
     {
@@ -130,6 +131,9 @@ class MeetingDeskService
                 {
                     throw ValidationException::withMessages(['slots' => 'La reunión debe durar entre 15 minutos y 4 horas.']);
                 }
+                $wallStart = $start->copy()->timezone(CalendarEventDateTimeParser::wallClockTimezone());
+                $wallEnd = $end->copy()->timezone(CalendarEventDateTimeParser::wallClockTimezone());
+                $this->assertHostAvailable($team, $user, $wallStart, $wallEnd);
                 $poll->slots()->create([
                     'starts_at' => $start,
                     'ends_at' => $end,
@@ -183,7 +187,7 @@ class MeetingDeskService
         {
             throw ValidationException::withMessages(['end' => 'El horario tiene que quedar en el mismo día.']);
         }
-        $this->assertHostAvailable($team, $user, $wallStart);
+        $this->assertHostAvailable($team, $user, $wallStart, $wallEnd);
 
         $room = (string) Str::uuid();
         $objectives = [(string) config('calendar.meeting_templates')[$template]['prompt']];
@@ -582,13 +586,13 @@ class MeetingDeskService
     }
 
     /**
-     * @return array{weekdays: array<string, bool>, absences: list<string>}
+     * @return array{weekdays: array<string, bool>, absences: list<string>, slots: list<array{weekday: string, start_time: string, end_time: string}>}
      */
     private function hostAvailability(Team $team, User $user): array
     {
         $contact = $this->hostContact($team, $user);
         $weekly = $contact?->weeklyAvailability;
-        $days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+        $days = ContactWeeklyAvailability::WEEKDAYS;
         $weekdays = [];
         foreach ($days as $day)
         {
@@ -610,13 +614,33 @@ class MeetingDeskService
                 ->all();
         }
 
+        $slots = [];
+        if ($weekly instanceof ContactWeeklyAvailability)
+        {
+            $slots = $weekly->bands();
+        } else
+        {
+            foreach ($days as $day)
+            {
+                if ($weekdays[$day])
+                {
+                    $slots[] = [
+                        'weekday' => $day,
+                        'start_time' => ContactWeeklyAvailability::DEFAULT_START,
+                        'end_time' => ContactWeeklyAvailability::DEFAULT_END,
+                    ];
+                }
+            }
+        }
+
         return [
             'weekdays' => $weekdays,
             'absences' => $absences,
+            'slots' => $slots,
         ];
     }
 
-    private function assertHostAvailable(Team $team, User $user, Carbon $wallStart): void
+    private function assertHostAvailable(Team $team, User $user, Carbon $wallStart, Carbon $wallEnd): void
     {
         $availability = $this->hostAvailability($team, $user);
         $weekday = strtolower($wallStart->format('l'));
@@ -625,6 +649,16 @@ class MeetingDeskService
         {
             throw ValidationException::withMessages(['start' => 'Ese día no está en tu disponibilidad.']);
         }
+
+        $start = $wallStart->format('H:i');
+        $end = $wallEnd->format('H:i');
+        $covered = collect($availability['slots'])->contains(
+            fn (array $slot): bool => $slot['weekday'] === $weekday && $start >= $slot['start_time'] && $end <= $slot['end_time'],
+        );
+        if (! $covered)
+        {
+            throw ValidationException::withMessages(['start' => 'Ese horario está fuera de tu disponibilidad.']);
+        }
     }
 
     private function hostContact(Team $team, User $user): ?Contact
@@ -632,7 +666,7 @@ class MeetingDeskService
         return Contact::withoutGlobalScopes()
             ->where('team_id', $team->id)
             ->where('user_id', $user->id)
-            ->with(['weeklyAvailability' => fn ($query) => $query->withoutGlobalScope('team')])
+            ->with(['weeklyAvailability' => fn ($query) => $query->withoutGlobalScope('team')->with(['slots' => fn ($slots) => $slots->withoutGlobalScope('team')])])
             ->first();
     }
 

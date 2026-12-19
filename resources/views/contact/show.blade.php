@@ -276,7 +276,13 @@
                             @if (auth()->user()->seesFullContactProfile())
                             <li class="mb-2 pt-1">
                                 <span class="fw-medium me-1">Horarios:</span>
-                                <span>Sin especificar</span>
+                                <span>
+                                    @if (! empty($availabilityCalendar['weeklyAvailability']))
+                                        {{ $availabilityCalendar['weeklyAvailability']->hoursLabel() }}
+                                    @else
+                                        Sin especificar
+                                    @endif
+                                </span>
                             </li>
                             <li class="mb-2 pt-1">
                                 <span class="fw-medium me-1">Fecha de nacimiento:</span>

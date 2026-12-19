@@ -66,6 +66,9 @@ class MeetingDeskTest extends TestCase
             ->assertJsonPath('templates.0.key', 'general')
             ->assertJsonPath('availability.weekdays.monday', true)
             ->assertJsonPath('availability.weekdays.saturday', false)
+            ->assertJsonPath('availability.slots.0.weekday', 'monday')
+            ->assertJsonPath('availability.slots.0.start_time', '09:00')
+            ->assertJsonPath('availability.slots.0.end_time', '18:00')
             ->assertJsonFragment(['email' => 'ana@example.test', 'kind' => 'contact'])
             ->assertJsonMissing(['name' => 'Sin correo']);
     }
@@ -247,7 +250,8 @@ class MeetingDeskTest extends TestCase
 
         $this->getJson(self::DESK.'?'.$this->query($user))
             ->assertOk()
-            ->assertJsonPath('availability.weekdays.tuesday', false);
+            ->assertJsonPath('availability.weekdays.tuesday', false)
+            ->assertJsonFragment(['weekday' => 'monday', 'start_time' => '09:00', 'end_time' => '18:00']);
 
         $this->postJson(self::DESK, $this->scope($user) + [
             'action' => 'book',
@@ -309,6 +313,47 @@ class MeetingDeskTest extends TestCase
             'participants' => ['c:'.$guest->id],
             'start' => '2026-12-21 10:00:00',
             'end' => '2026-12-21 11:00:00',
+        ])->assertUnprocessable()->assertJsonValidationErrors('start');
+    }
+
+    public function test_booking_rejects_a_time_outside_the_host_hours(): void
+    {
+        $this->travelTo('2026-12-21 08:00:00');
+        $user = $this->manager();
+        $host = $this->contact($user, 'Anfitrion', 'host@example.test');
+        $host->forceFill(['user_id' => $user->id])->save();
+        $weekly = $host->weeklyAvailability()->create([
+            'team_id' => $host->team_id,
+            'monday' => true,
+            'tuesday' => true,
+            'wednesday' => true,
+            'thursday' => true,
+            'friday' => true,
+            'saturday' => false,
+            'sunday' => false,
+        ]);
+        $weekly->replaceSlots([
+            ['weekday' => 'monday', 'start_time' => '10:00', 'end_time' => '13:00'],
+            ['weekday' => 'monday', 'start_time' => '18:00', 'end_time' => '20:00'],
+        ]);
+        $guest = $this->contact($user, 'Ana', 'ana@example.test');
+
+        $this->postJson(self::DESK, $this->scope($user) + [
+            'action' => 'book',
+            'title' => 'Revisión de precios',
+            'template' => 'estimate',
+            'participants' => ['c:'.$guest->id],
+            'start' => '2026-12-21 09:00:00',
+            'end' => '2026-12-21 10:00:00',
+        ])->assertUnprocessable()->assertJsonValidationErrors('start');
+
+        $this->postJson(self::DESK, $this->scope($user) + [
+            'action' => 'book',
+            'title' => 'Revisión de precios',
+            'template' => 'estimate',
+            'participants' => ['c:'.$guest->id],
+            'start' => '2026-12-21 14:00:00',
+            'end' => '2026-12-21 15:00:00',
         ])->assertUnprocessable()->assertJsonValidationErrors('start');
     }
 
