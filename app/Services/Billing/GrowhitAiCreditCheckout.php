@@ -7,6 +7,42 @@ class GrowhitAiCreditCheckout
     public const PURPOSE = 'growhit_ai_credits';
 
     /**
+     * @return array<int, int>
+     */
+    public static function packs(): array
+    {
+        $packs = [];
+        foreach (config('services.stripe.growhit_credits.packs', []) as $credits => $cents)
+        {
+            $packs[(int) $credits] = (int) $cents;
+        }
+
+        return $packs;
+    }
+
+    public static function cents(int $credits): ?int
+    {
+        return self::packs()[$credits] ?? null;
+    }
+
+    /**
+     * @return list<array{credits: int, usd: float}>
+     */
+    public static function catalog(): array
+    {
+        $catalog = [];
+        foreach (self::packs() as $credits => $cents)
+        {
+            $catalog[] = [
+                'credits' => $credits,
+                'usd' => $cents / 100,
+            ];
+        }
+
+        return $catalog;
+    }
+
+    /**
      * @param  array<string, mixed>  $payload
      */
     public function handle(array $payload): void
@@ -32,9 +68,11 @@ class GrowhitAiCreditCheckout
             return;
         }
 
-        $credits = $session['amount_total'] ?? null;
+        $credits = (int) ($metadata['credits'] ?? 0);
+        $cents = self::cents($credits);
         $sessionId = $session['id'] ?? null;
-        abort_unless(in_array($credits, config('services.stripe.growhit_credits.packs'), true)
+        abort_unless($cents !== null
+            && (int) ($session['amount_total'] ?? 0) === $cents
             && ($metadata['credits'] ?? null) === (string) $credits
             && $this->validId($metadata['team_id'] ?? null)
             && $this->validId($metadata['user_id'] ?? null)

@@ -4,7 +4,9 @@ namespace App\Services\Business;
 
 use App\Jobs\LoadTeamBusinessInsightsJob;
 use App\Models\Country;
+use App\Models\Prompt;
 use App\Models\Team;
+use App\Services\AssistantChatService;
 use App\Support\AiTasks;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
@@ -77,6 +79,7 @@ class BusinessProfileService
         $payload = array_merge($fields, [
             'configured' => trim((string) ($config['business_name'] ?? '')) !== '',
             'summary' => isset($config['_summary']) && is_string($config['_summary']) ? $config['_summary'] : null,
+            'strategy_analysis' => isset($config['_strategy_analysis']) && is_string($config['_strategy_analysis']) ? $config['_strategy_analysis'] : null,
             'insights' => is_array($insights) ? $insights : null,
             'insights_loading' => is_string($requestedAt) && $requestedAt !== '' && ! is_array($insights),
             'insights_phase' => isset($config['_insights_phase']) && is_string($config['_insights_phase'])
@@ -371,6 +374,76 @@ class BusinessProfileService
         }
 
         return $this->storeSummary($team, $summary);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function generateStrategyAnalysis(Team $team): array
+    {
+        $config = $this->decode($team);
+        $challenge = trim((string) ($config['business_challenge'] ?? ''));
+        if ($challenge === '')
+        {
+            throw ValidationException::withMessages([
+                'business_challenge' => [__('Describí el desafío para analizar los 12 pasos.')],
+            ]);
+        }
+
+        $lines = ['Datos del negocio:'];
+        foreach ([
+            'Nombre' => $config['business_name'] ?? null,
+            'Rubro/Sector' => $config['business_industry'] ?? null,
+            'Eslogan' => $config['business_tagline'] ?? null,
+            'Descripción' => $config['business_description'] ?? null,
+            'Página web' => $config['business_website'] ?? null,
+            'Ubicación' => $config['business_location'] ?? $config['city'] ?? null,
+        ] as $label => $value)
+        {
+            $text = trim((string) $value);
+            if ($text !== '')
+            {
+                $lines[] = '- '.$label.': '.$text;
+            }
+        }
+
+        $userMessage = "Problemática actual del negocio:\n\n".$challenge."\n\n---\n\n".implode("\n", $lines);
+        $promptKey = Prompt::findByRoutingKey('landing', (int) $team->id) ? 'landing' : (Prompt::findByRoutingKey('contacts:landing', (int) $team->id) ? 'contacts:landing' : null);
+
+        try
+        {
+            if ($promptKey !== null)
+            {
+                $result = app(AssistantChatService::class)->run($userMessage, (int) $team->id, null, null, false, $promptKey);
+                $analysis = trim((string) ($result['response'] ?? ''));
+            } else
+            {
+                $agent = agent(
+                    instructions: 'Eres un asesor de HUMANO Labs. Lista los 12 pasos del Análisis de la Estrategia marcando cada uno con exactamente un ✓ o un ✗. No uses la expresión Strategic Growth Framework.',
+                    messages: [],
+                    tools: [],
+                );
+                $response = $agent->prompt($userMessage, [], AiTasks::provider('summary'), AiTasks::model('summary'));
+                $analysis = trim((string) ($response->text ?? ''));
+            }
+        } catch (\Throwable $exception)
+        {
+            Log::error('BusinessProfileService strategy analysis failed', [
+                'error' => $exception->getMessage(),
+            ]);
+
+            throw new RuntimeException(__('No se pudo analizar los 12 pasos. Probá de nuevo.'), 0, $exception);
+        }
+
+        if ($analysis === '')
+        {
+            throw new RuntimeException(__('La IA no devolvió el análisis de los 12 pasos. Probá de nuevo.'));
+        }
+
+        $config['_strategy_analysis'] = $analysis;
+        $this->persist($team, $config);
+
+        return $this->payload($team->fresh());
     }
 
     public function promptAppendix(Team $team): string

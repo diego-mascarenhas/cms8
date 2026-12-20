@@ -3,16 +3,27 @@
 namespace Tests\Feature;
 
 use App\Models\Category;
+use App\Models\Currency;
 use App\Models\Enterprise;
+use App\Models\EnterpriseBillingAddress;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
+use App\Models\InvoiceSync;
 use App\Models\Module;
+use App\Models\Payment;
+use App\Models\PaymentAccount;
+use App\Models\PaymentType;
 use App\Models\User;
 use Carbon\Carbon;
+use Database\Seeders\CurrencySeeder;
 use Database\Seeders\EnterpriseStatusSeeder;
+use Database\Seeders\EnterpriseTaxStatusTypeSeeder;
 use Database\Seeders\EnterpriseTypeSeeder;
 use Database\Seeders\InvoiceTypeSeeder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -24,12 +35,19 @@ class FinanceDashboardProjectionTest extends TestCase
     {
         parent::setUp();
         $this->seed([
+            CurrencySeeder::class,
             EnterpriseTypeSeeder::class,
             EnterpriseStatusSeeder::class,
+            EnterpriseTaxStatusTypeSeeder::class,
             InvoiceTypeSeeder::class,
         ]);
 
         Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'web']);
+
+        Http::fake([
+            'api.bcra.gob.ar/*' => Http::response(['status' => 500], 500),
+            'api.frankfurter.dev/*' => Http::response(['message' => 'unavailable'], 500),
+        ]);
     }
 
     public function test_projection_page_requires_authentication(): void
@@ -177,5 +195,153 @@ class FinanceDashboardProjectionTest extends TestCase
             ->assertOk()
             ->assertSee('Acme SL')
             ->assertSee('1.200', false);
+    }
+
+    public function test_projection_page_eager_loads_invoice_book_relations_once(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create();
+        $user->assignRole('admin');
+        $team = $user->ownedTeams()->first();
+        $user->forceFill(['current_team_id' => $team->id])->save();
+
+        $enterprise = Enterprise::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => 'Acme SL',
+            'type_id' => 1,
+            'status_id' => 1,
+            'country' => 'ES',
+        ]);
+
+        $billing = EnterpriseBillingAddress::query()->create([
+            'enterprise_id' => $enterprise->id,
+            'name' => 'Acme SL',
+            'tax_status_type_id' => 1,
+            'identification_number' => 'B12345678',
+            'country' => 'ES',
+            'status' => 1,
+        ]);
+
+        $currencyId = Currency::query()->where('code', 'EUR')->value('id');
+        $account = PaymentAccount::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'code' => 'bank-eur',
+            'name' => 'Cuenta EUR',
+            'symbol' => '€',
+            'currency_id' => $currencyId,
+            'status' => 1,
+        ]);
+        $paymentType = PaymentType::query()->create([
+            'name' => 'Transferencia',
+        ]);
+
+        $year = (int) Carbon::now()->year;
+
+        foreach (['S-301', 'S-302', 'S-303'] as $index => $number)
+        {
+            $invoice = Invoice::withoutGlobalScopes()->create([
+                'team_id' => $team->id,
+                'enterprise_id' => $enterprise->id,
+                'billing_id' => $billing->id,
+                'currency_id' => $currencyId,
+                'type_id' => 1,
+                'operation' => $index === 2 ? 'buy' : 'sell',
+                'number' => $number,
+                'date' => Carbon::create($year, 3, 10 + $index)->toDateString(),
+                'due_date' => Carbon::create($year, 3, 25)->toDateString(),
+                'gross_amount' => 100,
+                'discount' => 0,
+                'total_amount' => 121,
+                'balance' => 0,
+                'status' => 2,
+                'source_provider' => 'stripe',
+                'source_reference_id' => 'in_'.$number,
+            ]);
+
+            InvoiceItem::query()->create([
+                'invoice_id' => $invoice->id,
+                'description' => 'Line '.$number,
+                'quantity' => 1,
+                'unit_price' => 100,
+                'discount' => 0,
+                'tax_percentage' => 21,
+            ]);
+
+            InvoiceSync::query()->create([
+                'team_id' => $team->id,
+                'provider' => 'stripe',
+                'external_id' => 'in_'.$number,
+                'number' => $number,
+                'status' => 'paid',
+                'currency' => 'eur',
+                'total' => 121,
+                'tax' => 21,
+                'customer_name' => 'Acme SL',
+            ]);
+
+            Payment::withoutGlobalScopes()->create([
+                'team_id' => $team->id,
+                'enterprise_id' => $enterprise->id,
+                'invoice_id' => $invoice->id,
+                'transaction_type' => $index === 2 ? 'expense' : 'income',
+                'date' => Carbon::create($year, 3, 12)->toDateString(),
+                'account_id' => $account->id,
+                'type_id' => $paymentType->id,
+                'amount' => 121,
+                'status' => 2,
+            ]);
+        }
+
+        Invoice::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'enterprise_id' => $enterprise->id,
+            'billing_id' => $billing->id,
+            'currency_id' => $currencyId,
+            'type_id' => 1,
+            'operation' => 'sell',
+            'number' => 'S-PRIOR',
+            'date' => Carbon::create($year - 1, 6, 10)->toDateString(),
+            'due_date' => Carbon::create($year - 1, 6, 25)->toDateString(),
+            'gross_amount' => 80,
+            'discount' => 0,
+            'total_amount' => 80,
+            'balance' => 0,
+            'status' => 2,
+        ]);
+
+        $sql = [];
+        DB::listen(function ($query) use (&$sql): void
+        {
+            $sql[] = $query->sql;
+        });
+
+        Model::preventLazyLoading();
+
+        try
+        {
+            $this->actingAs($user)
+                ->get(route('finance-dashboard.projection', ['year' => $year]))
+                ->assertOk()
+                ->assertSee(__('Financial projection report'), false);
+        } finally
+        {
+            Model::preventLazyLoading(false);
+        }
+
+        $bookInvoiceLoads = collect($sql)->filter(
+            fn (string $statement): bool => str_contains($statement, 'from "invoices"')
+                && str_contains($statement, '"status" !=')
+                && str_contains($statement, '"date"'),
+        )->count();
+        $itemLoads = collect($sql)->filter(
+            fn (string $statement): bool => str_contains($statement, 'from "invoice_items"')
+                && str_contains($statement, 'invoice_id'),
+        )->count();
+        $syncLoads = collect($sql)->filter(
+            fn (string $statement): bool => str_contains($statement, 'from "invoice_syncs"'),
+        )->count();
+
+        $this->assertSame(1, $bookInvoiceLoads);
+        $this->assertLessThanOrEqual(2, $itemLoads);
+        $this->assertLessThanOrEqual(4, $syncLoads);
     }
 }

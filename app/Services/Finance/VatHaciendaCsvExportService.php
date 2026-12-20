@@ -6,9 +6,10 @@ use App\Models\ExchangeRate;
 use App\Models\Invoice;
 use App\Models\InvoiceSync;
 use App\Models\Team;
+use App\Services\Currency\MissingExchangeRateFiller;
 use Carbon\Carbon;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Client\Response as HttpClientResponse;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -23,10 +24,27 @@ class VatHaciendaCsvExportService
         private readonly VatReportingService $vatReportingService,
         private readonly PaymentReportingCurrencyService $paymentReportingCurrencyService,
         private readonly StripeInvoicePdfRefresher $stripeInvoicePdfRefresher,
+        private readonly MissingExchangeRateFiller $missingExchangeRateFiller,
     ) {}
 
     /** @var array<int, string|null> */
     private array $shareHashes = [];
+
+    /** @var array<int, array{from: string, to: string, invoices: Collection<int, Invoice>}> */
+    private array $bookInvoiceCache = [];
+
+    /** @var array<string, Collection<int, InvoiceSync>> */
+    private array $unlinkedStripeSyncCache = [];
+
+    /**
+     * Load accountant-book invoices once for a date span reused by every book.
+     */
+    public function preloadBookInvoices(int $teamId, Carbon $from, Carbon $to): void
+    {
+        $this->bookInvoices($teamId, $from, $to);
+        $this->unlinkedStripeSyncs($teamId, $from, $to, 'invoices');
+        $this->unlinkedStripeSyncs($teamId, $from, $to, 'credit_notes');
+    }
 
     public function download(
         string $operation,
@@ -436,17 +454,29 @@ class VatHaciendaCsvExportService
     }
 
     /**
-     * @return Builder<Invoice>
+     * @return Collection<int, Invoice>
      */
-    private function scopedInvoices(
-        int $teamId,
-        string $operation,
-        Carbon $from,
-        Carbon $to,
-        string $documentScope,
-    ): Builder {
-        $query = $this->vatReportingService
-            ->invoicesForPeriod($teamId, $operation, $from, $to)
+    private function bookInvoices(int $teamId, Carbon $from, Carbon $to): Collection
+    {
+        $fromDate = $from->toDateString();
+        $toDate = $to->toDateString();
+        $cached = $this->bookInvoiceCache[$teamId] ?? null;
+
+        if ($cached !== null && $cached['from'] <= $fromDate && $cached['to'] >= $toDate)
+        {
+            return $cached['invoices'];
+        }
+
+        $loadFrom = $cached !== null ? min($cached['from'], $fromDate) : $fromDate;
+        $loadTo = $cached !== null ? max($cached['to'], $toDate) : $toDate;
+
+        $invoices = Invoice::query()
+            ->withoutGlobalScopes()
+            ->where('team_id', $teamId)
+            ->whereNull('deleted_at')
+            ->where('status', '!=', 9)
+            ->whereDate('date', '>=', $loadFrom)
+            ->whereDate('date', '<=', $loadTo)
             ->with([
                 'items',
                 'currency',
@@ -457,32 +487,32 @@ class VatHaciendaCsvExportService
                 'enterprise.enterpriseBillingAddresses',
                 'billingAddress',
                 'stripeInvoiceSync',
-                'payments' => function ($payments)
+                'payments' => function ($payments): void
                 {
                     $payments->withoutGlobalScopes()->select(['id', 'invoice_id', 'remarks']);
                 },
-            ]);
+            ])
+            ->orderBy('date')
+            ->orderBy('number')
+            ->orderBy('id')
+            ->get();
 
-        if ($documentScope === 'credit_notes')
-        {
-            $query->where(function ($creditNotes)
-            {
-                $creditNotes->whereIn('status', [4, 6])
-                    ->orWhere('type_id', 2)
-                    ->orWhere('source_reference_id', 'like', 'cn_%');
-            });
-        } else
-        {
-            $query->whereNotIn('status', [4, 6])
-                ->where('type_id', '!=', 2)
-                ->where(function ($regular)
-                {
-                    $regular->whereNull('source_reference_id')
-                        ->orWhere('source_reference_id', 'not like', 'cn_%');
-                });
-        }
+        $this->bookInvoiceCache[$teamId] = [
+            'from' => $loadFrom,
+            'to' => $loadTo,
+            'invoices' => $invoices,
+        ];
 
-        return $query;
+        return $invoices;
+    }
+
+    private function invoiceMatchesDocumentScope(Invoice $invoice, string $documentScope): bool
+    {
+        $isCreditNote = in_array((int) $invoice->status, [4, 6], true)
+            || (int) $invoice->type_id === 2
+            || str_starts_with((string) $invoice->source_reference_id, 'cn_');
+
+        return $documentScope === 'credit_notes' ? $isCreditNote : ! $isCreditNote;
     }
 
     private function renderCsv(
@@ -515,11 +545,28 @@ class VatHaciendaCsvExportService
     ): array {
         $entries = [];
 
-        $invoices = $this->scopedInvoices($teamId, $operation, $from, $to, $documentScope)
-            ->orderBy('date')
-            ->orderBy('number')
-            ->orderBy('id')
-            ->get();
+        $fromDate = $from->toDateString();
+        $toDate = $to->toDateString();
+        $invoices = $this->bookInvoices($teamId, $from, $to)
+            ->filter(function (Invoice $invoice) use ($operation, $documentScope, $fromDate, $toDate): bool
+            {
+                if ((string) $invoice->operation !== $operation)
+                {
+                    return false;
+                }
+
+                if (! $this->invoiceMatchesDocumentScope($invoice, $documentScope))
+                {
+                    return false;
+                }
+
+                $invoiceDate = $invoice->date ? Carbon::parse($invoice->date)->toDateString() : null;
+
+                return $invoiceDate !== null && $invoiceDate >= $fromDate && $invoiceDate <= $toDate;
+            })
+            ->values();
+
+        $this->ensureBookRates($invoices, $from, $to, $targetCurrency);
 
         foreach ($invoices as $invoice)
         {
@@ -534,7 +581,10 @@ class VatHaciendaCsvExportService
 
         if ($operation === 'sell')
         {
-            foreach ($this->unlinkedStripeSyncs($teamId, $from, $to, $documentScope) as $sync)
+            $syncs = $this->unlinkedStripeSyncs($teamId, $from, $to, $documentScope);
+            $this->ensureStripeSyncRates($syncs, $from, $to, $targetCurrency);
+
+            foreach ($syncs as $sync)
             {
                 [$row, $converted, $sort] = $this->rowForStripeSync($sync, $targetCurrency);
                 $entries[] = [
@@ -559,21 +609,29 @@ class VatHaciendaCsvExportService
      */
     private function unlinkedStripeSyncs(int $teamId, Carbon $from, Carbon $to, string $documentScope): array
     {
-        $syncs = InvoiceSync::query()
-            ->where('team_id', $teamId)
-            ->where('provider', 'stripe')
-            ->where('external_id', 'like', $documentScope === 'credit_notes' ? 'cn_%' : 'in_%')
-            ->where('status', '!=', 'draft')
-            ->whereNotExists(function ($sub): void
-            {
-                $sub->from('invoices')
-                    ->whereColumn('invoices.source_reference_id', 'invoice_syncs.external_id')
-                    ->whereColumn('invoices.team_id', 'invoice_syncs.team_id')
-                    ->where('invoices.source_provider', 'stripe')
-                    ->whereNull('invoices.deleted_at');
-            })
-            ->orderBy('id')
-            ->get();
+        $cacheKey = $teamId.'|'.$documentScope;
+        $syncs = $this->unlinkedStripeSyncCache[$cacheKey] ?? null;
+
+        if ($syncs === null)
+        {
+            $syncs = InvoiceSync::query()
+                ->where('team_id', $teamId)
+                ->where('provider', 'stripe')
+                ->where('external_id', 'like', $documentScope === 'credit_notes' ? 'cn_%' : 'in_%')
+                ->where('status', '!=', 'draft')
+                ->whereNotExists(function ($sub): void
+                {
+                    $sub->from('invoices')
+                        ->whereColumn('invoices.source_reference_id', 'invoice_syncs.external_id')
+                        ->whereColumn('invoices.team_id', 'invoice_syncs.team_id')
+                        ->where('invoices.source_provider', 'stripe')
+                        ->whereNull('invoices.deleted_at');
+                })
+                ->orderBy('id')
+                ->get();
+
+            $this->unlinkedStripeSyncCache[$cacheKey] = $syncs;
+        }
 
         $matched = [];
 
@@ -699,6 +757,40 @@ class VatHaciendaCsvExportService
         $syncTotal = abs((float) ($invoice->stripeInvoiceSync?->total ?? 0));
 
         return $syncTotal > 0.009 && abs((float) $invoice->total_amount) <= 0.009;
+    }
+
+    /**
+     * @param  Collection<int, Invoice>  $invoices
+     */
+    private function ensureBookRates(Collection $invoices, Carbon $from, Carbon $to, string $targetCurrency): void
+    {
+        $currencies = $invoices
+            ->map(fn (Invoice $invoice): string => strtoupper((string) $invoice->currency_code))
+            ->filter()
+            ->unique()
+            ->values();
+
+        foreach ($currencies as $currency)
+        {
+            $this->missingExchangeRateFiller->ensure($currency, $targetCurrency, $from, $to);
+        }
+    }
+
+    /**
+     * @param  list<InvoiceSync>  $syncs
+     */
+    private function ensureStripeSyncRates(array $syncs, Carbon $from, Carbon $to, string $targetCurrency): void
+    {
+        $currencies = collect($syncs)
+            ->map(fn (InvoiceSync $sync): string => strtoupper((string) $sync->currency))
+            ->filter()
+            ->unique()
+            ->values();
+
+        foreach ($currencies as $currency)
+        {
+            $this->missingExchangeRateFiller->ensure($currency, $targetCurrency, $from, $to);
+        }
     }
 
     /**

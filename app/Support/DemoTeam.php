@@ -10,6 +10,8 @@ class DemoTeam
 {
     public const TEAM_NAME = 'Demo';
 
+    public const DEFAULT_CURRENCY = 'USD';
+
     /** @var list<string> */
     public const ADMIN_EMAILS = [
         'admin@humano.app',

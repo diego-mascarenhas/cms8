@@ -75,6 +75,7 @@ use App\Http\Controllers\Api\SiteAssistantInboxController;
 use App\Http\Controllers\Api\SiteAssistantProjectPlanController;
 use App\Http\Controllers\Api\SiteAssistantPromptController;
 use App\Http\Controllers\Api\SoftwareController;
+use App\Http\Controllers\Api\StrategyController as ApiStrategyController;
 use App\Http\Controllers\Api\SubscriptionController as ApiSubscriptionController;
 use App\Http\Controllers\Api\TaskController;
 use App\Http\Controllers\Api\TeamAssistantController;
@@ -326,6 +327,14 @@ Route::middleware('auth.api')->group(function ()
     Route::post('team/business-profile/assets', [BusinessProfileController::class, 'storeAsset'])->name('api.team.business-profile.assets.store');
     Route::delete('team/business-profile/assets', [BusinessProfileController::class, 'destroyAsset'])->name('api.team.business-profile.assets.destroy');
     Route::post('team/business-profile/summary', [BusinessProfileController::class, 'generateSummary'])->name('api.team.business-profile.summary');
+    Route::post('team/business-profile/strategy-analysis', [BusinessProfileController::class, 'generateStrategyAnalysis'])->name('api.team.business-profile.strategy-analysis');
+    Route::get('strategy', [ApiStrategyController::class, 'show'])->name('api.strategy.show');
+    Route::get('strategy/level/{level}', [ApiStrategyController::class, 'level'])->whereNumber('level')->name('api.strategy.level');
+    Route::put('strategy', [ApiStrategyController::class, 'update'])->name('api.strategy.update');
+    Route::post('strategy/advance', [ApiStrategyController::class, 'advance'])->name('api.strategy.advance');
+    Route::post('strategy/suggest', [ApiStrategyController::class, 'suggest'])->name('api.strategy.suggest');
+    Route::get('strategy/cmo-status', [ApiStrategyController::class, 'cmoStatus'])->name('api.strategy.cmo-status');
+    Route::post('strategy/cmo-brief', [ApiStrategyController::class, 'storeCmoBrief'])->name('api.strategy.cmo-brief');
     Route::post('team/business-profile/insights', [BusinessProfileController::class, 'queueInsights'])->name('api.team.business-profile.insights');
     Route::get('assistant/subscription', [AssistantSubscriptionController::class, 'show'])->name('api.assistant.subscription.show');
     Route::post('assistant/subscription/cancel', [AssistantSubscriptionController::class, 'cancel'])->name('api.assistant.subscription.cancel');
@@ -647,6 +656,7 @@ Route::middleware('auth.api')->group(function ()
     Route::post('contacts/import', [ContactController::class, 'import']);
     Route::post('contacts/{id}/enrich', [ContactController::class, 'enrich'])->whereNumber('id');
     Route::get('contacts/{id}', [ContactController::class, 'show']);
+    Route::put('contacts/{id}', [ContactController::class, 'update'])->whereNumber('id');
 
     // Clients (enterprises) — Assistant plan module "clients"
     Route::get('clients', [ClientController::class, 'index'])->name('api.clients.index');
@@ -902,6 +912,10 @@ Route::middleware('auth.api')->group(function ()
         ->middleware('throttle:30,1')->name('api.growhit-game.assignments');
     Route::post('growhit-game/invite-teammate', [\App\Http\Controllers\Api\GrowhitGameController::class, 'inviteTeammate'])
         ->middleware('throttle:6,1')->name('api.growhit-game.invite-teammate');
+    Route::post('growhit-game/people', [\App\Http\Controllers\Api\GrowhitGameController::class, 'updateMember'])
+        ->middleware('throttle:30,1')->name('api.growhit-game.people');
+    Route::post('growhit-game/people/remove', [\App\Http\Controllers\Api\GrowhitGameController::class, 'removeMember'])
+        ->middleware('throttle:12,1')->name('api.growhit-game.people.remove');
     Route::get('growhit-game/agents', \App\Http\Controllers\Api\GrowhitAgentController::class)
         ->name('api.growhit-game.agents');
     Route::post('growhit-game/agents', \App\Http\Controllers\Api\GrowhitAgentController::class)
@@ -959,9 +973,41 @@ Route::middleware('auth.api')->group(function ()
     Route::prefix('growhit-game/operations')->middleware(\App\Http\Middleware\EnsureGrowhitWorkspace::class.':staff')->group(function ()
     {
         Route::get('leads', [\App\Http\Controllers\Api\GrowhitGameController::class, 'leads']);
+        Route::get('leads/options', [ContactController::class, 'leadOptions'])
+            ->name('api.growhit-game.operations.leads.options');
+        Route::post('leads', [ContactController::class, 'store'])
+            ->middleware('throttle:12,1')->name('api.growhit-game.operations.leads.store');
+        Route::get('leads/{id}', [ContactController::class, 'show'])->whereNumber('id');
+        Route::put('leads/{id}', [ContactController::class, 'update'])
+            ->middleware('throttle:12,1')->whereNumber('id')
+            ->name('api.growhit-game.operations.leads.update');
         Route::get('sections/opportunities', [\App\Http\Controllers\Api\GrowhitGameController::class, 'opportunities']);
+        Route::get('opportunities/{id}', [\App\Http\Controllers\Api\GrowhitCommercialController::class, 'showOpportunity'])->whereNumber('id');
         Route::get('projects', [\App\Http\Controllers\Api\GrowhitGameController::class, 'estimates']);
+        Route::get('projects/{id}', [\App\Http\Controllers\Api\GrowhitCommercialController::class, 'showProject'])->whereNumber('id');
+        Route::get('projects/{id}/collaborators', [\App\Http\Controllers\Api\GrowhitCommercialController::class, 'collaborators'])->whereNumber('id');
         Route::get('orders', [\App\Http\Controllers\Api\GrowhitGameController::class, 'orders']);
+        Route::get('orders/from-brief/status', [\App\Http\Controllers\Api\GrowhitCommercialController::class, 'orderBriefStatus']);
+        Route::get('orders/{id}', [\App\Http\Controllers\Api\GrowhitCommercialController::class, 'showOrder'])->whereNumber('id');
+        Route::get('shop/lookups', [\App\Http\Controllers\Api\GrowhitCommercialController::class, 'shopLookups']);
+        Route::get('supplier-price-lists', [\App\Http\Controllers\Api\GrowhitCommercialController::class, 'supplierLists']);
+        Route::get('supplier-price-lists/preview/status', [\App\Http\Controllers\Api\GrowhitCommercialController::class, 'previewSupplierListStatus']);
+    });
+
+    Route::prefix('growhit-game/operations')->middleware(\App\Http\Middleware\EnsureGrowhitWorkspace::class)->group(function ()
+    {
+        Route::post('projects/from-brief', [\App\Http\Controllers\Api\GrowhitCommercialController::class, 'storeProjectFromBrief']);
+        Route::put('projects/{id}', [\App\Http\Controllers\Api\GrowhitCommercialController::class, 'updateProject'])->whereNumber('id');
+        Route::post('projects/{id}/generate-budget', [\App\Http\Controllers\Api\GrowhitCommercialController::class, 'generateProjectBudget'])->whereNumber('id');
+        Route::post('projects/{id}/authorize-budget', [\App\Http\Controllers\Api\GrowhitCommercialController::class, 'authorizeProjectBudget'])->whereNumber('id');
+        Route::post('projects/{id}/collaborators', [\App\Http\Controllers\Api\GrowhitCommercialController::class, 'assignCollaborators'])->whereNumber('id');
+        Route::post('opportunities/{id}/budget', [\App\Http\Controllers\Api\GrowhitCommercialController::class, 'budgetFromOpportunity'])->whereNumber('id');
+        Route::post('orders', [\App\Http\Controllers\Api\GrowhitCommercialController::class, 'storeOrder']);
+        Route::post('orders/from-brief', [\App\Http\Controllers\Api\GrowhitCommercialController::class, 'storeOrderFromBrief']);
+        Route::post('orders/brief-from-document', [\App\Http\Controllers\Api\GrowhitCommercialController::class, 'orderBriefFromDocument']);
+        Route::put('orders/{id}', [\App\Http\Controllers\Api\GrowhitCommercialController::class, 'updateOrder'])->whereNumber('id');
+        Route::post('supplier-price-lists/preview', [\App\Http\Controllers\Api\GrowhitCommercialController::class, 'previewSupplierList']);
+        Route::post('supplier-price-lists/confirm', [\App\Http\Controllers\Api\GrowhitCommercialController::class, 'confirmSupplierList']);
     });
 
     Route::prefix('growhit-game/operations')->middleware(\App\Http\Middleware\EnsureGrowhitWorkspace::class)->group(function ()

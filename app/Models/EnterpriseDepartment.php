@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\GrowhitDepartmentKey;
+use App\Support\DemoTeam;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -42,8 +43,18 @@ class EnterpriseDepartment extends Model
     {
         $query->where(function (Builder|QueryBuilder $departments): void
         {
+            $user = auth()->user();
+            $team = $user?->currentTeam;
+
+            if (DemoTeam::isDemoTeam($team))
+            {
+                $departments->where('enterprise_departments.team_id', $team->id);
+
+                return;
+            }
+
             $departments->whereNull('enterprise_departments.team_id');
-            if ($teamId = auth()->user()?->current_team_id)
+            if ($teamId = $user?->current_team_id)
             {
                 $departments->orWhere('enterprise_departments.team_id', $teamId);
             }

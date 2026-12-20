@@ -97,56 +97,6 @@
         <p class="text-muted w-100 mt-2">Los días marcados en <strong class="text-danger">rojo</strong> indican que <strong class="text-danger">NO</strong> está disponible ese día de la semana.</p>
     </div>
 
-    @php
-        $clockOptions = array_combine(
-            \App\Models\ContactWeeklyAvailability::clockTimes(),
-            \App\Models\ContactWeeklyAvailability::clockTimes(),
-        );
-        $weeklyAvailability->loadMissing('slots');
-    @endphp
-    <h6 class="mb-3">Franjas horarias</h6>
-    <p class="text-muted mb-3">Cada día disponible puede tener varias franjas. Por ejemplo 09:00–13:00 y 18:00–20:00.</p>
-    <div class="availability-slots mb-4">
-        @foreach (\App\Models\ContactWeeklyAvailability::WEEKDAYS as $weekday)
-            @php
-                $daySlots = $weeklyAvailability->slotsFor($weekday);
-            @endphp
-            <div class="availability-day-slots mb-3" data-day="{{ $weekday }}" @if (! $weeklyAvailability->{$weekday}) hidden @endif>
-                <div class="d-flex align-items-center justify-content-between mb-2">
-                    <strong>{{ \App\Models\ContactWeeklyAvailability::weekdayLabel($weekday) }}</strong>
-                    <button type="button" class="btn btn-sm btn-outline-primary availability-add-slot">Agregar franja</button>
-                </div>
-                <div class="availability-day-slot-list">
-                    @foreach ($daySlots as $index => $slot)
-                        <div class="row g-2 align-items-end availability-slot mb-2">
-                            <div class="col-md-5">
-                                <x-input-select
-                                    id="availability-slot-{{ $weekday }}-{{ $index }}-start"
-                                    label="Desde"
-                                    :options="$clockOptions"
-                                    :value="$slot->clockStart()"
-                                    :allow-clear="false"
-                                />
-                            </div>
-                            <div class="col-md-5">
-                                <x-input-select
-                                    id="availability-slot-{{ $weekday }}-{{ $index }}-end"
-                                    label="Hasta"
-                                    :options="$clockOptions"
-                                    :value="$slot->clockEnd()"
-                                    :allow-clear="false"
-                                />
-                            </div>
-                            <div class="col-md-2">
-                                <button type="button" class="btn btn-outline-danger w-100 availability-remove-slot">Quitar</button>
-                            </div>
-                        </div>
-                    @endforeach
-                </div>
-            </div>
-        @endforeach
-    </div>
-
     <h6 class="mb-3">Fechas específicas de no disponibilidad</h6>
     <p class="text-muted mb-4">Selecciona los días específicos en los que no estará disponible.</p>
 
@@ -207,6 +157,60 @@
                 </div>
             </div>
         @endforeach
+    </div>
+
+    @php
+        $clockOptions = array_combine(
+            \App\Models\ContactWeeklyAvailability::clockTimes(),
+            \App\Models\ContactWeeklyAvailability::clockTimes(),
+        );
+        $weeklyAvailability->loadMissing('slots');
+    @endphp
+    <h6 class="mb-3">Franjas horarias</h6>
+    <p class="text-muted mb-3">Cada día disponible puede tener varias franjas. Por ejemplo 09:00–13:00 y 18:00–20:00.</p>
+    <div class="availability-slots mb-4">
+        <div class="row">
+            @foreach (\App\Models\ContactWeeklyAvailability::WEEKDAYS as $weekday)
+                @php
+                    $daySlots = $weeklyAvailability->slotsFor($weekday);
+                @endphp
+                <div class="col-12 mb-3 availability-day-slots" data-day="{{ $weekday }}" @if (! $weeklyAvailability->{$weekday}) hidden @endif>
+                    <div class="card">
+                        <div class="card-header d-flex align-items-center justify-content-between">
+                            <h6 class="mb-0">{{ \App\Models\ContactWeeklyAvailability::weekdayLabel($weekday) }}</h6>
+                            <button type="button" class="btn btn-sm btn-outline-primary availability-add-slot"><i class="ti ti-plus me-1"></i>Agregar franja</button>
+                        </div>
+                        <div class="card-body availability-day-slot-list">
+                            @foreach ($daySlots as $index => $slot)
+                                <div class="row g-2 align-items-end availability-slot mb-2">
+                                    <div class="col-md-5">
+                                        <x-input-select
+                                            id="availability-slot-{{ $weekday }}-{{ $index }}-start"
+                                            label="Desde"
+                                            :options="$clockOptions"
+                                            :value="$slot->clockStart()"
+                                            :allow-clear="false"
+                                        />
+                                    </div>
+                                    <div class="col-md-5">
+                                        <x-input-select
+                                            id="availability-slot-{{ $weekday }}-{{ $index }}-end"
+                                            label="Hasta"
+                                            :options="$clockOptions"
+                                            :value="$slot->clockEnd()"
+                                            :allow-clear="false"
+                                        />
+                                    </div>
+                                    <div class="col-md-2">
+                                        <button type="button" class="btn btn-outline-danger w-100 availability-remove-slot"><i class="ti ti-trash me-1"></i>Quitar</button>
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                </div>
+            @endforeach
+        </div>
     </div>
 </div>
 
@@ -332,7 +336,7 @@ document.addEventListener('DOMContentLoaded', function() {
         row.className = 'row g-2 align-items-end availability-slot mb-2';
         row.innerHTML = '<div class="col-md-5"><div class="form-group"><label class="form-label" for="availability-slot-' + index + '-start">Desde</label><select id="availability-slot-' + index + '-start" class="form-control select2 availability-slot-start">' + clockOptionsHtml(start) + '</select></div></div>'
             + '<div class="col-md-5"><div class="form-group"><label class="form-label" for="availability-slot-' + index + '-end">Hasta</label><select id="availability-slot-' + index + '-end" class="form-control select2 availability-slot-end">' + clockOptionsHtml(end) + '</select></div></div>'
-            + '<div class="col-md-2"><button type="button" class="btn btn-outline-danger w-100 availability-remove-slot">Quitar</button></div>';
+            + '<div class="col-md-2"><button type="button" class="btn btn-outline-danger w-100 availability-remove-slot"><i class="ti ti-trash me-1"></i>Quitar</button></div>';
         dayBlock.querySelector('.availability-day-slot-list').appendChild(row);
         initHourSelects();
         bindSlotEvents(row);

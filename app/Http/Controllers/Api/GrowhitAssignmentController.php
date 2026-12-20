@@ -31,14 +31,20 @@ class GrowhitAssignmentController extends Controller
         return $team->getConnection()->transaction(function () use ($request, $team, $game): JsonResponse
         {
             Team::query()->whereKey($team->id)->lockForUpdate()->firstOrFail();
-            $member = AssignableTeamUsers::forTeam($team)->firstWhere('id', $request->integer('responsibleId'));
-            abort_unless($member, 403);
-            if (in_array($request->validated('action'), ['position', 'replace'], true))
+            if ($request->validated('action') === 'move')
             {
-                $this->position($request, $team, $member);
+                $this->move($request, $team);
             } else
             {
-                $this->task($request, $team, $member);
+                $member = AssignableTeamUsers::forTeam($team)->firstWhere('id', $request->integer('responsibleId'));
+                abort_unless($member, 403);
+                if (in_array($request->validated('action'), ['position', 'replace'], true))
+                {
+                    $this->position($request, $team, $member);
+                } else
+                {
+                    $this->task($request, $team, $member);
+                }
             }
 
             return $game->show($request);
@@ -69,6 +75,33 @@ class GrowhitAssignmentController extends Controller
             'name' => $title, 'description' => $title, 'responsible_id' => $member->id,
             'time_allocation' => $request->validated('hours').' h semanales',
             'order' => (int) $positions->max('order') + 1,
+        ]);
+    }
+
+    private function move(GrowhitAssignmentRequest $request, Team $team): void
+    {
+        $enabled = $this->departments->catalog($team)->keys();
+        $position = EnterpriseOrganization::query()->where('team_id', $team->id)->whereIn('department_id', $enabled)
+            ->lockForUpdate()->findOrFail($request->integer('recordId'));
+        $this->authorize('update', $position->department);
+        $current = $position->responsible_id === null ? null : (int) $position->responsible_id;
+        $previous = $request->filled('previousId') ? $request->integer('previousId') : null;
+        abort_unless($current === $previous, 409);
+        $department = EnterpriseDepartment::query()->whereKey($enabled)->findOrFail($request->integer('departmentId'));
+        $this->authorize('update', $department);
+        abort_if((int) $position->department_id === (int) $department->id, 409);
+        if ($position->responsible_id)
+        {
+            abort_if(EnterpriseOrganization::query()->where('team_id', $team->id)
+                ->where('department_id', $department->id)
+                ->where('responsible_id', $position->responsible_id)
+                ->where('name', $position->name)
+                ->exists(), 409);
+        }
+        $position->update([
+            'department_id' => $department->id,
+            'order' => (int) EnterpriseOrganization::query()->where('team_id', $team->id)
+                ->where('department_id', $department->id)->max('order') + 1,
         ]);
     }
 

@@ -116,6 +116,7 @@ class ContactListApiTest extends TestCase
             ->assertJsonPath('show_list60', false);
 
         $this->assertStringStartsWith('data:image/svg+xml', (string) $filtered->json('data.data.0.avatar_url'));
+        $filtered->assertJsonPath('data.data.0.whatsapp_avatar_url', null);
 
         $this->withHeader('Authorization', 'Bearer '.$token)
             ->getJson('/api/contacts/filters')

@@ -21,7 +21,7 @@ class GrowhitCreditController extends Controller
             'canPurchase' => $user->canManageTeam($user->currentTeam)
                 && filled(config('services.stripe.secret'))
                 && filled(config('cashier.webhook.secret')),
-            'packs' => config('services.stripe.growhit_credits.packs'),
+            'packs' => GrowhitAiCreditCheckout::catalog(),
         ])->header('Cache-Control', 'private, no-store');
     }
 
@@ -31,6 +31,8 @@ class GrowhitCreditController extends Controller
         $game = $request->string('frontend_url')->toString();
         $sessions = app(SessionService::class, ['client' => new StripeClient($this->stripeKey())]);
         $credits = $request->integer('credits');
+        $cents = GrowhitAiCreditCheckout::cents($credits);
+        abort_unless($cents !== null, 422);
 
         try
         {
@@ -50,7 +52,7 @@ class GrowhitCreditController extends Controller
                     'quantity' => 1,
                     'price_data' => [
                         'currency' => 'usd',
-                        'unit_amount' => $credits,
+                        'unit_amount' => $cents,
                         'product_data' => ['name' => "Growhit · {$credits} AI credits"],
                     ],
                 ]],

@@ -299,6 +299,11 @@ class InvoiceAnalyticsServiceTest extends TestCase
         $team = $user->ownedTeams()->first();
         $team->setSetting('finance_reporting_currency', 'USD', ['group' => 'finance']);
 
+        Http::fake([
+            'api.bcra.gob.ar/*' => Http::response(['status' => 500], 500),
+            'api.frankfurter.dev/*' => Http::response(['message' => 'unavailable'], 500),
+        ]);
+
         $enterprise = Enterprise::withoutGlobalScopes()->create([
             'team_id' => $team->id,
             'name' => 'Acme SL',

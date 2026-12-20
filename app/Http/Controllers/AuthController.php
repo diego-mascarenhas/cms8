@@ -856,6 +856,7 @@ class AuthController extends Controller
 
             // Log the user in using the session guard
             auth()->login($user, true);
+            \App\Support\DemoVisitor::clear(request());
 
             // Ensure a current team is bound before the dashboard request.
             // Users with null current_team_id otherwise hit 500 until a later request.
@@ -941,6 +942,7 @@ class AuthController extends Controller
         auth()->login($user, true);
         $user->forceFill(['current_team_id' => $team->id])->save();
         request()->session()->regenerate();
+        \App\Support\DemoVisitor::start(request());
 
         if ($user->hasRole('admin'))
         {

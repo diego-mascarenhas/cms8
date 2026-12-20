@@ -18,7 +18,7 @@ class ContactProfileBuilder
      */
     public function build(Contact $contact): array
     {
-        $contact->loadMissing(['status', 'responsible', 'currentEnterprise', 'person.enrichments', 'categories', 'team', 'currentSentiment.sentiment']);
+        $contact->loadMissing(['status', 'responsible', 'currentEnterprise', 'person.enrichments', 'categories', 'team', 'currentSentiment.sentiment', 'currentSentiment.intent']);
         $country = $contact->country()->first();
         $payload = $this->apolloPayload($contact);
         $organization = $this->organization($contact, $payload);
@@ -27,6 +27,7 @@ class ContactProfileBuilder
         $email = trim((string) $contact->email);
         $access = app(InboxContactAccessService::class)->presentForContact($contact->team, $contact);
         $sentiment = $contact->currentSentiment?->sentiment;
+        $intent = $contact->currentSentiment?->intent;
 
         return [
             'id' => $contact->id,
@@ -35,6 +36,8 @@ class ContactProfileBuilder
             'email' => $contact->email,
             'phone' => $contact->phone,
             'avatar_url' => $contact->avatarUrl(120),
+            'whatsapp_avatar_url' => $contact->whatsAppPhotoUrl(),
+            'country' => $contact->country ? (int) $contact->country : null,
             'role' => $title !== '' ? $title : null,
             'title' => $title !== '' ? $title : null,
             'organization' => $organization !== '' && strcasecmp($organization, $enterpriseName) !== 0 ? $organization : null,
@@ -65,6 +68,11 @@ class ContactProfileBuilder
                 'id' => $sentiment->id,
                 'name' => $sentiment->name,
                 'emoji' => $sentiment->emoji,
+            ] : null,
+            'intent' => $intent ? [
+                'id' => $intent->id,
+                'name' => $intent->displayName(),
+                'emoji' => $intent->emoji,
             ] : null,
             'activity' => $this->activity($contact),
             'email_present' => $email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL),

@@ -16,6 +16,8 @@ class FortifyLoginResponse implements LoginResponseContract
             return new JsonResponse(['two_factor' => false]);
         }
 
+        \App\Support\DemoVisitor::clear($request);
+
         $default = Fortify::redirects('login');
         $intended = session()->pull('url.intended', $default);
         $target = AuthIntendedUrlGuard::sanitizeIntendedUrl($intended, $default);

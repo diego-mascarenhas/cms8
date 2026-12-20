@@ -8,6 +8,7 @@ use App\Models\ExchangeRate;
 use App\Models\Payment;
 use App\Models\PaymentAccount;
 use App\Models\Team;
+use App\Support\DemoTeam;
 use App\Support\StripeInvoiceMetrics;
 use Carbon\Carbon;
 use Closure;
@@ -29,6 +30,11 @@ class PaymentReportingCurrencyService
         if ($configured !== '')
         {
             return $configured;
+        }
+
+        if (DemoTeam::isDemoTeam($teamModel))
+        {
+            return DemoTeam::DEFAULT_CURRENCY;
         }
 
         return strtoupper((string) config('verifactu.default_currency', 'EUR'));

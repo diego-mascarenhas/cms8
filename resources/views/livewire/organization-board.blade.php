@@ -24,13 +24,15 @@
         @include('organization.partials.people', ['catalog' => $catalog])
     @endif
 
+    @include('organization.partials.office-floor', ['office' => $office ?? ['people' => []]])
+
     @foreach ($departmentPostits as $department)
         <div class="card mb-4" wire:key="department-{{ $department['id'] }}" id="department-{{ \Illuminate\Support\Str::slug($department['name']) }}">
             <div class="card-header">
                 <h5 class="card-title mb-0">{{ $department['name'] }}</h5>
             </div>
             <div class="card-body">
-                <div class="d-flex flex-wrap organization-postits-container" id="department-postits-{{ $department['id'] }}" data-department-id="{{ $department['id'] }}">
+                <div class="d-flex flex-wrap organization-postits-container{{ !empty($demoVisitor) ? ' demo-visitor-locked' : '' }}" id="department-postits-{{ $department['id'] }}" data-department-id="{{ $department['id'] }}">
                     @foreach ($department['postits'] as $postit)
                         <div class="post-it organization-post-it" style="background-color: {{ $postit['color'] }};" data-id="{{ $postit['id'] }}" wire:key="postit-{{ $postit['id'] }}">
                             <div class="post-it-header">{{ $postit['header'] }}</div>

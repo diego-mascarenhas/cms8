@@ -16,6 +16,7 @@ use App\Models\Team;
 use App\Services\AssistantChatService;
 use App\Services\AstralChartService;
 use App\Services\DefaultAssistantFlowPromptsService;
+use App\Services\Finance\PaymentReportingCurrencyService;
 use App\Services\Fiscal\Cuentica\CuenticaClientFactory;
 use App\Services\Fiscal\Exceptions\FiscalExportException;
 use App\Services\TeamSiteAssistantPromptService;
@@ -984,10 +985,8 @@ class TeamSettingController extends Controller
                         'label' => __('Reporting currency'),
                         'type' => 'select',
                         'options' => [],
-                        'value' => strtoupper((string) $team->getSetting(
-                            'finance_reporting_currency',
-                            config('verifactu.default_currency', 'EUR'),
-                        )),
+                        'value' => app(PaymentReportingCurrencyService::class)
+                            ->reportingCurrencyForTeam($team),
                         'is_encrypted' => false,
                         'help' => __('Income, expense and finance dashboards convert approved payments to this currency using system exchange rates.'),
                     ],

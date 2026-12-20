@@ -18,7 +18,13 @@ return [
         'key' => env('STRIPE_KEY'),
         'secret' => env('STRIPE_SECRET'),
         'growhit_credits' => [
-            'packs' => [500, 1000, 2500, 5000],
+            // Additional credits => USD cents. More expensive than billed consumption (100 credits = 1 USD).
+            'packs' => [
+                2000 => 2500,
+                4200 => 5000,
+                9000 => 10000,
+                24000 => 25000,
+            ],
             // Free monthly bonus floor in credits (100 credits = 1 USD). Per-team values can only raise it.
             'monthly_free' => (int) env('AI_WALLET_MONTHLY_FREE', 500),
         ],

@@ -283,6 +283,31 @@ class Contact extends Model implements HasMedia
     }
 
     /**
+     * WhatsApp profile photo stored for this phone, if we already have one.
+     */
+    public function whatsAppPhotoUrl(): ?string
+    {
+        $teamId = (int) ($this->team_id ?? 0);
+        if ($teamId < 1)
+        {
+            return null;
+        }
+
+        $store = app(WhatsAppProfilePhotoStore::class);
+        foreach ($this->whatsAppDigitCandidates() as $phone)
+        {
+            if (! $store->exists($teamId, $phone))
+            {
+                continue;
+            }
+
+            return asset('storage/'.$store->relativePath($teamId, $phone));
+        }
+
+        return null;
+    }
+
+    /**
      * Digits used to match a stored WhatsApp profile photo.
      */
     public function whatsAppDigits(): string
