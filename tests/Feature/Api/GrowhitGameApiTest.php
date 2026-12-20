@@ -1311,6 +1311,14 @@ class GrowhitGameApiTest extends TestCase
         $this->postJson($url, $task)->assertOk()->assertJsonPath('tasks.0.responsible_id', $person->id)
             ->assertJsonPath('tasks.0.standalone', true)->assertJsonPath('tasks.0.status', 'TO_DO');
         $this->postJson($url, ['responsibleId' => $owner->id] + $task)->assertOk();
+        $technical = EnterpriseDepartment::query()->create(['name' => 'Tecnica', 'color' => '#64dec4']);
+        $move = $scope + ['action' => 'move', 'recordId' => $id, 'previousId' => $owner->id, 'departmentId' => $technical->id];
+        $this->postJson($url, ['departmentId' => $department->id] + $move)->assertConflict();
+        $this->postJson($url, ['previousId' => $person->id] + $move)->assertConflict();
+        $moved = collect($this->postJson($url, $move)->assertOk()->json('processes'))->firstWhere('id', $id);
+        $this->assertSame($technical->id, $moved['department_id']);
+        $this->assertSame($owner->id, $moved['responsible_id']);
+        $this->postJson($url, $move)->assertConflict();
         $chat = '/api/growhit-game/chat';
         $this->postJson($chat, $scope + ['peerId' => $person->id, 'text' => 'Hi'])->assertOk();
         Auth::forgetGuards();
