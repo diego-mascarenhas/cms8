@@ -912,6 +912,10 @@ Route::middleware('auth.api')->group(function ()
         ->middleware('throttle:30,1')->name('api.growhit-game.assignments');
     Route::post('growhit-game/invite-teammate', [\App\Http\Controllers\Api\GrowhitGameController::class, 'inviteTeammate'])
         ->middleware('throttle:6,1')->name('api.growhit-game.invite-teammate');
+    Route::post('growhit-game/people', [\App\Http\Controllers\Api\GrowhitGameController::class, 'updateMember'])
+        ->middleware('throttle:30,1')->name('api.growhit-game.people');
+    Route::post('growhit-game/people/remove', [\App\Http\Controllers\Api\GrowhitGameController::class, 'removeMember'])
+        ->middleware('throttle:12,1')->name('api.growhit-game.people.remove');
     Route::get('growhit-game/agents', \App\Http\Controllers\Api\GrowhitAgentController::class)
         ->name('api.growhit-game.agents');
     Route::post('growhit-game/agents', \App\Http\Controllers\Api\GrowhitAgentController::class)

@@ -7,6 +7,7 @@ use App\Http\Middleware\EnsureGrowhitWorkspace;
 use App\Http\Requests\Api\GrowhitChatRequest;
 use App\Http\Requests\Api\GrowhitDepartmentRequest;
 use App\Http\Requests\Api\GrowhitTeammateInviteRequest;
+use App\Http\Requests\Api\GrowhitTeamMemberRequest;
 use App\Http\Requests\Api\SaveGrowhitSimulationRequest;
 use App\Http\Requests\Api\UpdateGrowhitTaskStatusRequest;
 use App\Models\Contact;
@@ -32,6 +33,7 @@ use App\Services\GrowhitPlayerRegistration;
 use App\Services\PaidAds\PaidAdCampaignApiService;
 use App\Services\TeamSnapshotService;
 use App\Support\AssignableTeamUsers;
+use App\Support\JetstreamTeamRoleSynchronizer;
 use App\Support\SearchNormalizer;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -42,6 +44,7 @@ class GrowhitGameController extends Controller
     public function __construct(
         private readonly TeamSnapshotService $snapshots,
         private readonly GrowhitDepartmentService $departments,
+        private readonly JetstreamTeamRoleSynchronizer $roleSynchronizer,
     ) {}
 
     public function inviteTeammate(GrowhitTeammateInviteRequest $request, GrowhitPlayerRegistration $players): JsonResponse
@@ -60,6 +63,44 @@ class GrowhitGameController extends Controller
         );
 
         return response()->json(['success' => true], 202);
+    }
+
+    public function updateMember(GrowhitTeamMemberRequest $request): JsonResponse
+    {
+        $user = $request->user();
+        $team = EnsureGrowhitWorkspace::activeTeam($user);
+        abort_unless($request->integer('teamId') === (int) $team->id && $request->integer('userId') === (int) $user->id, 409);
+
+        $member = $this->managedMember($team, $request->integer('memberId'));
+        abort_if((int) $member->id === (int) $team->user_id, 422, 'No se puede cambiar el rol del dueño del equipo.');
+
+        $role = $request->validated('role');
+        $member->teams()->updateExistingPivot($team->id, ['role' => $role]);
+        $this->roleSynchronizer->sync($member->fresh(), $role);
+        $this->forgetTeamMembers($request, $team);
+
+        return $this->show($request);
+    }
+
+    public function removeMember(GrowhitTeamMemberRequest $request): JsonResponse
+    {
+        $user = $request->user();
+        $team = EnsureGrowhitWorkspace::activeTeam($user);
+        abort_unless($request->integer('teamId') === (int) $team->id && $request->integer('userId') === (int) $user->id, 409);
+
+        $member = $this->managedMember($team, $request->integer('memberId'));
+        abort_if((int) $member->id === (int) $user->id, 422, 'No podés quitarte a vos mismo.');
+        abort_if((int) $member->id === (int) $team->user_id, 422, 'No se puede quitar al dueño del equipo.');
+
+        return $team->getConnection()->transaction(function () use ($request, $team, $member): JsonResponse
+        {
+            Team::query()->whereKey($team->id)->lockForUpdate()->firstOrFail();
+            $member->teams()->detach($team->id);
+            $this->roleSynchronizer->syncFromRemainingMemberships($member->fresh(), $team);
+            $this->forgetTeamMembers($request, $team);
+
+            return $this->show($request);
+        });
     }
 
     public function show(Request $request): JsonResponse
@@ -145,6 +186,23 @@ class GrowhitGameController extends Controller
             'saved' => $saved?->payload,
             'revision' => $saved?->id ?? 0,
         ])->header('Cache-Control', 'private, no-store');
+    }
+
+    private function managedMember(Team $team, int $memberId): User
+    {
+        $member = AssignableTeamUsers::forTeam($team)->firstWhere('id', $memberId);
+        abort_unless($member instanceof User, 404, 'Esa persona no pertenece a este equipo.');
+        abort_if(($member->membership->role ?? null) === 'client', 422, 'Ese usuario es cliente de este equipo.');
+
+        return $member;
+    }
+
+    private function forgetTeamMembers(Request $request, Team $team): void
+    {
+        $team->unsetRelation('users');
+        $team->unsetRelation('owner');
+        $request->user()?->unsetRelation('currentTeam');
+        $request->user()?->unsetRelation('teams');
     }
 
     public function saveDepartment(GrowhitDepartmentRequest $request): JsonResponse
