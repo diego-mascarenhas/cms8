@@ -6,7 +6,10 @@ use App\Http\Controllers\Api\Concerns\ChecksTeamModule;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\SuggestStrategyFieldRequest;
 use App\Http\Requests\UpdateStrategyRequest;
+use App\Models\Payment;
 use App\Models\Team;
+use App\Services\CmoBriefLauncher;
+use App\Services\Marketing\CmoBriefService;
 use App\Services\StrategyFieldSuggestionService;
 use App\Services\WeeklyWorkPlanService;
 use Illuminate\Http\JsonResponse;
@@ -19,6 +22,8 @@ class StrategyController extends Controller
     public function __construct(
         private readonly WeeklyWorkPlanService $plans,
         private readonly StrategyFieldSuggestionService $suggestions,
+        private readonly CmoBriefService $cmoBriefs,
+        private readonly CmoBriefLauncher $cmoBriefLauncher,
     ) {}
 
     public function show(Request $request): JsonResponse
@@ -103,6 +108,60 @@ class StrategyController extends Controller
         return response()->json([
             'success' => true,
             'data' => $this->board($request, $team->fresh()),
+        ]);
+    }
+
+    public function cmoStatus(Request $request): JsonResponse
+    {
+        $this->authorize('viewAny', Payment::class);
+
+        $team = $this->teamOrError($request);
+        if ($team instanceof JsonResponse)
+        {
+            return $team;
+        }
+
+        $year = (int) $request->query('year', now()->year);
+        $year = $year > 0 ? $year : (int) now()->year;
+        $analysis = $this->cmoBriefs->storedAnalysis($team, $year);
+        $ready = is_array($analysis) && CmoBriefService::hasStoredSections($analysis);
+
+        return response()->json([
+            'success' => true,
+            'year' => $year,
+            'run' => $this->cmoBriefs->runStatus($team, $year),
+            'analysis' => $analysis,
+            'mix' => $this->cmoBriefs->mixChart($team, $year),
+            'canvas' => $ready ? $this->cmoBriefs->businessCanvas($team, $year) : null,
+            'value' => $ready ? $this->cmoBriefs->valueCanvas($team, $year) : null,
+            'empathy' => $ready ? $this->cmoBriefs->empathyCanvas($team, $year) : null,
+        ]);
+    }
+
+    public function storeCmoBrief(Request $request): JsonResponse
+    {
+        $this->authorize('viewAny', Payment::class);
+
+        $team = $this->teamOrError($request);
+        if ($team instanceof JsonResponse)
+        {
+            return $team;
+        }
+
+        $year = (int) $request->input('year', now()->year);
+        $year = $year > 0 ? $year : (int) now()->year;
+        $started = $this->cmoBriefs->begin($team, $year);
+
+        if ($started)
+        {
+            $this->cmoBriefLauncher->start($team->id, $year);
+        }
+
+        return response()->json([
+            'success' => true,
+            'started' => $started,
+            'year' => $year,
+            'run' => $this->cmoBriefs->runStatus($team, $year),
         ]);
     }
 

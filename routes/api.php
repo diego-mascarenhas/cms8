@@ -333,6 +333,8 @@ Route::middleware('auth.api')->group(function ()
     Route::put('strategy', [ApiStrategyController::class, 'update'])->name('api.strategy.update');
     Route::post('strategy/advance', [ApiStrategyController::class, 'advance'])->name('api.strategy.advance');
     Route::post('strategy/suggest', [ApiStrategyController::class, 'suggest'])->name('api.strategy.suggest');
+    Route::get('strategy/cmo-status', [ApiStrategyController::class, 'cmoStatus'])->name('api.strategy.cmo-status');
+    Route::post('strategy/cmo-brief', [ApiStrategyController::class, 'storeCmoBrief'])->name('api.strategy.cmo-brief');
     Route::post('team/business-profile/insights', [BusinessProfileController::class, 'queueInsights'])->name('api.team.business-profile.insights');
     Route::get('assistant/subscription', [AssistantSubscriptionController::class, 'show'])->name('api.assistant.subscription.show');
     Route::post('assistant/subscription/cancel', [AssistantSubscriptionController::class, 'cancel'])->name('api.assistant.subscription.cancel');
