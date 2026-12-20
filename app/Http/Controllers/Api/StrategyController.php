@@ -125,18 +125,12 @@ class StrategyController extends Controller
 
         $year = (int) $request->query('year', now()->year);
         $year = $year > 0 ? $year : (int) now()->year;
-        $analysis = $this->cmoBriefs->storedAnalysis($team, $year);
-        $ready = is_array($analysis) && CmoBriefService::hasStoredSections($analysis);
 
         return response()->json([
             'success' => true,
             'year' => $year,
             'run' => $this->cmoBriefs->runStatus($team, $year),
-            'analysis' => $analysis,
-            'mix' => $this->cmoBriefs->mixChart($team, $year),
-            'canvas' => $ready ? $this->cmoBriefs->businessCanvas($team, $year) : null,
-            'value' => $ready ? $this->cmoBriefs->valueCanvas($team, $year) : null,
-            'empathy' => $ready ? $this->cmoBriefs->empathyCanvas($team, $year) : null,
+            'analysis' => $this->cmoBriefs->storedAnalysis($team, $year),
             'analytics' => $this->analytics->forTeam($team),
         ]);
     }

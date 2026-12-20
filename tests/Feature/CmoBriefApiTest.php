@@ -57,7 +57,8 @@ class CmoBriefApiTest extends TestCase
             ->assertJsonPath('run.state', 'running')
             ->assertJsonPath('analysis', null)
             ->assertJsonPath('analytics', null)
-            ->assertJsonStructure(['mix' => ['income', 'margin_percent', 'products', 'repeat_clients', 'single_clients']]);
+            ->assertJsonMissingPath('mix')
+            ->assertJsonMissingPath('canvas');
 
         $team->setSetting('marketing_cmo_brief_'.$year, [
             'situation' => 'Cartera B2B en España.',
@@ -92,7 +93,7 @@ class CmoBriefApiTest extends TestCase
             ->assertJsonPath('analysis.brief', 'Resumen CMO de prueba')
             ->assertJsonPath('analysis.dafo.fortalezas', 'Clientes que repiten')
             ->assertJsonPath('analysis.icp', 'Empresas en España.')
-            ->assertJsonPath('canvas.partners.0', __('app.cmo_bmc_no_partners'));
+            ->assertJsonMissingPath('canvas');
 
         $this->assertSame('done', app(CmoBriefService::class)->runStatus($team->fresh(), $year)['state']);
     }
