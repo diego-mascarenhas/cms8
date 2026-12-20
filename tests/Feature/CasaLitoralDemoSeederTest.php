@@ -15,6 +15,8 @@ use App\Models\EnterpriseOrganization;
 use App\Models\Fare;
 use App\Models\Invoice;
 use App\Models\Message;
+use App\Models\Opportunity;
+use App\Models\OpportunityStage;
 use App\Models\Order;
 use App\Models\PaymentAccount;
 use App\Models\Product;
@@ -38,7 +40,6 @@ use Database\Seeders\InvoiceTypeSeeder;
 use Database\Seeders\LanguageSeeder;
 use Database\Seeders\List60StatusesSeeder;
 use Database\Seeders\ModuleSeeder;
-use Database\Seeders\OpportunityStageSeeder;
 use Database\Seeders\PaymentTypeSeeder;
 use Database\Seeders\ProjectStatusSeeder;
 use Database\Seeders\SourceSeeder;
@@ -71,7 +72,6 @@ class CasaLitoralDemoSeederTest extends TestCase
             EnterpriseTaxStatusTypeSeeder::class,
             EnterpriseDepartmentSeeder::class,
             InvoiceTypeSeeder::class,
-            OpportunityStageSeeder::class,
             TaskStatusSeeder::class,
             ProjectStatusSeeder::class,
         ]);
@@ -97,6 +97,8 @@ class CasaLitoralDemoSeederTest extends TestCase
             'status_id' => 1,
             'creator_id' => $owner->id,
         ]);
+
+        $this->assertSame(0, OpportunityStage::query()->count());
 
         $this->seed(CasaLitoralDemoSeeder::class);
 
@@ -156,6 +158,13 @@ class CasaLitoralDemoSeederTest extends TestCase
         );
         $this->assertGreaterThanOrEqual(18, EnterpriseOrganization::query()->where('team_id', $team->id)->count());
         $this->assertGreaterThanOrEqual(5, Ticket::withoutGlobalScopes()->where('team_id', $team->id)->count());
+        $this->assertTrue(OpportunityStage::query()->where('slug', 'proposal')->exists());
+        $this->assertTrue(OpportunityStage::query()->where('slug', 'negotiation')->exists());
+        $this->assertSame(2, Opportunity::withoutGlobalScopes()->where('team_id', $team->id)->count());
+        $this->assertSame(
+            0,
+            Opportunity::withoutGlobalScopes()->where('team_id', $team->id)->whereNull('opportunity_stage_id')->count(),
+        );
         $this->assertGreaterThanOrEqual(40, Order::withoutGlobalScopes()->where('team_id', $team->id)->count());
         $this->assertTrue(
             Order::withoutGlobalScopes()->where('team_id', $team->id)->where('notes', 'Presupuesto corporativo')->exists(),
