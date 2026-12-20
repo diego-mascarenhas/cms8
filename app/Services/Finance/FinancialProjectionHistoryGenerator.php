@@ -4,6 +4,7 @@ namespace App\Services\Finance;
 
 use App\Enums\TransactionType;
 use App\Models\Category;
+use App\Models\Currency;
 use App\Models\Enterprise;
 use App\Models\EnterpriseBillingAddress;
 use App\Models\Invoice;
@@ -13,6 +14,7 @@ use App\Models\Payment;
 use App\Models\PaymentAccount;
 use App\Models\PaymentType;
 use App\Models\Team;
+use App\Support\DemoTeam;
 use Carbon\Carbon;
 
 /**
@@ -31,6 +33,7 @@ class FinancialProjectionHistoryGenerator
      *     expense_category_ids: list<int>,
      *     enterprise_ids: list<int>,
      *     billing_ids: array<int, int>,
+     *     currency_id?: int,
      * }  $context
      */
     public function seedForTeam(Team $team, int $years = 10, bool $fresh = false): array
@@ -43,9 +46,11 @@ class FinancialProjectionHistoryGenerator
             $this->purgeHistoricalInvoices($teamId);
         }
 
-        $paymentContext = $this->ensurePaymentContext($teamId);
+        $currency = $this->reportingCurrency($team);
+        $paymentContext = $this->ensurePaymentContext($team, $currency);
 
         $context = $this->ensureContext($team);
+        $context['currency_id'] = $currency['id'];
 
         $endYear = (int) Carbon::now()->year;
         $startYear = $endYear - $years + 1;
@@ -92,6 +97,7 @@ class FinancialProjectionHistoryGenerator
                     $invoiceCount,
                     $itemCount,
                     $now,
+                    (int) $context['currency_id'],
                 );
 
                 [$invoiceCount, $itemCount] = $this->seedInvoicesForMonth(
@@ -108,6 +114,7 @@ class FinancialProjectionHistoryGenerator
                     $invoiceCount,
                     $itemCount,
                     $now,
+                    (int) $context['currency_id'],
                 );
             }
         }
@@ -269,10 +276,12 @@ class FinancialProjectionHistoryGenerator
     }
 
     /**
+     * @param  array{id: int, code: string, symbol: string}  $currency
      * @return array{account_id: int, type_id: int}
      */
-    private function ensurePaymentContext(int $teamId): array
+    private function ensurePaymentContext(Team $team, array $currency): array
     {
+        $teamId = (int) $team->id;
         $account = PaymentAccount::withoutGlobalScopes()
             ->where('team_id', $teamId)
             ->where('status', 1)
@@ -283,12 +292,19 @@ class FinancialProjectionHistoryGenerator
         {
             $account = PaymentAccount::withoutGlobalScopes()->create([
                 'team_id' => $teamId,
-                'code' => 'EUR',
-                'name' => 'Cuenta demo EUR',
-                'symbol' => '€',
-                'currency_id' => 978,
+                'code' => $currency['code'],
+                'name' => 'Cuenta Casa Litoral',
+                'symbol' => $currency['symbol'],
+                'currency_id' => $currency['id'],
                 'status' => 1,
             ]);
+        } elseif (DemoTeam::isDemoTeam($team) && (int) $account->currency_id !== $currency['id'])
+        {
+            $account->forceFill([
+                'code' => $currency['code'],
+                'symbol' => $currency['symbol'],
+                'currency_id' => $currency['id'],
+            ])->save();
         }
 
         $typeId = (int) (PaymentType::query()->value('id') ?? 1);
@@ -312,18 +328,18 @@ class FinancialProjectionHistoryGenerator
         $teamId = (int) $team->id;
 
         $incomeNames = [
-            'Web Development & Projects',
-            'Hosting & Domains',
-            'IT Consulting',
-            'Maintenance & Support',
-            'Training & Workshops',
+            'Venta mayorista',
+            'Venta en locales',
+            'Uniformes corporativos',
+            'E-commerce',
+            'Calzado y accesorios',
         ];
         $expenseNames = [
-            'Payroll & Benefits',
-            'Cloud & Hosting Infrastructure',
-            'Software & Licenses',
-            'Marketing & Sales',
-            'Office & Administration',
+            'Sueldos y cargas',
+            'Compra de mercadería',
+            'Logística y envíos',
+            'Marketing y pauta',
+            'Alquileres y locales',
         ];
 
         $incomeCategoryIds = [];
@@ -331,7 +347,7 @@ class FinancialProjectionHistoryGenerator
         {
             $category = Category::withoutGlobalScopes()->updateOrCreate(
                 ['team_id' => $teamId, 'name' => $name],
-                ['description' => 'Income category for financial projection demo', 'status' => 1],
+                ['description' => 'Ingresos de Casa Litoral', 'status' => 1],
             );
             $incomeCategoryIds[] = (int) $category->id;
         }
@@ -341,14 +357,14 @@ class FinancialProjectionHistoryGenerator
         {
             $category = Category::withoutGlobalScopes()->updateOrCreate(
                 ['team_id' => $teamId, 'name' => $name],
-                ['description' => 'Expense category for financial projection demo', 'status' => 1],
+                ['description' => 'Gastos de Casa Litoral', 'status' => 1],
             );
             $expenseCategoryIds[] = (int) $category->id;
         }
 
         $enterpriseIds = [];
         $billingIds = [];
-        $enterpriseLabels = ['Acme Digital SL', 'Nova Hosting GmbH', 'Pine Labs SA', 'Orbit Consulting Ltd'];
+        $enterpriseLabels = ['Textil del Litoral SA', 'Uniformes del Paraná', 'Mayorista Rosario', 'Calzados del Sur'];
 
         foreach ($enterpriseLabels as $index => $label)
         {
@@ -357,7 +373,7 @@ class FinancialProjectionHistoryGenerator
                 [
                     'name' => $label,
                     'type_id' => 1,
-                    'status_id' => 1,
+                    'status_id' => 2,
                 ],
             );
 
@@ -369,11 +385,11 @@ class FinancialProjectionHistoryGenerator
                     'name' => $label.' Billing',
                     'identification_number' => 'HIST'.str_pad((string) ($index + 1), 8, '0', STR_PAD_LEFT),
                     'tax_status_type_id' => 1,
-                    'address' => 'Demo Street '.($index + 1),
-                    'postal_code' => '28001',
-                    'locality' => 'Madrid',
-                    'province' => 'Madrid',
-                    'country' => 'ES',
+                    'address' => 'San Martín '.(($index + 1) * 100),
+                    'postal_code' => '2000',
+                    'locality' => 'Rosario',
+                    'province' => 'Santa Fe',
+                    'country' => 'AR',
                     'status' => 1,
                 ],
             );
@@ -408,6 +424,7 @@ class FinancialProjectionHistoryGenerator
         int $totalInvoices,
         int $totalItems,
         Carbon $now,
+        int $currencyId,
     ): array {
         if ($monthlyTotal <= 0 || $invoiceCount < 1)
         {
@@ -481,6 +498,7 @@ class FinancialProjectionHistoryGenerator
                 'total_amount' => round($invoiceGross, 2),
                 'balance' => 0,
                 'status' => mt_rand(1, 100) <= 92 ? 2 : 1,
+                'currency_id' => $currencyId,
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);
@@ -540,5 +558,20 @@ class FinancialProjectionHistoryGenerator
         $list = $operation === 'sell' ? $income : $expense;
 
         return $list[$categoryIndex] ?? 'Professional services';
+    }
+
+    /**
+     * @return array{id: int, code: string, symbol: string}
+     */
+    private function reportingCurrency(Team $team): array
+    {
+        $code = app(PaymentReportingCurrencyService::class)->reportingCurrencyForTeam($team);
+        $currency = Currency::query()->where('code', $code)->first();
+
+        return [
+            'id' => (int) ($currency?->id ?? ($code === 'USD' ? 840 : 978)),
+            'code' => $code,
+            'symbol' => (string) ($currency?->symbol ?: ($code === 'USD' ? '$' : '€')),
+        ];
     }
 }

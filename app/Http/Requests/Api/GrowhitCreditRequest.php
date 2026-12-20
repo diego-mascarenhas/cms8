@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Api;
 
+use App\Services\Billing\GrowhitAiCreditCheckout;
 use App\Support\PasswordResetFrontendUrl;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -29,7 +30,7 @@ class GrowhitCreditRequest extends FormRequest
         return [
             'teamId' => ['required', 'integer', 'min:1'],
             'userId' => ['required', 'integer', 'min:1'],
-            'credits' => [$this->isMethod('POST') ? 'required' : 'prohibited', 'integer', Rule::in(config('services.stripe.growhit_credits.packs'))],
+            'credits' => [$this->isMethod('POST') ? 'required' : 'prohibited', 'integer', Rule::in(array_keys(GrowhitAiCreditCheckout::packs()))],
             'frontend_url' => [$this->isMethod('POST') ? 'required' : 'prohibited', 'string', 'max:255', Rule::in(PasswordResetFrontendUrl::allowed())],
         ];
     }

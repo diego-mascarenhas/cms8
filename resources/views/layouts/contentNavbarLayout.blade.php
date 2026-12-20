@@ -52,7 +52,6 @@ $container = (isset($configData['contentLayout']) && $configData['contentLayout'
       @endif
       <!-- END: Navbar-->
 
-
       <!-- Content wrapper -->
       <div class="content-wrapper">
 
@@ -62,6 +61,8 @@ $container = (isset($configData['contentLayout']) && $configData['contentLayout'
           @else
           <div class="{{$container}} flex-grow-1 container-p-y">
             @endif
+
+            @include('layouts.partials.demo-visitor-lock')
 
             @yield('content')
 

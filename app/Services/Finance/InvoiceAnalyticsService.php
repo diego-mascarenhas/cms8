@@ -20,6 +20,12 @@ class InvoiceAnalyticsService
     /** @var list<int> Same as year totals but drafts (9) stay visible on category charts. */
     public const CATEGORY_CHARTS_EXCLUDED_STATUSES = [3, 4, 6, 7];
 
+    /** @var array<string, Collection<int, InvoiceItem>> */
+    private array $itemsInRangeCache = [];
+
+    /** @var array<int, array<int, array{category_id: int|null, category_name: string|null, type: string|null, group: string|null}>> */
+    private array $categoryHintsCache = [];
+
     public function __construct(
         private readonly PaymentReportingCurrencyService $reportingCurrencyService,
         private readonly VatHaciendaCsvExportService $vatHaciendaCsvExportService,
@@ -60,6 +66,11 @@ class InvoiceAnalyticsService
 
         $from = Carbon::create($year, 1, 1)->startOfDay();
         $to = Carbon::create($year, 12, 31)->endOfDay();
+        $priorFrom = Carbon::create($year - 1, 1, 1)->startOfDay();
+        $priorTo = Carbon::create($year - 1, 12, 31)->endOfDay();
+
+        $this->vatHaciendaCsvExportService->preloadBookInvoices($teamId, $priorFrom, $to);
+        $items = $this->loadItemsInRange($teamId, $from, $to);
 
         $currentPeriod = $this->aggregateMonthlyTotals($teamId, $from, $to, $reportingCurrency);
         $monthlyRows = $currentPeriod['rows'];
@@ -69,8 +80,6 @@ class InvoiceAnalyticsService
         $expense = (float) $monthlyRows->sum('expense');
         $profit = $income - $expense;
 
-        $priorFrom = Carbon::create($year - 1, 1, 1)->startOfDay();
-        $priorTo = Carbon::create($year - 1, 12, 31)->endOfDay();
         $priorPeriod = $this->aggregateMonthlyTotals($teamId, $priorFrom, $priorTo, $reportingCurrency);
         $priorMonthly = $priorPeriod['rows'];
         $priorIncome = (float) $priorMonthly->sum('income');
@@ -98,8 +107,8 @@ class InvoiceAnalyticsService
                 'prior_year_profit' => $priorIncome - $priorExpense,
             ],
             'monthly_trend' => $monthlyTrend,
-            'income_categories' => $this->aggregateCategoryBreakdown($teamId, $from, $to, 'sell', $reportingCurrency),
-            'expense_categories' => $this->aggregateCategoryBreakdown($teamId, $from, $to, 'buy', $reportingCurrency),
+            'income_categories' => $this->aggregateCategoryBreakdown($teamId, $from, $to, 'sell', $reportingCurrency, items: $items),
+            'expense_categories' => $this->aggregateCategoryBreakdown($teamId, $from, $to, 'buy', $reportingCurrency, items: $items),
             'scenario' => [
                 'avg_monthly_income' => $income / $divisor,
                 'avg_monthly_expense' => $expense / $divisor,
@@ -305,6 +314,7 @@ class InvoiceAnalyticsService
     public function buildCategoryBreakdownForRange(int $teamId, Carbon $from, Carbon $to): array
     {
         $reportingCurrency = $this->reportingCurrencyService->reportingCurrencyForTeam($teamId);
+        $items = $this->loadItemsInRange($teamId, $from, $to, self::CATEGORY_CHARTS_EXCLUDED_STATUSES);
 
         return [
             'reporting_currency' => $reportingCurrency,
@@ -316,6 +326,7 @@ class InvoiceAnalyticsService
                 $reportingCurrency,
                 self::CATEGORY_CHARTS_EXCLUDED_STATUSES,
                 true,
+                $items,
             ),
             'expense_categories' => $this->aggregateCategoryBreakdown(
                 $teamId,
@@ -325,12 +336,14 @@ class InvoiceAnalyticsService
                 $reportingCurrency,
                 self::CATEGORY_CHARTS_EXCLUDED_STATUSES,
                 true,
+                $items,
             ),
         ];
     }
 
     /**
      * @param  list<int>|null  $excludedStatuses
+     * @param  Collection<int, InvoiceItem>|null  $items
      * @return list<array{id: int|null, name: string, total: float, share_percent: float}>
      */
     private function aggregateCategoryBreakdown(
@@ -341,9 +354,10 @@ class InvoiceAnalyticsService
         string $reportingCurrency,
         ?array $excludedStatuses = null,
         bool $fetchLiveRate = false,
+        ?Collection $items = null,
     ): array {
-        $items = $this->loadItemsInRange($teamId, $from, $to, $excludedStatuses);
-        $hints = $this->subscriptionInvoiceCategoryResolver->hintsFor($items);
+        $items ??= $this->loadItemsInRange($teamId, $from, $to, $excludedStatuses);
+        $hints = $this->categoryHintsFor($items);
         $totalsByCategory = [];
 
         foreach ($items as $item)
@@ -405,14 +419,36 @@ class InvoiceAnalyticsService
     }
 
     /**
+     * @param  Collection<int, InvoiceItem>  $items
+     * @return array<int, array{category_id: int|null, category_name: string|null, type: string|null, group: string|null}>
+     */
+    private function categoryHintsFor(Collection $items): array
+    {
+        $cacheKey = spl_object_id($items);
+
+        if (! isset($this->categoryHintsCache[$cacheKey]))
+        {
+            $this->categoryHintsCache[$cacheKey] = $this->subscriptionInvoiceCategoryResolver->hintsFor($items);
+        }
+
+        return $this->categoryHintsCache[$cacheKey];
+    }
+
+    /**
      * @param  list<int>|null  $excludedStatuses
      * @return Collection<int, InvoiceItem>
      */
     private function loadItemsInRange(int $teamId, Carbon $from, Carbon $to, ?array $excludedStatuses = null): Collection
     {
         $excluded = $excludedStatuses ?? self::EXCLUDED_INVOICE_STATUSES;
+        $cacheKey = $teamId.'|'.$from->toDateString().'|'.$to->toDateString().'|'.implode(',', $excluded);
 
-        return InvoiceItem::query()
+        if (isset($this->itemsInRangeCache[$cacheKey]))
+        {
+            return $this->itemsInRangeCache[$cacheKey];
+        }
+
+        $items = InvoiceItem::query()
             ->whereHas('invoice', function ($query) use ($teamId, $from, $to, $excluded): void
             {
                 $query->withoutGlobalScopes()
@@ -425,6 +461,10 @@ class InvoiceAnalyticsService
             })
             ->with(['invoice' => fn ($query) => $query->withoutGlobalScopes()->with(['currency', 'payments.account.currency'])])
             ->get();
+
+        $this->itemsInRangeCache[$cacheKey] = $items;
+
+        return $items;
     }
 
     private function lineNetAmount(InvoiceItem $item): float

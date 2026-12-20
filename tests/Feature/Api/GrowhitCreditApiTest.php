@@ -58,7 +58,12 @@ class GrowhitCreditApiTest extends TestCase
         $summary = ['teamId' => $ids['teamId'], 'mode' => 'prepaid', 'balance' => 30, 'bonus' => 10, 'paid' => 20];
         $this->mock(AiWallet::class)->shouldReceive('summary')->once()->with($ids['teamId'])->andReturn($summary);
         $this->getJson(self::PATH.'?'.http_build_query($ids))->assertExactJson($summary + [
-            'canPurchase' => false, 'packs' => [500, 1000, 2500, 5000],
+            'canPurchase' => false, 'packs' => [
+                ['credits' => 2000, 'usd' => 25],
+                ['credits' => 4200, 'usd' => 50],
+                ['credits' => 9000, 'usd' => 100],
+                ['credits' => 24000, 'usd' => 250],
+            ],
         ]);
         foreach (array_keys($ids) as $key)
         {
@@ -71,16 +76,32 @@ class GrowhitCreditApiTest extends TestCase
     {
         $ids = $this->player('owner');
         $this->postJson(self::PATH, $ids)->assertUnprocessable();
-        $this->postJson(self::PATH, $ids + ['credits' => 499, 'frontend_url' => self::FRONTEND])->assertUnprocessable();
-        $this->postJson(self::PATH, $ids + ['credits' => 500])->assertUnprocessable();
-        $this->postJson(self::PATH, $ids + ['credits' => 500, 'frontend_url' => 'https://evil.example'])->assertUnprocessable();
-        $this->postJson(self::PATH, ['teamId' => 99999, 'credits' => 500, 'frontend_url' => self::FRONTEND] + $ids)->assertConflict();
+        $this->postJson(self::PATH, $ids + ['credits' => 1999, 'frontend_url' => self::FRONTEND])->assertUnprocessable();
+        $this->postJson(self::PATH, $ids + ['credits' => 2000])->assertUnprocessable();
+        $this->postJson(self::PATH, $ids + ['credits' => 2500, 'frontend_url' => self::FRONTEND])->assertUnprocessable();
+        $this->postJson(self::PATH, $ids + ['credits' => 2000, 'frontend_url' => 'https://evil.example'])->assertUnprocessable();
+        $this->postJson(self::PATH, ['teamId' => 99999, 'credits' => 2000, 'frontend_url' => self::FRONTEND] + $ids)->assertConflict();
         $this->assertCheckout($ids);
     }
 
     public function test_team_admin_can_purchase(): void
     {
         $this->assertCheckout($this->player('admin'));
+    }
+
+    public function test_larger_pack_charges_the_additional_credit_price(): void
+    {
+        $ids = $this->player('owner');
+        $url = 'https://checkout.stripe.com/example';
+        app(SessionService::class)->shouldReceive('create')->once()->with(Mockery::on(function (array $params): bool
+        {
+            $this->assertSame(5000, $params['line_items'][0]['price_data']['unit_amount']);
+            $this->assertSame('4200', $params['metadata']['credits']);
+
+            return true;
+        }))->andReturn((object) ['url' => $url]);
+        $this->postJson(self::PATH, $ids + ['credits' => 4200, 'frontend_url' => self::FRONTEND])
+            ->assertExactJson(['url' => $url]);
     }
 
     private function assertCheckout(array $ids): void
@@ -93,16 +114,16 @@ class GrowhitCreditApiTest extends TestCase
             $this->assertSame(self::FRONTEND.'?credits=success', $params['success_url']);
             $this->assertSame(self::FRONTEND.'?credits=cancelled', $params['cancel_url']);
             $this->assertSame('usd', $params['line_items'][0]['price_data']['currency']);
-            $this->assertSame(500, $params['line_items'][0]['price_data']['unit_amount']);
+            $this->assertSame(2500, $params['line_items'][0]['price_data']['unit_amount']);
             $this->assertSame(1, $params['line_items'][0]['quantity']);
             $this->assertEquals([
-                'purpose' => GrowhitAiCreditCheckout::PURPOSE, 'credits' => '500',
+                'purpose' => GrowhitAiCreditCheckout::PURPOSE, 'credits' => '2000',
                 'team_id' => (string) $ids['teamId'], 'user_id' => (string) $ids['userId'],
             ], $params['metadata']);
 
             return true;
         }))->andReturn((object) ['url' => $url]);
-        $this->postJson(self::PATH, $ids + ['credits' => 500, 'frontend_url' => self::FRONTEND.'/'])
+        $this->postJson(self::PATH, $ids + ['credits' => 2000, 'frontend_url' => self::FRONTEND.'/'])
             ->assertExactJson(['url' => $url]);
     }
 
@@ -113,7 +134,7 @@ class GrowhitCreditApiTest extends TestCase
         $this->event($session)->assertOk();
         $this->event($session, 'checkout.session.async_payment_succeeded')->assertOk();
         $this->getJson(self::PATH.'?'.http_build_query($ids))->assertOk()
-            ->assertJsonPath('balance', 500)->assertJsonPath('paid', 500)->assertJsonPath('bonus', 0);
+            ->assertJsonPath('balance', 2000)->assertJsonPath('paid', 2000)->assertJsonPath('bonus', 0);
         $this->assertDatabaseCount('token_wallet_entries', 1);
     }
 
@@ -129,9 +150,9 @@ class GrowhitCreditApiTest extends TestCase
         {
             $this->event($changes)->assertOk();
         }
-        $this->event(['amount_total' => 1000])->assertBadRequest();
+        $this->event(['amount_total' => 5000])->assertBadRequest();
         $this->event(['metadata' => ['team_id' => '12abc']])->assertBadRequest();
-        $this->event(['amount_total' => 499, 'metadata' => ['credits' => '499']])->assertBadRequest();
+        $this->event(['amount_total' => 2500, 'metadata' => ['credits' => '2500']])->assertBadRequest();
         config(['services.stripe.secret' => 'sk_live_example']);
         $this->event()->assertOk();
     }
@@ -140,12 +161,12 @@ class GrowhitCreditApiTest extends TestCase
     {
         $session = array_replace_recursive([
             'object' => 'checkout.session', 'id' => 'cs_test_example', 'livemode' => false,
-            'payment_status' => 'paid', 'mode' => 'payment', 'currency' => 'usd', 'amount_total' => 500,
+            'payment_status' => 'paid', 'mode' => 'payment', 'currency' => 'usd', 'amount_total' => 2500,
             'metadata' => [
                 'purpose' => GrowhitAiCreditCheckout::PURPOSE,
                 'team_id' => '12',
                 'user_id' => '23',
-                'credits' => '500',
+                'credits' => '2000',
             ],
         ], $changes);
         $event = ['object' => 'event', 'type' => $type, 'livemode' => false, 'data' => ['object' => $session]];

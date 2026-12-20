@@ -1267,6 +1267,11 @@ class TeamDemoSeeder extends Seeder
             'is_encrypted' => false,
         ]);
 
+        $team->setSetting('finance_reporting_currency', DemoTeam::DEFAULT_CURRENCY, [
+            'type' => 'string',
+            'group' => 'finance',
+        ]);
+
         $team->enableModule('today');
         $team->enableModule('performance_insights');
 

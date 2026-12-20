@@ -4,6 +4,7 @@ namespace Tests\Unit\Services\Finance;
 
 use App\Models\Invoice;
 use App\Models\Payment;
+use App\Models\PaymentAccount;
 use App\Models\User;
 use App\Services\Finance\FinancialProjectionHistoryGenerator;
 use App\Services\Finance\InvoiceAnalyticsService;
@@ -71,5 +72,21 @@ class FinancialProjectionHistoryGeneratorTest extends TestCase
         $rejectedShare = (clone $payments)->where('status', 4)->count() / $totalPayments;
         $this->assertGreaterThan(0.005, $rejectedShare);
         $this->assertLessThan(0.04, $rejectedShare);
+
+        $this->assertSame(
+            0,
+            Invoice::withoutGlobalScopes()
+                ->where('team_id', $team->id)
+                ->where('number', 'like', 'HIST-%')
+                ->where(function ($query)
+                {
+                    $query->whereNull('currency_id')->orWhere('currency_id', '!=', 978);
+                })
+                ->count(),
+        );
+        $this->assertSame(
+            978,
+            (int) PaymentAccount::withoutGlobalScopes()->where('team_id', $team->id)->value('currency_id'),
+        );
     }
 }

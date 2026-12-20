@@ -49,6 +49,10 @@ return Application::configure(basePath: dirname(__DIR__))
             TrackContactViewing::class,
             EnsureRegistrationBillingComplete::class,
             PrepareDemoPresentation::class,
+            \App\Http\Middleware\RestrictDemoVisitor::class,
+        ]);
+        $middleware->api(append: [
+            \App\Http\Middleware\RestrictDemoVisitor::class,
         ]);
 
         // API middleware group. throttle:api counts requests per client IP.

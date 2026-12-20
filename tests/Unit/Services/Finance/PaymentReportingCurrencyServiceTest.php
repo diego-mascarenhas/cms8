@@ -11,6 +11,7 @@ use App\Models\PaymentType;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Finance\PaymentReportingCurrencyService;
+use App\Support\DemoTeam;
 use Database\Seeders\CurrencySeeder;
 use Database\Seeders\EnterpriseStatusSeeder;
 use Database\Seeders\EnterpriseTypeSeeder;
@@ -62,6 +63,13 @@ class PaymentReportingCurrencyServiceTest extends TestCase
         $this->team->setSetting('finance_reporting_currency', 'USD', ['group' => 'finance']);
 
         $this->assertSame('USD', $this->service->reportingCurrencyForTeam($this->team));
+    }
+
+    public function test_demo_team_defaults_to_usd_when_reporting_currency_is_unset(): void
+    {
+        $this->team->forceFill(['name' => DemoTeam::TEAM_NAME])->save();
+
+        $this->assertSame('USD', $this->service->reportingCurrencyForTeam($this->team->fresh()));
     }
 
     public function test_sum_approved_payments_converts_multiple_currencies_to_reporting_currency(): void

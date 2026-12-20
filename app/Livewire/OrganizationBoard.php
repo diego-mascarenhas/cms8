@@ -2,8 +2,11 @@
 
 namespace App\Livewire;
 
+use App\Helpers\AvatarHelper;
+use App\Models\CalendarEvent;
 use App\Models\EnterpriseDepartment;
 use App\Models\EnterpriseOrganization;
+use App\Support\DemoVisitor;
 use App\Support\RevisionAlphaOrganization;
 use Livewire\Component;
 
@@ -92,10 +95,16 @@ class OrganizationBoard extends Component
 
         foreach ($departments as $department)
         {
+            $postits = $this->databasePostitsForDepartment($department, $teamId);
+            if ($postits === [])
+            {
+                continue;
+            }
+
             $result[] = [
                 'id' => $department->id,
                 'name' => $department->name,
-                'postits' => $this->databasePostitsForDepartment($department, $teamId),
+                'postits' => $postits,
             ];
         }
 
@@ -133,6 +142,11 @@ class OrganizationBoard extends Component
 
     public function reorder(int $departmentId, array $orderedIds): void
     {
+        if (DemoVisitor::active())
+        {
+            return;
+        }
+
         $teamId = auth()->user()->currentTeam->id;
 
         $department = EnterpriseDepartment::find($departmentId);
@@ -168,6 +182,11 @@ class OrganizationBoard extends Component
      */
     public function moveToDepartment(int $taskId, int $toDepartmentId, array $orderedIdsInTo, ?int $fromDepartmentId = null, array $orderedIdsInFrom = []): void
     {
+        if (DemoVisitor::active())
+        {
+            return;
+        }
+
         $teamId = auth()->user()->currentTeam->id;
 
         if (! EnterpriseDepartment::find($toDepartmentId))
@@ -207,6 +226,91 @@ class OrganizationBoard extends Component
         return view('livewire.organization-board', [
             'departmentPostits' => $this->getDepartmentPostits(),
             'catalog' => $catalog,
+            'office' => $this->officeFloor(),
+            'demoVisitor' => DemoVisitor::active(),
         ]);
+    }
+
+    /**
+     * @return array{rooms: list<array<string, mixed>>, people: list<array<string, mixed>>, meetings: list<array<string, mixed>>}
+     */
+    private function officeFloor(): array
+    {
+        $teamId = (int) auth()->user()->currentTeam->id;
+        $positions = EnterpriseOrganization::query()
+            ->where('team_id', $teamId)
+            ->with(['responsible', 'department'])
+            ->orderBy('order')
+            ->get();
+
+        $rooms = [];
+        $people = [];
+
+        foreach ($positions as $position)
+        {
+            $department = $position->department;
+            $user = $position->responsible;
+            if (! $department || ! $user)
+            {
+                continue;
+            }
+
+            $roomId = (int) $department->id;
+            $rooms[$roomId] ??= [
+                'id' => $roomId,
+                'name' => $department->name,
+                'color' => $department->color ?: '#e7e7ff',
+            ];
+
+            if (isset($people[$user->id]))
+            {
+                continue;
+            }
+
+            $people[$user->id] = [
+                'id' => (int) $user->id,
+                'name' => $user->name,
+                'position' => $position->name,
+                'room_id' => $roomId,
+                'room' => $department->name,
+                'avatar' => $user->profile_photo_url ?: AvatarHelper::generate($user->name, 72),
+            ];
+        }
+
+        $meetings = CalendarEvent::query()
+            ->where('team_id', $teamId)
+            ->where('all_day', false)
+            ->where('end', '>', now()->subHours(2))
+            ->where('start', '<', now()->addDay())
+            ->with(['guests' => fn ($query) => $query->select(['contacts.id', 'user_id'])])
+            ->orderBy('start')
+            ->get(['id', 'title', 'start', 'end'])
+            ->map(function (CalendarEvent $event) use ($people): array
+            {
+                $memberIds = $event->guests
+                    ->pluck('user_id')
+                    ->filter()
+                    ->map(fn ($id): int => (int) $id)
+                    ->filter(fn (int $id): bool => isset($people[$id]))
+                    ->unique()
+                    ->values()
+                    ->all();
+
+                return [
+                    'id' => (int) $event->id,
+                    'title' => $event->title,
+                    'member_ids' => $memberIds,
+                    'active' => $event->start <= now() && $event->end >= now(),
+                ];
+            })
+            ->filter(fn (array $meeting): bool => $meeting['member_ids'] !== [])
+            ->values()
+            ->all();
+
+        return [
+            'rooms' => array_values($rooms),
+            'people' => array_values($people),
+            'meetings' => $meetings,
+        ];
     }
 }

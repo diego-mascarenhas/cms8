@@ -135,6 +135,62 @@
         font-size: 0.65rem;
         font-weight: 600;
     }
+    .demo-office-map {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+        gap: 0.75rem;
+        position: relative;
+    }
+    .demo-office-room {
+        min-height: 118px;
+        border: 1px solid #e4e6ea;
+        border-top: 4px solid var(--room-color, #696cff);
+        border-radius: 0.5rem;
+        padding: 0.6rem;
+        background: #fff;
+    }
+    .demo-office-meeting {
+        --room-color: #ff9f43;
+        grid-column: 1 / -1;
+        min-height: 96px;
+    }
+    .demo-office-room-name {
+        font-size: 0.78rem;
+        font-weight: 600;
+        margin-bottom: 0.45rem;
+    }
+    .demo-office-room-slots {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+        min-height: 58px;
+    }
+    .demo-office-people { display: none; }
+    .demo-office-avatar {
+        border: 0;
+        background: transparent;
+        padding: 0;
+        width: 52px;
+        text-align: center;
+        transition: transform 1.4s ease, opacity 0.4s ease;
+    }
+    .demo-office-avatar img {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        object-fit: cover;
+        display: block;
+        margin: 0 auto 0.15rem;
+    }
+    .demo-office-avatar span {
+        display: block;
+        font-size: 0.65rem;
+        line-height: 1.1;
+        color: #566a7f;
+    }
+    .demo-office-avatar.is-walking {
+        transform: translateY(-6px) scale(1.06);
+    }
 </style>
 @endsection
 
@@ -163,6 +219,7 @@
     function initOrganizationSortables() {
         document.querySelectorAll('.organization-postits-container').forEach(function(container) {
             if (container.dataset.sortableInited === '1') return;
+            if (window.CMS8_DEMO_VISITOR || container.classList.contains('demo-visitor-locked')) return;
             var departmentId = getDepartmentId(container);
             if (departmentId === null) return;
             container.dataset.sortableInited = '1';
