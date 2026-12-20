@@ -70,6 +70,7 @@ use App\Support\CalendarEventDateTimeParser;
 use App\Support\DemoTeam;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Spatie\Permission\Models\Role;
 
 /**
@@ -109,6 +110,8 @@ class CasaLitoralDemoSeeder extends Seeder
         $departments = $this->seedDepartments($team);
         $this->seedPositions($team, $departments, $staff);
         $this->seedAvatars($team, $staff);
+
+        $this->call(OpportunityStageSeeder::class);
 
         $currencyId = (int) (Currency::query()->where('code', 'ARS')->value('id') ?? Currency::query()->value('id'));
         $stores = $this->seedStores($team);
@@ -766,12 +769,11 @@ class CasaLitoralDemoSeeder extends Seeder
             }
         }
 
-        $stageIds = OpportunityStage::query()->pluck('id', 'slug');
         Opportunity::query()->create([
             'team_id' => $team->id,
             'contact_id' => $contacts[3]->id,
             'responsible_id' => $sales->id,
-            'opportunity_stage_id' => $stageIds['proposal'] ?? $stageIds->first(),
+            'opportunity_stage_id' => $this->opportunityStageId('proposal'),
             'name' => 'Uniformes Hotel Río Paraná',
             'opened_at' => now()->subDays(12),
             'estimated_amount' => 1850000,
@@ -784,7 +786,7 @@ class CasaLitoralDemoSeeder extends Seeder
             'team_id' => $team->id,
             'contact_id' => $contacts[4]->id,
             'responsible_id' => ($staff['commercial-b2b-1'] ?? $sales)->id,
-            'opportunity_stage_id' => $stageIds['negotiation'] ?? $stageIds->first(),
+            'opportunity_stage_id' => $this->opportunityStageId('negotiation'),
             'name' => 'Ambo Clínica del Parque',
             'opened_at' => now()->subDays(20),
             'estimated_amount' => 960000,
@@ -1665,5 +1667,18 @@ class CasaLitoralDemoSeeder extends Seeder
             ['key' => 'hr-lead', 'name' => 'Carla Núñez', 'email' => 'carla.nunez@casalitoral.demo', 'phone' => '5493415550117', 'department' => 'human_resources', 'position' => 'Responsable de RR.HH.', 'hours' => 30],
             ['key' => 'tech-lead', 'name' => 'Ignacio Peralta', 'email' => 'ignacio.peralta@casalitoral.demo', 'phone' => '5493415550118', 'department' => 'technology', 'position' => 'Responsable de sistemas', 'hours' => 40],
         ];
+    }
+
+    private function opportunityStageId(string $slug): int
+    {
+        $id = OpportunityStage::query()->where('slug', $slug)->value('id')
+            ?? OpportunityStage::query()->orderBy('sort_order')->value('id');
+
+        if (! $id)
+        {
+            throw new RuntimeException('Opportunity stages are missing.');
+        }
+
+        return (int) $id;
     }
 }
