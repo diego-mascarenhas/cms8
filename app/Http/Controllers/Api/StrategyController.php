@@ -9,6 +9,7 @@ use App\Http\Requests\UpdateStrategyRequest;
 use App\Models\Payment;
 use App\Models\Team;
 use App\Services\CmoBriefLauncher;
+use App\Services\DashboardAnalyticsService;
 use App\Services\Marketing\CmoBriefService;
 use App\Services\StrategyFieldSuggestionService;
 use App\Services\WeeklyWorkPlanService;
@@ -24,6 +25,7 @@ class StrategyController extends Controller
         private readonly StrategyFieldSuggestionService $suggestions,
         private readonly CmoBriefService $cmoBriefs,
         private readonly CmoBriefLauncher $cmoBriefLauncher,
+        private readonly DashboardAnalyticsService $analytics,
     ) {}
 
     public function show(Request $request): JsonResponse
@@ -135,6 +137,7 @@ class StrategyController extends Controller
             'canvas' => $ready ? $this->cmoBriefs->businessCanvas($team, $year) : null,
             'value' => $ready ? $this->cmoBriefs->valueCanvas($team, $year) : null,
             'empathy' => $ready ? $this->cmoBriefs->empathyCanvas($team, $year) : null,
+            'analytics' => $this->analytics->forTeam($team),
         ]);
     }
 

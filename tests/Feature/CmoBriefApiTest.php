@@ -10,6 +10,8 @@ use Database\Seeders\EnterpriseStatusSeeder;
 use Database\Seeders\EnterpriseTypeSeeder;
 use Database\Seeders\InvoiceTypeSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Spatie\Analytics\Facades\Analytics;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -54,6 +56,7 @@ class CmoBriefApiTest extends TestCase
             ->assertJsonPath('success', true)
             ->assertJsonPath('run.state', 'running')
             ->assertJsonPath('analysis', null)
+            ->assertJsonPath('analytics', null)
             ->assertJsonStructure(['mix' => ['income', 'margin_percent', 'products', 'repeat_clients', 'single_clients']]);
 
         $team->setSetting('marketing_cmo_brief_'.$year, [
@@ -115,6 +118,46 @@ class CmoBriefApiTest extends TestCase
             ->getJson('/api/strategy/cmo-status?year='.$year)
             ->assertOk()
             ->assertJsonPath('analysis', null);
+    }
+
+    public function test_cmo_status_includes_dashboard_google_analytics(): void
+    {
+        $user = $this->makeAdminUser();
+        $team = $user->currentTeam;
+        $year = (int) now()->year;
+        $team->setSetting('analytics_property_id', '123456789', ['group' => 'analytics', 'is_encrypted' => false]);
+        $team->setSetting('analytics_credentials_json', json_encode(['type' => 'service_account']), ['group' => 'analytics', 'is_encrypted' => true]);
+
+        Analytics::fake(collect([
+            [
+                'date' => Carbon::today()->subDay(),
+                'activeUsers' => 15,
+                'screenPageViews' => 30,
+                'pageTitle' => 'Pricing',
+                'fullPageUrl' => 'example.com/pricing',
+                'country' => 'Argentina',
+                'newVsReturning' => 'returning',
+            ],
+            [
+                'date' => Carbon::today()->subDays(2),
+                'activeUsers' => 10,
+                'screenPageViews' => 25,
+                'pageTitle' => 'Home',
+                'fullPageUrl' => 'example.com/',
+                'country' => 'Spain',
+                'newVsReturning' => 'new',
+            ],
+        ]));
+
+        $this->withToken($user->createToken('cmo-api')->plainTextToken)
+            ->getJson('/api/strategy/cmo-status?year='.$year)
+            ->assertOk()
+            ->assertJsonPath('analytics.totals.visitors', 25)
+            ->assertJsonPath('analytics.totals.page_views', 55)
+            ->assertJsonPath('analytics.totals.new_users', 10)
+            ->assertJsonPath('analytics.totals.returning_users', 15)
+            ->assertJsonPath('analytics.top_pages.0.title', 'Pricing')
+            ->assertJsonPath('analytics.top_countries.0.country', 'Argentina');
     }
 
     private function makeAdminUser(): User
