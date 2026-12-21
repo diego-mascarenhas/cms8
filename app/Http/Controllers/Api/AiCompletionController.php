@@ -28,12 +28,17 @@ class AiCompletionController extends Controller
                 $request->validated('service'),
                 $request->validated('max_tokens') !== null ? (int) $request->validated('max_tokens') : null,
                 $request->validated('temperature') !== null ? (float) $request->validated('temperature') : null,
+                is_string($request->validated('model')) ? $request->validated('model') : null,
             );
         } catch (RuntimeException $e)
         {
+            $message = $e->getMessage();
+            $providerMessage = $this->completions->providerMessage($e->getPrevious() ?? $e);
+
             return response()->json([
                 'success' => false,
-                'message' => $e->getMessage(),
+                'message' => $message,
+                'provider_message' => $providerMessage,
             ], 422);
         }
 

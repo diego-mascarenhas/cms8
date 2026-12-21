@@ -74,6 +74,34 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Completion models by module
+    |--------------------------------------------------------------------------
+    |
+    | /ai/complete uses the request model when the client sends one. Otherwise
+    | it uses the module override below, then the assistant task model.
+    | Values may be a model ID or the aliases cheapest, default, and smartest.
+    | Empty env values keep the defaults below. Proposals, challenges, and
+    | innovation use smartest so Fanyion innovation work is not tied to the
+    | assistant Haiku.
+    |
+    */
+    'completion_modules' => [
+        'proposals' => [
+            'model' => env('AI_MODULE_PROPOSALS_MODEL') ?: 'smartest',
+        ],
+        'challenges' => [
+            'model' => env('AI_MODULE_CHALLENGES_MODEL') ?: 'smartest',
+        ],
+        'innovation' => [
+            'model' => env('AI_MODULE_INNOVATION_MODEL') ?: 'smartest',
+        ],
+        'website' => [
+            'model' => env('AI_MODULE_WEBSITE_MODEL') ?: null,
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Assistant Model Selection
     |--------------------------------------------------------------------------
     |
