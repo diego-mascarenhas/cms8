@@ -8,6 +8,7 @@ use App\Services\Billing\McpClientDiscount;
 use App\Support\AiTasks;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
+use Throwable;
 
 use function Laravel\Ai\agent;
 
@@ -29,7 +30,7 @@ class AiCompletionService
      * The client sends the prompt uncompressed. Compression happens here, and the
      * response tells the client whether TOON was applied.
      *
-     * @return array{text: string, usage: array{prompt_tokens: int, completion_tokens: int, total_tokens: int}, token_multiplier: float, client_presented: bool, module: string, service: string, toon: array{used_toon: bool, json_size: int, toon_size: int, json_tokens: int, toon_tokens: int, tokens_saved: int, savings_percentage: int}}
+     * @return array{text: string, usage: array{prompt_tokens: int, completion_tokens: int, total_tokens: int}, token_multiplier: float, client_presented: bool, module: string, service: string, model: string|null, toon: array{used_toon: bool, json_size: int, toon_size: int, json_tokens: int, toon_tokens: int, tokens_saved: int, savings_percentage: int}}
      */
     public function complete(
         Team $team,
@@ -38,6 +39,7 @@ class AiCompletionService
         ?string $service = null,
         ?int $maxTokens = null,
         ?float $temperature = null,
+        ?string $model = null,
     ): array {
         $moduleKey = strtolower(trim($moduleKey));
         if (! in_array($moduleKey, self::ALLOWED_MODULES, true))
@@ -59,6 +61,7 @@ class AiCompletionService
         $compressed = PromptToonCompressor::compress($prompt);
         $promptForModel = $compressed['prompt'];
         $toon = $compressed['toon'];
+        $resolvedModel = AiTasks::completionModel($moduleKey, $model);
 
         try
         {
@@ -67,21 +70,24 @@ class AiCompletionService
                 messages: [],
                 tools: [],
             );
-            $response = $agent->prompt(
+            $response = AiTasks::prompt(
+                $agent,
                 $promptForModel,
-                [],
-                AiTasks::provider('assistant'),
-                AiTasks::model('assistant'),
+                60,
+                'assistant',
+                $resolvedModel,
             );
         } catch (\Throwable $e)
         {
+            $providerMessage = $this->providerMessage($e);
+
             Log::error('AiCompletionService failed', [
                 'team_id' => $team->id,
                 'module' => $moduleKey,
-                'error' => $e->getMessage(),
+                'error' => $providerMessage,
             ]);
 
-            throw new RuntimeException(__('Error al comunicar con la IA: ').$e->getMessage(), 0, $e);
+            throw new RuntimeException(__('Error al comunicar con la IA: ').$providerMessage, 0, $e);
         }
 
         $text = trim((string) ($response->text ?? ''));
@@ -118,7 +124,7 @@ class AiCompletionService
             inputSize: strlen($prompt),
             outputSize: strlen($text),
             toon: $toon,
-            model: AiTasks::model('assistant'),
+            model: $resolvedModel,
         );
 
         return [
@@ -126,6 +132,7 @@ class AiCompletionService
             ...$this->billedPayload($team, $priced['prompt_tokens'], $priced['completion_tokens'], $priced['total_tokens']),
             'module' => $moduleKey,
             'service' => $serviceName,
+            'model' => $resolvedModel,
             'toon' => $toon,
         ];
     }
@@ -198,6 +205,25 @@ class AiCompletionService
             'service' => $serviceName,
             'toon' => $toon,
         ];
+    }
+
+    public function providerMessage(Throwable $exception): string
+    {
+        $parts = [];
+        $current = $exception;
+
+        while ($current !== null)
+        {
+            $text = trim($current->getMessage());
+            if ($text !== '' && ! in_array($text, $parts, true))
+            {
+                $parts[] = $text;
+            }
+
+            $current = $current->getPrevious();
+        }
+
+        return $parts !== [] ? implode(' | ', $parts) : 'AI request failed.';
     }
 
     /**

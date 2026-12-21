@@ -68,6 +68,59 @@ class AiTasksTest extends TestCase
         $this->assertSame('claude-sonnet-4-6', AiTasks::model('assistant'));
     }
 
+    public function test_smartest_alias_resolves_to_the_provider_smartest_model(): void
+    {
+        config(['ai.tasks.assistant.model' => 'smartest']);
+
+        $this->assertSame('claude-opus-4-6', AiTasks::model('assistant'));
+    }
+
+    public function test_proposals_challenges_and_innovation_default_to_the_smartest_model(): void
+    {
+        $this->assertSame('smartest', config('ai.completion_modules.proposals.model'));
+        $this->assertSame('smartest', config('ai.completion_modules.challenges.model'));
+        $this->assertSame('smartest', config('ai.completion_modules.innovation.model'));
+        $this->assertNull(config('ai.completion_modules.website.model'));
+        $this->assertSame('claude-opus-4-6', AiTasks::completionModel('proposals'));
+        $this->assertSame('claude-opus-4-6', AiTasks::completionModel('challenges'));
+        $this->assertSame('claude-opus-4-6', AiTasks::completionModel('innovation'));
+        $this->assertSame('claude-haiku-4-5-20251001', AiTasks::completionModel('website'));
+    }
+
+    public function test_completion_model_uses_the_module_override(): void
+    {
+        config([
+            'ai.completion_modules.proposals.model' => 'smartest',
+            'ai.completion_modules.challenges.model' => 'claude-sonnet-4-6',
+        ]);
+
+        $this->assertSame('claude-opus-4-6', AiTasks::completionModel('proposals'));
+        $this->assertSame('claude-sonnet-4-6', AiTasks::completionModel('challenges'));
+        $this->assertSame('claude-haiku-4-5-20251001', AiTasks::completionModel('website'));
+    }
+
+    public function test_completion_model_prefers_the_requested_model(): void
+    {
+        config(['ai.completion_modules.proposals.model' => 'smartest']);
+
+        $this->assertSame(
+            'claude-sonnet-4-6',
+            AiTasks::completionModel('proposals', 'claude-sonnet-4-6'),
+        );
+        $this->assertSame(
+            'claude-opus-4-6',
+            AiTasks::completionModel('proposals', 'smartest'),
+        );
+    }
+
+    public function test_allowed_completion_models_include_aliases_and_ids(): void
+    {
+        $this->assertTrue(AiTasks::isAllowedCompletionModel('smartest'));
+        $this->assertTrue(AiTasks::isAllowedCompletionModel('claude-sonnet-4-6'));
+        $this->assertFalse(AiTasks::isAllowedCompletionModel('not a model'));
+        $this->assertFalse(AiTasks::isAllowedCompletionModel(''));
+    }
+
     public function test_anthropic_default_text_model_is_haiku(): void
     {
         $this->assertSame(
@@ -100,5 +153,24 @@ class AiTasksTest extends TestCase
 
         $this->assertSame('lectura', $response->text);
         $this->assertSame(['anthropic', 'openai'], $agent->calls);
+    }
+
+    public function test_prompt_uses_the_override_model_on_the_primary_provider(): void
+    {
+        $agent = new class
+        {
+            public ?string $model = null;
+
+            public function prompt(string $prompt, array $attachments, string $provider, ?string $model, int $timeout): object
+            {
+                $this->model = $model;
+
+                return (object) ['text' => 'ok'];
+            }
+        };
+
+        AiTasks::prompt($agent, 'contexto', 60, 'assistant', 'claude-opus-4-6');
+
+        $this->assertSame('claude-opus-4-6', $agent->model);
     }
 }

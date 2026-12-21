@@ -40,7 +40,8 @@ class AiTasks
     }
 
     /**
-     * Resolve the model for a task. "cheapest" maps to the selected provider's cheapest text model.
+     * Resolve the model for a task. Aliases cheapest, default, and smartest
+     * map to the selected provider's matching text model.
      */
     public static function model(string $task): ?string
     {
@@ -53,14 +54,52 @@ class AiTasks
     }
 
     /**
+     * Model for /ai/complete: an explicit request wins, then the module
+     * override, then the assistant task default.
+     */
+    public static function completionModel(string $moduleKey, ?string $requestedModel = null): ?string
+    {
+        $provider = self::completionProviderName();
+        $requested = is_string($requestedModel) ? trim($requestedModel) : '';
+        if ($requested !== '')
+        {
+            return self::resolveModel($provider, $requested) ?? self::model('assistant');
+        }
+
+        $moduleModel = config('ai.completion_modules.'.strtolower(trim($moduleKey)).'.model');
+        if (is_string($moduleModel) && trim($moduleModel) !== '')
+        {
+            return self::resolveModel($provider, $moduleModel) ?? self::model('assistant');
+        }
+
+        return self::model('assistant');
+    }
+
+    public static function isAllowedCompletionModel(string $model): bool
+    {
+        $model = trim($model);
+        if ($model === '')
+        {
+            return false;
+        }
+
+        if (in_array(strtolower($model), ['cheapest', 'default', 'smartest'], true))
+        {
+            return true;
+        }
+
+        return (bool) preg_match('/^[A-Za-z0-9][A-Za-z0-9._:\/-]{0,118}$/', $model);
+    }
+
+    /**
      * Ask the task's provider, then the configured backups.
      * An invalid API key is treated like an overload: the next provider is tried.
      */
-    public static function prompt(object $agent, string $prompt, int $timeout, string $task = 'assistant'): mixed
+    public static function prompt(object $agent, string $prompt, int $timeout, string $task = 'assistant', ?string $model = null): mixed
     {
         $providers = self::provider($task);
         $providers = is_array($providers) ? array_values($providers) : [$providers];
-        $model = self::model($task);
+        $model = is_string($model) && trim($model) !== '' ? trim($model) : self::model($task);
         $last = null;
 
         foreach ($providers as $index => $provider)
@@ -140,6 +179,13 @@ class AiTasks
         return is_string($key) && trim($key) !== '';
     }
 
+    private static function completionProviderName(): string
+    {
+        $chain = self::providerChain('assistant');
+
+        return $chain[0] ?? self::configuredPrimary('assistant');
+    }
+
     private static function resolveModel(string $provider, mixed $configuredModel): ?string
     {
         $model = is_string($configuredModel) ? trim($configuredModel) : null;
@@ -148,16 +194,23 @@ class AiTasks
             return null;
         }
 
-        if (strtolower($model) !== 'cheapest')
+        $alias = strtolower($model);
+        if (! in_array($alias, ['cheapest', 'default', 'smartest'], true))
         {
             return $model;
         }
 
         try
         {
-            $cheapest = app(AiManager::class)->textProvider($provider)->cheapestTextModel();
+            $textProvider = app(AiManager::class)->textProvider($provider);
+            $resolved = match ($alias)
+            {
+                'cheapest' => $textProvider->cheapestTextModel(),
+                'smartest' => $textProvider->smartestTextModel(),
+                default => $textProvider->defaultTextModel(),
+            };
 
-            return is_string($cheapest) && trim($cheapest) !== '' ? trim($cheapest) : null;
+            return is_string($resolved) && trim($resolved) !== '' ? trim($resolved) : null;
         } catch (\Throwable)
         {
             return null;

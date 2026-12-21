@@ -58,6 +58,7 @@ class AiCompletionTest extends TestCase
         $response->assertJsonPath('data.text', 'Suggested proposal text.');
         $response->assertJsonPath('data.module', 'proposals');
         $response->assertJsonPath('data.service', 'AIAssistanceService');
+        $response->assertJsonPath('data.model', 'claude-opus-4-6');
         $this->assertTrue($response->json('data.client_presented'));
 
         $this->assertDatabaseHas('token_usage_logs', [
@@ -135,6 +136,30 @@ class AiCompletionTest extends TestCase
             ->assertStatus(422);
     }
 
+    public function test_complete_returns_the_provider_message_when_the_model_fails(): void
+    {
+        AnonymousAgent::fake(function (): never
+        {
+            throw new \RuntimeException('overloaded_error: Overloaded');
+        });
+
+        $user = User::factory()->withPersonalTeam()->create();
+        Role::findOrCreate('admin');
+        $user->assignRole('admin');
+        $created = $user->currentTeam->createApiToken('Fanyion', '*');
+
+        $this->withHeader('Authorization', 'Bearer '.$created['plain'])
+            ->postJson('/api/ai/complete', [
+                'module' => 'proposals',
+                'prompt' => 'Write a short innovation proposal title.',
+                'service' => 'AIAssistanceService',
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('provider_message', 'overloaded_error: Overloaded')
+            ->assertJsonPath('message', 'Error al comunicar con la IA: overloaded_error: Overloaded');
+    }
+
     public function test_complete_requires_authentication(): void
     {
         $this->postJson('/api/ai/complete', [
@@ -181,7 +206,84 @@ class AiCompletionTest extends TestCase
             $this->billedTokens($user->currentTeam, (int) $log->toon_tokens),
             (int) $response->json('data.usage.total_tokens'),
         );
-        $response->assertJsonMissingPath('data.model');
+        $response->assertJsonPath('data.model', 'claude-3-5-sonnet-20241022');
+        $this->assertSame('claude-3-5-sonnet-20241022', $log->billed_usage['model'] ?? null);
+
+        AnonymousAgent::assertPrompted(function (AgentPrompt $prompt): bool
+        {
+            return $prompt->model === 'claude-3-5-sonnet-20241022';
+        });
+    }
+
+    public function test_complete_uses_the_module_model_when_none_is_requested(): void
+    {
+        AnonymousAgent::fake(['Suggested proposal text.']);
+        config(['ai.completion_modules.proposals.model' => 'smartest']);
+
+        $user = User::factory()->withPersonalTeam()->create();
+        Role::findOrCreate('admin');
+        $user->assignRole('admin');
+        $created = $user->currentTeam->createApiToken('Fanyion', '*');
+
+        $this->withHeader('Authorization', 'Bearer '.$created['plain'])
+            ->postJson('/api/ai/complete', [
+                'module' => 'proposals',
+                'prompt' => 'Write a short innovation proposal title.',
+                'service' => 'AIAssistanceService',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.model', 'claude-opus-4-6');
+
+        $log = TokenUsageLog::query()->where('service', 'AIAssistanceService')->first();
+        $this->assertNotNull($log);
+        $this->assertSame('claude-opus-4-6', $log->billed_usage['model'] ?? null);
+
+        AnonymousAgent::assertPrompted(function (AgentPrompt $prompt): bool
+        {
+            return $prompt->model === 'claude-opus-4-6';
+        });
+    }
+
+    public function test_complete_keeps_the_assistant_model_for_modules_without_an_override(): void
+    {
+        AnonymousAgent::fake(['Website reply.']);
+        config(['ai.completion_modules.proposals.model' => 'smartest']);
+
+        $user = User::factory()->withPersonalTeam()->create();
+        Role::findOrCreate('admin');
+        $user->assignRole('admin');
+        $created = $user->currentTeam->createApiToken('Content', '*');
+
+        $this->withHeader('Authorization', 'Bearer '.$created['plain'])
+            ->postJson('/api/ai/complete', [
+                'module' => 'website',
+                'prompt' => 'Cambiá el título de la portada.',
+                'service' => 'ContentSiteChat',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.model', 'claude-haiku-4-5-20251001');
+
+        AnonymousAgent::assertPrompted(function (AgentPrompt $prompt): bool
+        {
+            return $prompt->model === 'claude-haiku-4-5-20251001';
+        });
+    }
+
+    public function test_complete_rejects_an_invalid_model(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create();
+        Role::findOrCreate('admin');
+        $user->assignRole('admin');
+        $created = $user->currentTeam->createApiToken('Fanyion', '*');
+
+        $this->withHeader('Authorization', 'Bearer '.$created['plain'])
+            ->postJson('/api/ai/complete', [
+                'module' => 'proposals',
+                'prompt' => 'Hello',
+                'model' => 'not a model',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['model']);
     }
 
     public function test_complete_compresses_json_blocks_before_calling_the_model(): void
