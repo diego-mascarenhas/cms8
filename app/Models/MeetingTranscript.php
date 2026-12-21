@@ -7,10 +7,14 @@ use App\Traits\SettlesAiUsage;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Spatie\MediaLibrary\HasMedia;
+use Spatie\MediaLibrary\InteractsWithMedia;
 
-class MeetingTranscript extends Model
+class MeetingTranscript extends Model implements HasMedia
 {
+    use InteractsWithMedia;
     use SettlesAiUsage;
 
     protected $fillable = [
@@ -47,6 +51,52 @@ class MeetingTranscript extends Model
                 $builder->where('team_id', auth()->user()->currentTeam->id);
             }
         });
+
+        static::created(function (MeetingTranscript $meeting): void
+        {
+            $meeting->registerAudioMedia();
+        });
+
+        static::deleting(function (MeetingTranscript $meeting): void
+        {
+            $meeting->media()->delete();
+        });
+    }
+
+    public function registerMediaCollections(): void
+    {
+        $this
+            ->addMediaCollection('audio')
+            ->singleFile()
+            ->useDisk('local');
+    }
+
+    public function registerAudioMedia(): void
+    {
+        $path = (string) $this->audio_path;
+        if ($path === '' || ! Storage::disk('local')->exists($path) || $this->getFirstMedia('audio'))
+        {
+            return;
+        }
+
+        $filename = $this->original_filename !== '' ? $this->original_filename : basename($path);
+
+        $this->media()->create([
+            'uuid' => (string) Str::uuid(),
+            'collection_name' => 'audio',
+            'name' => pathinfo($filename, PATHINFO_FILENAME) ?: 'audio',
+            'file_name' => basename($path),
+            'mime_type' => Storage::disk('local')->mimeType($path) ?: 'application/octet-stream',
+            'disk' => 'local',
+            'conversions_disk' => 'local',
+            'size' => Storage::disk('local')->size($path),
+            'manipulations' => [],
+            'custom_properties' => ['path' => $path],
+            'generated_conversions' => [],
+            'responsive_images' => [],
+        ]);
+
+        $this->unsetRelation('media');
     }
 
     public function team(): BelongsTo

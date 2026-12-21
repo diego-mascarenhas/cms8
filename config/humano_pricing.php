@@ -141,7 +141,8 @@ return [
     /*
      * | Storage billing (USD per MiB occupied now).
      * | Counts media-library files still attached to the team: team files,
-     * | multimedia, and attachments on contacts, tasks, tickets and communications.
+     * | multimedia, attachments on contacts, tasks, tickets and communications,
+     * | meeting recordings, and transcription audio.
      * | Charged on the open usage cycle and again when that cycle is invoiced.
      */
     'storage_billing' => [
