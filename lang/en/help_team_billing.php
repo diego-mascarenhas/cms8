@@ -25,7 +25,7 @@ return [
     'rates_mailer' => 'Mail send: USD per overage email (above the plan monthly cap). Default 0.003 USD.',
     // 'rates_mailer' => 'Mail send: EUR per overage email (above the plan monthly cap). Default 0.002 EUR.', // en €
     'rates_prospect' => 'Prospecting: USD per credit used when a prospect is imported. Default 0.15 USD.',
-    'rates_storage' => 'Storage: USD per MB occupied now (team files, multimedia, attachments, and product photos). Default 0.02 USD.',
+    'rates_storage' => 'Storage: USD per MB occupied now (team files, multimedia, attachments, product photos, and transcription audio). Default 0.02 USD.',
     'rates_transcription' => 'Transcription: USD per minute of meeting audio that was transcribed. Default 0.037 USD, the 0.22 USD/h cost with the ×10 margin.',
     'rates_voice' => 'ElevenLabs voice: USD per 1,000 spoken characters. Default 0.80 USD, the 0.08 USD cost with the ×10 margin. Charged even if the reel fails afterwards.',
     'rates_video' => 'Ad video: USD per generated reel. Default 1.89 USD, three medium portrait stills at 0.063 USD each with the ×10 margin.',

@@ -25,7 +25,7 @@ return [
     'rates_mailer' => 'Envío mail: USD por cada email enviado, desde el primero. El plan cubre el uso de la plataforma y el límite de suscriptores, no los envíos. Por defecto 0,003 USD.',
     // 'rates_mailer' => 'Envío mail: EUR por cada email enviado, desde el primero. El plan cubre el uso de la plataforma y el límite de suscriptores, no los envíos. Por defecto 0,002 EUR.', // en €
     'rates_prospect' => 'Prospección: USD por crédito consumido al importar un prospecto. Por defecto 0,15 USD.',
-    'rates_storage' => 'Almacenamiento: USD por MB ocupado ahora (ficheros del equipo, multimedia, adjuntos y fotos de producto). Por defecto 0,02 USD.',
+    'rates_storage' => 'Almacenamiento: USD por MB ocupado ahora (ficheros del equipo, multimedia, adjuntos, fotos de producto y audios de transcripción). Por defecto 0,02 USD.',
     'rates_transcription' => 'Transcripción: USD por minuto de audio transcrito en una reunión. Por defecto 0,037 USD, el coste de 0,22 USD/h con la ganancia ×10.',
     'rates_voice' => 'Voz ElevenLabs: USD por cada 1.000 caracteres de la locución. Por defecto 0,80 USD, el coste de 0,08 USD con la ganancia ×10. Se cobra aunque el reel falle después.',
     'rates_video' => 'Vídeo de anuncio: USD por reel generado. Por defecto 1,89 USD, tres fotos verticales en calidad media (0,063 USD cada una) con la ganancia ×10.',
