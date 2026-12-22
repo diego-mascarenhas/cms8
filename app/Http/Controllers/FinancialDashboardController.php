@@ -6,11 +6,11 @@ use App\Models\ExchangeRate;
 use App\Models\Invoice;
 use App\Models\Payment;
 use App\Services\Finance\FinanceCfoBriefService;
+use App\Services\Finance\FinanceDailyTotalService;
 use App\Services\Finance\InvoiceAnalyticsService;
 use App\Services\Finance\InvoicedLineItemsService;
 use App\Services\Finance\PaymentReportingCurrencyService;
 use App\Services\Finance\ServiceCategoryOptionsService;
-use App\Services\Finance\VatHaciendaCsvExportService;
 use App\Services\Finance\VatReportingService;
 use App\Support\SqlDateExpressions;
 use Carbon\Carbon;
@@ -26,8 +26,8 @@ class FinancialDashboardController extends Controller
         protected PaymentReportingCurrencyService $paymentReportingCurrencyService,
         protected ServiceCategoryOptionsService $serviceCategoryOptionsService,
         protected VatReportingService $vatReportingService,
-        protected VatHaciendaCsvExportService $vatHaciendaCsvExportService,
         protected FinanceCfoBriefService $financeCfoBriefService,
+        protected FinanceDailyTotalService $financeDailyTotalService,
     ) {}
 
     public function index(Request $request)
@@ -62,38 +62,24 @@ class FinancialDashboardController extends Controller
         $availableYears = range($maxYear, $minYear);
 
         $accounts = $this->paymentReportingCurrencyService->accountBalancesForDisplay();
-        $bookYearFrom = Carbon::create($selectedYear, 1, 1)->startOfDay();
-        $bookYearTo = Carbon::create($selectedYear, 12, 31)->endOfDay();
-        $monthlyTotals = $this->vatHaciendaCsvExportService->monthlyBookTotals(
-            (int) auth()->user()->currentTeam->id,
-            $bookYearFrom,
-            $bookYearTo,
-            $reportingCurrency,
-            includeCreditNotes: false,
-        )['months'];
-        $selectedMonth = Carbon::now()->month;
-
-        $currentMonthIncome = (float) ($monthlyTotals[$selectedMonth]['income'] ?? 0);
-        $currentMonthExpense = (float) ($monthlyTotals[$selectedMonth]['expense'] ?? 0);
-        $currentMonthProfit = $currentMonthIncome - $currentMonthExpense;
-
-        $ytdIncome = round(collect($monthlyTotals)->sum('income'), 2);
-        $ytdExpense = round(collect($monthlyTotals)->sum('expense'), 2);
-        $ytdProfit = $ytdIncome - $ytdExpense;
-
-        $monthlyData = [];
-        for ($month = 1; $month <= 12; $month++)
+        $selectedGrain = (string) $request->query('grain', FinanceDailyTotalService::GRAIN_MONTH);
+        if (! in_array($selectedGrain, FinanceDailyTotalService::grains(), true))
         {
-            $date = Carbon::create($selectedYear, $month, 1);
-            $monthlyIncome = (float) ($monthlyTotals[$month]['income'] ?? 0);
-            $monthlyExpense = (float) ($monthlyTotals[$month]['expense'] ?? 0);
-            $monthlyData[] = [
-                'month' => $date->format('M Y'),
-                'income' => $monthlyIncome,
-                'expense' => $monthlyExpense,
-                'profit' => $monthlyIncome - $monthlyExpense,
-            ];
+            $selectedGrain = FinanceDailyTotalService::GRAIN_MONTH;
         }
+
+        $team = auth()->user()->currentTeam;
+        $periodTotals = $this->financeDailyTotalService->periodTotals($team, $selectedYear, $selectedGrain);
+        $yearTotals = $this->financeDailyTotalService->yearTotals($team, $selectedYear);
+        $chartData = $this->financeDailyTotalService->chartSeries($team, $selectedYear, $selectedGrain);
+
+        $currentMonthIncome = $periodTotals['income'];
+        $currentMonthExpense = $periodTotals['expense'];
+        $currentMonthProfit = $periodTotals['profit'];
+
+        $ytdIncome = $yearTotals['income'];
+        $ytdExpense = $yearTotals['expense'];
+        $ytdProfit = $yearTotals['profit'];
 
         $profitMargin = $ytdIncome > 0 ? ($ytdProfit / $ytdIncome) * 100 : 0;
         $exchangeRates = $this->exchangeRateSummary();
@@ -101,27 +87,29 @@ class FinancialDashboardController extends Controller
             year: $selectedYear,
             teamId: auth()->user()?->currentTeam?->id,
         );
-        $team = auth()->user()?->currentTeam;
         $haciendaShareUrl = $team?->haciendaShareUrl(
             $vatSelection['year'],
             $vatSelection['period'],
         );
+        $periodLabels = $this->periodLabels($selectedGrain);
 
         return view('finance-dashboard.index', compact(
             'accounts',
             'selectedYear',
             'availableYears',
+            'selectedGrain',
             'currentMonthIncome',
             'currentMonthExpense',
             'currentMonthProfit',
             'ytdIncome',
             'ytdExpense',
             'ytdProfit',
-            'monthlyData',
+            'chartData',
             'profitMargin',
             'reportingCurrency',
             'exchangeRates',
             'haciendaShareUrl',
+            'periodLabels',
         ));
     }
 
@@ -317,6 +305,37 @@ class FinancialDashboardController extends Controller
                 ? $this->serviceCategoryOptionsService->optionsForInvoiceLines($teamId)
                 : [],
         ]);
+    }
+
+    /**
+     * @return array{profit: string, income: string, expense: string, chart_income: string, chart_profit: string}
+     */
+    private function periodLabels(string $grain): array
+    {
+        return match ($grain)
+        {
+            FinanceDailyTotalService::GRAIN_DAY => [
+                'profit' => __('Daily Profit'),
+                'income' => __('Daily Income'),
+                'expense' => __('Daily Expenses'),
+                'chart_income' => __('Income vs Expenses'),
+                'chart_profit' => __('Daily Profit'),
+            ],
+            FinanceDailyTotalService::GRAIN_WEEK => [
+                'profit' => __('Weekly Profit'),
+                'income' => __('Weekly Income'),
+                'expense' => __('Weekly Expenses'),
+                'chart_income' => __('Income vs Expenses'),
+                'chart_profit' => __('Weekly Profit'),
+            ],
+            default => [
+                'profit' => __('Monthly Profit'),
+                'income' => __('Monthly Income'),
+                'expense' => __('Monthly Expenses'),
+                'chart_income' => __('Income vs Expenses'),
+                'chart_profit' => __('Monthly Profit'),
+            ],
+        };
     }
 
     private function resolveFinanceBackUrl(Request $request): string

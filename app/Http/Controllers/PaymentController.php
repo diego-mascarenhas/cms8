@@ -6,6 +6,7 @@ use App\DataTables\PaymentDataTable;
 use App\Http\Requests\UpdatePaymentStatusRequest;
 use App\Models\Invoice;
 use App\Models\Payment;
+use App\Models\PaymentAccount;
 use App\Services\Finance\PaymentInvoiceLinkService;
 use App\Services\Finance\PaymentStatusUpdateService;
 use App\Services\Finance\PaymentSummaryService;
@@ -27,8 +28,23 @@ class PaymentController extends Controller
         $this->authorize('viewAny', Payment::class);
 
         $paymentSummary = $this->paymentSummaryService->forTeam(auth()->user()->currentTeam);
+        $accountFilterOptions = ['all' => __('All')] + PaymentAccount::query()
+            ->withoutGlobalScope('activeStatus')
+            ->orderBy('name')
+            ->pluck('name', 'id')
+            ->all();
+        $statusFilterOptions = [
+            PaymentSummaryService::FILTER_ALL => __('All'),
+            PaymentSummaryService::FILTER_ACTIONABLE => __('Pending'),
+            '2' => __('Approved'),
+            PaymentSummaryService::FILTER_FAILED => __('Failed'),
+        ];
 
-        return $dataTable->render('payments.index', compact('paymentSummary'));
+        return $dataTable->render('payments.index', compact(
+            'paymentSummary',
+            'accountFilterOptions',
+            'statusFilterOptions',
+        ));
     }
 
     public function linkInvoiceForm(Payment $payment): View|RedirectResponse

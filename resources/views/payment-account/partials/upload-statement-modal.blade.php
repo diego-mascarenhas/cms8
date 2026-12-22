@@ -1,11 +1,20 @@
 @php
     $defaultYear = (int) old('period_year', $defaultYear ?? now()->year);
     $defaultPeriod = old('period', $defaultPeriod ?? ('m:'.now()->month));
-    $yearOptions = [
-        now()->year,
-        now()->year - 1,
-        now()->year - 2,
+    $yearSelectOptions = [
+        now()->year => now()->year,
+        now()->year - 1 => now()->year - 1,
+        now()->year - 2 => now()->year - 2,
     ];
+    $periodSelectOptions = [];
+    for ($month = 1; $month <= 12; $month++)
+    {
+        $periodSelectOptions['m:'.$month] = \Carbon\Carbon::create(null, $month, 1)->translatedFormat('F');
+    }
+    for ($quarter = 1; $quarter <= 4; $quarter++)
+    {
+        $periodSelectOptions['q:'.$quarter] = 'Q'.$quarter;
+    }
 @endphp
 
 <div class="modal fade" id="uploadStatementModal" tabindex="-1" aria-hidden="true">
@@ -28,29 +37,26 @@
 
                 <div class="row g-3 mb-3">
                     <div class="col-md-6">
-                        <label for="period_year" class="form-label">{{ __('Año') }}</label>
-                        <select name="period_year" id="period_year" class="form-select" required>
-                            @foreach ($yearOptions as $year)
-                                <option value="{{ $year }}" @selected($defaultYear === (int) $year)>{{ $year }}</option>
-                            @endforeach
-                        </select>
+                        <x-input-select
+                            id="period_year"
+                            label="{{ __('Año') }}"
+                            :options="$yearSelectOptions"
+                            :value="$defaultYear"
+                            required
+                            :allow-clear="false"
+                            relative
+                        />
                     </div>
                     <div class="col-md-6">
-                        <label for="period" class="form-label">{{ __('Periodo') }}</label>
-                        <select name="period" id="period" class="form-select" required>
-                            <optgroup label="{{ __('Mes') }}">
-                                @for ($month = 1; $month <= 12; $month++)
-                                    <option value="m:{{ $month }}" @selected($defaultPeriod === 'm:'.$month)>
-                                        {{ \Carbon\Carbon::create(null, $month, 1)->translatedFormat('F') }}
-                                    </option>
-                                @endfor
-                            </optgroup>
-                            <optgroup label="{{ __('Trimestre') }}">
-                                @for ($quarter = 1; $quarter <= 4; $quarter++)
-                                    <option value="q:{{ $quarter }}" @selected($defaultPeriod === 'q:'.$quarter)>Q{{ $quarter }}</option>
-                                @endfor
-                            </optgroup>
-                        </select>
+                        <x-input-select
+                            id="period"
+                            label="{{ __('Periodo') }}"
+                            :options="$periodSelectOptions"
+                            :value="$defaultPeriod"
+                            required
+                            :allow-clear="false"
+                            relative
+                        />
                     </div>
                 </div>
 

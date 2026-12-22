@@ -10,6 +10,9 @@ class ExchangeRate extends Model
 {
     use HasFactory;
 
+    /** @var array<string, self|null> */
+    private static array $dailyQuoteCache = [];
+
     /**
      * The attributes that are mass assignable.
      *
@@ -164,6 +167,7 @@ class ExchangeRate extends Model
                 'rate' => $rate,
                 'fetched_at' => now(),
             ]);
+            static::flushDailyQuoteCache();
 
             return 'updated';
         }
@@ -175,6 +179,7 @@ class ExchangeRate extends Model
             'rate' => $rate,
             'fetched_at' => now(),
         ]);
+        static::flushDailyQuoteCache();
 
         return 'created';
     }
@@ -268,13 +273,29 @@ class ExchangeRate extends Model
      */
     public static function latestDailyOnOrBefore(string $base, string $target, string $date): ?self
     {
-        return static::query()
+        $cacheKey = strtoupper($base).'|'.strtoupper($target).'|'.$date;
+
+        if (array_key_exists($cacheKey, self::$dailyQuoteCache))
+        {
+            return self::$dailyQuoteCache[$cacheKey];
+        }
+
+        $quote = static::query()
             ->where('base_currency', strtoupper($base))
             ->where('target_currency', strtoupper($target))
             ->whereDate('date', '<=', $date)
             ->orderByDesc('date')
             ->orderByDesc('id')
             ->first();
+
+        self::$dailyQuoteCache[$cacheKey] = $quote;
+
+        return $quote;
+    }
+
+    public static function flushDailyQuoteCache(): void
+    {
+        self::$dailyQuoteCache = [];
     }
 
     /**

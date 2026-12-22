@@ -433,6 +433,138 @@ class VatHaciendaCsvExportService
         ];
     }
 
+    /**
+     * Accountant-book totals keyed by invoice date. Credit notes stay out unless requested.
+     *
+     * @return array{
+     *     days: array<string, array{income: float, expense: float}>,
+     *     missing_pairs: list<string>
+     * }
+     */
+    public function dailyBookTotals(
+        int $teamId,
+        Carbon $from,
+        Carbon $to,
+        string $targetCurrency,
+        bool $includeCreditNotes = false,
+    ): array {
+        $this->forgetBookCaches();
+
+        $fromDate = $from->toDateString();
+        $toDate = $to->toDateString();
+        $days = [];
+        $missingPairs = [];
+        $invoices = $this->bookInvoices($teamId, $from, $to);
+        $this->ensureBookRates($invoices, $from, $to, $targetCurrency);
+
+        foreach ($invoices as $invoice)
+        {
+            $invoiceDate = $invoice->date ? Carbon::parse($invoice->date)->toDateString() : null;
+
+            if ($invoiceDate === null || $invoiceDate < $fromDate || $invoiceDate > $toDate)
+            {
+                continue;
+            }
+
+            $isCreditNote = $invoice->isCreditNote();
+
+            if ($isCreditNote && ! $includeCreditNotes)
+            {
+                continue;
+            }
+
+            $operation = (string) $invoice->operation;
+
+            if (! in_array($operation, ['sell', 'buy'], true))
+            {
+                continue;
+            }
+
+            [, $converted] = $this->rowForInvoice($invoice, $targetCurrency, $from);
+            $this->addDailyConvertedAmount(
+                $days,
+                $missingPairs,
+                $invoiceDate,
+                $operation === 'sell' ? 'income' : 'expense',
+                $converted['total'] ?? null,
+                strtoupper((string) $invoice->currency_code),
+                $targetCurrency,
+            );
+        }
+
+        foreach (['invoices', 'credit_notes'] as $documentScope)
+        {
+            if ($documentScope === 'credit_notes' && ! $includeCreditNotes)
+            {
+                continue;
+            }
+
+            $syncs = $this->unlinkedStripeSyncs($teamId, $from, $to, $documentScope);
+            $this->ensureStripeSyncRates($syncs, $from, $to, $targetCurrency);
+
+            foreach ($syncs as $sync)
+            {
+                $syncDate = $this->fiscalDateForSync($sync)->toDateString();
+                [, $converted] = $this->rowForStripeSync($sync, $targetCurrency);
+                $this->addDailyConvertedAmount(
+                    $days,
+                    $missingPairs,
+                    $syncDate,
+                    'income',
+                    $converted['total'] ?? null,
+                    strtoupper((string) $sync->currency),
+                    $targetCurrency,
+                );
+            }
+        }
+
+        foreach ($days as $day => $totals)
+        {
+            $days[$day] = [
+                'income' => round($totals['income'], 2),
+                'expense' => round($totals['expense'], 2),
+            ];
+        }
+
+        ksort($days);
+
+        return [
+            'days' => $days,
+            'missing_pairs' => array_values(array_unique($missingPairs)),
+        ];
+    }
+
+    /**
+     * @param  array<string, array{income: float, expense: float}>  $days
+     * @param  list<string>  $missingPairs
+     */
+    private function addDailyConvertedAmount(
+        array &$days,
+        array &$missingPairs,
+        string $date,
+        string $side,
+        ?float $converted,
+        string $currency,
+        string $targetCurrency,
+    ): void {
+        if (! isset($days[$date]))
+        {
+            $days[$date] = ['income' => 0.0, 'expense' => 0.0];
+        }
+
+        if ($converted !== null)
+        {
+            $days[$date][$side] += $converted;
+
+            return;
+        }
+
+        if ($currency !== '' && $currency !== strtoupper($targetCurrency))
+        {
+            $missingPairs[] = $currency.'->'.$targetCurrency;
+        }
+    }
+
     private function parseSpanishAmount(string $value): ?float
     {
         $value = trim($value);
@@ -451,6 +583,12 @@ class VatHaciendaCsvExportService
         }
 
         return (float) $normalized;
+    }
+
+    public function forgetBookCaches(): void
+    {
+        $this->bookInvoiceCache = [];
+        $this->unlinkedStripeSyncCache = [];
     }
 
     /**

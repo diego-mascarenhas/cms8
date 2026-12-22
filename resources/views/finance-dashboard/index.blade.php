@@ -29,17 +29,30 @@
         </p>
     </div>
     <div class="mt-3 mt-md-0 d-flex flex-wrap justify-content-end gap-2 ms-md-auto">
-        <form method="GET" action="{{ route('finance-dashboard.index') }}" class="d-flex align-items-center">
-            <label for="financial-dashboard-year" class="form-label mb-0 me-2">{{ __('Year') }}</label>
-            <div class="position-relative w-px-100">
-                <select id="financial-dashboard-year" name="year" class="select2 form-select js-filter-select" onchange="this.form.submit()">
-                    @foreach($availableYears as $year)
-                        <option value="{{ $year }}" @selected($year === $selectedYear)>{{ $year }}</option>
-                    @endforeach
-                </select>
+        <form method="GET" action="{{ route('finance-dashboard.index') }}" class="d-flex align-items-end gap-2" id="finance-dashboard-filters">
+            <div class="w-px-100 text-start">
+                <x-input-select
+                    id="year"
+                    :label="__('Year')"
+                    :options="collect($availableYears)->mapWithKeys(fn ($year) => [$year => (string) $year])->all()"
+                    :value="$selectedYear"
+                    :allow-clear="false"
+                />
+            </div>
+            <div class="w-px-150 text-start">
+                <x-input-select
+                    id="grain"
+                    :label="__('Period')"
+                    :options="[
+                        'day' => __('Day'),
+                        'week' => __('Week'),
+                        'month' => __('Month'),
+                    ]"
+                    :value="$selectedGrain"
+                    :allow-clear="false"
+                />
             </div>
         </form>
-        @include('partials.filter-select2-script')
 
         <a href="{{ route('income.index') }}" class="btn btn-outline-success">
             <i class="ti ti-trending-up me-1"></i> {{ __('Income') }}
@@ -67,7 +80,7 @@
             <div class="card-body">
                 <div class="d-flex align-items-start justify-content-between h-100">
                     <div class="content-left">
-                        <span>{{ __('Monthly Profit') }}</span>
+                        <span>{{ $periodLabels['profit'] }}</span>
                         <div class="d-flex align-items-center my-2">
                             <h3 class="mb-0 me-2 {{ $currentMonthProfit >= 0 ? 'text-success' : 'text-danger' }}">
                                 {{ $formatCardAmount($currentMonthProfit) }} <small class="text-muted fs-6">{{ $reportingCurrency }}</small>
@@ -88,7 +101,7 @@
             <div class="card-body">
                 <div class="d-flex align-items-start justify-content-between h-100">
                     <div class="content-left">
-                        <span>{{ __('Monthly Income') }}</span>
+                        <span>{{ $periodLabels['income'] }}</span>
                         <div class="d-flex align-items-center my-2">
                             <h3 class="mb-0 me-2 text-success">{{ $formatCardAmount($currentMonthIncome) }} <small class="text-muted fs-6">{{ $reportingCurrency }}</small></h3>
                         </div>
@@ -107,7 +120,7 @@
             <div class="card-body">
                 <div class="d-flex align-items-start justify-content-between h-100">
                     <div class="content-left">
-                        <span>{{ __('Monthly Expenses') }}</span>
+                        <span>{{ $periodLabels['expense'] }}</span>
                         <div class="d-flex align-items-center my-2">
                             <h3 class="mb-0 me-2 text-danger">{{ $formatCardAmount($currentMonthExpense) }} <small class="text-muted fs-6">{{ $reportingCurrency }}</small></h3>
                         </div>
@@ -214,8 +227,8 @@
         <div class="card">
             <div class="card-header d-flex justify-content-between align-items-center">
                 <div>
-                    <h5 class="card-title m-0">{{ __('Income vs Expenses') }}</h5>
-                    <p class="text-muted mb-0">{{ __('Selected year') }}: {{ $selectedYear }}</p>
+                    <h5 class="card-title m-0">{{ $periodLabels['chart_income'] }}</h5>
+                    <p class="text-muted mb-0">{{ __('Selected year') }}: {{ $selectedYear }} · {{ __($selectedGrain === 'day' ? 'Day' : ($selectedGrain === 'week' ? 'Week' : 'Month')) }}</p>
                 </div>
             </div>
             <div class="card-body">
@@ -228,8 +241,8 @@
     <div class="col-md-4">
         <div class="card">
             <div class="card-header">
-                <h5 class="card-title m-0">{{ __('Monthly Profit') }}</h5>
-                <p class="text-muted mb-0">{{ __('Selected year') }}: {{ $selectedYear }}</p>
+                <h5 class="card-title m-0">{{ $periodLabels['chart_profit'] }}</h5>
+                <p class="text-muted mb-0">{{ __('Selected year') }}: {{ $selectedYear }} · {{ __($selectedGrain === 'day' ? 'Day' : ($selectedGrain === 'week' ? 'Week' : 'Month')) }}</p>
             </div>
             <div class="card-body">
                 <div id="profitChart"></div>
@@ -292,12 +305,25 @@
 @push('scripts')
 <script>
 document.addEventListener('DOMContentLoaded', function () {
+    const financeDashboardFilters = document.getElementById('finance-dashboard-filters');
+    if (financeDashboardFilters && window.jQuery) {
+        jQuery('#year, #grain').on('change', function () {
+            financeDashboardFilters.submit();
+        });
+    }
+
     if (typeof ApexCharts === 'undefined') {
         return;
     }
 
-    const monthlyData = @json($monthlyData);
+    const chartData = @json($chartData);
     const numberLocale = (document.documentElement.lang || 'es-ES').replace('_', '-');
+    const axisTickAmount = chartData.length > 40 ? 12 : undefined;
+    const axisLabels = {
+        rotate: -45,
+        rotateAlways: chartData.length > 14,
+        hideOverlappingLabels: true
+    };
     let incomeExpenseChart = null;
     let profitChart = null;
 
@@ -311,11 +337,11 @@ document.addEventListener('DOMContentLoaded', function () {
         series: [
             {
                 name: @json(__('Income')),
-                data: monthlyData.map(function (d) { return d.income; })
+                data: chartData.map(function (d) { return d.income; })
             },
             {
                 name: @json(__('Expenses')),
-                data: monthlyData.map(function (d) { return d.expense; })
+                data: chartData.map(function (d) { return d.expense; })
             }
         ],
         colors: ['#2f7a4a', '#ea5455'],
@@ -333,7 +359,9 @@ document.addEventListener('DOMContentLoaded', function () {
             colors: ['transparent']
         },
         xaxis: {
-            categories: monthlyData.map(function (d) { return d.month; })
+            categories: chartData.map(function (d) { return d.label; }),
+            tickAmount: axisTickAmount,
+            labels: axisLabels
         },
         yaxis: {
             labels: {
@@ -371,7 +399,7 @@ document.addEventListener('DOMContentLoaded', function () {
         },
         series: [{
             name: @json(__('Profit')),
-            data: monthlyData.map(function (d) { return d.profit; })
+            data: chartData.map(function (d) { return d.profit; })
         }],
         colors: ['#3d5c73'],
         stroke: {
@@ -387,12 +415,11 @@ document.addEventListener('DOMContentLoaded', function () {
                 stops: [0, 90, 100]
             }
         },
+        dataLabels: { enabled: false },
         xaxis: {
-            categories: monthlyData.map(function (d) { return d.month; }),
-            labels: {
-                rotate: -45,
-                rotateAlways: true
-            }
+            categories: chartData.map(function (d) { return d.label; }),
+            tickAmount: axisTickAmount,
+            labels: axisLabels
         },
         yaxis: {
             labels: {
