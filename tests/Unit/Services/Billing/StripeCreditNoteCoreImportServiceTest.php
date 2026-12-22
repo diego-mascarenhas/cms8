@@ -29,7 +29,7 @@ class StripeCreditNoteCoreImportServiceTest extends TestCase
         ]);
     }
 
-    public function test_imports_credit_note_as_separate_invoice_without_touching_original(): void
+    public function test_imports_credit_note_as_separate_invoice_and_settles_original(): void
     {
         $team = Team::factory()->create();
         $enterprise = Enterprise::withoutGlobalScopes()->create([
@@ -59,6 +59,7 @@ class StripeCreditNoteCoreImportServiceTest extends TestCase
             (int) $team->id,
             [
                 'id' => 'cn_abono_001',
+                'invoice' => 'in_original_001',
                 'number' => '0005-0990',
                 'status' => 'issued',
                 'created' => strtotime('2026-05-10 12:00:00'),
@@ -100,6 +101,7 @@ class StripeCreditNoteCoreImportServiceTest extends TestCase
             (int) $team->id,
             [
                 'id' => 'cn_abono_002',
+                'invoice' => 'in_original_001',
                 'number' => '0005-0991',
                 'status' => 'issued',
                 'created' => strtotime('2026-05-11 12:00:00'),
@@ -119,6 +121,10 @@ class StripeCreditNoteCoreImportServiceTest extends TestCase
         $this->assertSame(100.0, (float) $original->gross_amount);
         $this->assertSame(121.0, (float) $original->total_amount);
         $this->assertSame('0005-0989', $original->number);
-        $this->assertSame(2, (int) $original->status);
+        $this->assertSame(6, (int) $original->status);
+        $this->assertSame(0.0, (float) $original->balance);
+        $this->assertSame('Bonificada (Nota de Crédito)', $original->status_label);
+        $this->assertFalse($original->isCreditNote());
+        $this->assertFalse($original->isOverdue());
     }
 }

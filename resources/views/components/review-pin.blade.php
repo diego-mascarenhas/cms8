@@ -5,7 +5,7 @@
         $pinned ??= isset($reviewInbox['pins'][$type->model().':'.$target->id]);
         $label = $pinned ? 'Ver revisión' : 'Marcar para revisión';
     @endphp
-    <button type="button" @class(['btn', 'btn-sm' => !$header, 'btn-icon', $pinned ? 'btn-label-primary' : 'btn-text-secondary', 'shadow-none' => $header])
+    <button type="button" @class(['btn', 'btn-sm' => !$header, 'btn-icon', $pinned ? 'btn-label-primary' : 'btn-text-secondary', 'shadow-none'])
         data-review-open="{{ route('reviews.create', [$type->value, $target->id]) }}"
         data-review-pin aria-pressed="{{ $pinned ? 'true' : 'false' }}"
         aria-label="{{ $label }}: {{ $type->title($target) }}"

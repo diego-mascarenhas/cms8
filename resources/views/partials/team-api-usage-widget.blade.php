@@ -32,7 +32,7 @@
             </div>
 
             @if (! empty($tokenStats['byModule']))
-                <div class="mb-2" id="tokensByModuleChart" data-chart-height="160"></div>
+                <div class="mb-2 overflow-hidden" id="tokensByModuleChart" data-chart-height="320"></div>
             @endif
 
             <div class="border-top pt-2 mt-2">

@@ -7,7 +7,7 @@ use App\Models\Subscription;
 use App\Models\SubscriptionProduct;
 use App\Models\Team;
 use App\Services\Billing\TeamBillingDataService;
-use App\Services\StripeAccountResolver;
+use App\Services\Billing\TeamSaasInvoiceHistoryService;
 use App\Services\TaxIdentifierService;
 use App\Support\BillingUpdateError;
 use App\Support\StripeErrorMessage;
@@ -247,52 +247,23 @@ class BillingController extends Controller
      */
     private function stripeInvoices(Team $team): array
     {
-        $customerId = trim((string) $team->stripe_id);
-        $secret = StripeAccountResolver::secretForCategory('mailer');
-
-        if ($customerId === '' || $secret === '')
-        {
-            return [];
-        }
-
-        try
-        {
-            \Stripe\Stripe::setApiKey($secret);
-            $customer = \Stripe\Customer::retrieve($customerId);
-            $customerTeamId = $customer->metadata->team_id ?? null;
-
-            if ($customerTeamId && (int) $customerTeamId !== (int) $team->id)
-            {
-                return [];
-            }
-
-            $invoices = \Stripe\Invoice::all([
-                'customer' => $customerId,
-                'limit' => 20,
-            ]);
-
-            return collect($invoices->data)->map(function ($invoice): array
+        return app(TeamSaasInvoiceHistoryService::class)
+            ->forTeam($team)
+            ->map(function (object $invoice): array
             {
                 return [
                     'id' => (string) $invoice->id,
-                    'number' => $invoice->number ? (string) $invoice->number : null,
+                    'number' => $invoice->number !== 'N/A' ? (string) $invoice->number : null,
                     'status' => (string) $invoice->status,
-                    'amount_paid' => (int) $invoice->amount_paid,
-                    'amount_due' => (int) $invoice->amount_due,
+                    'amount_paid' => $invoice->status === 'paid' ? (int) $invoice->amount_cents : 0,
+                    'amount_due' => (int) $invoice->amount_cents,
                     'currency' => strtoupper((string) $invoice->currency),
-                    'created_at' => isset($invoice->created) ? date('c', (int) $invoice->created) : null,
-                    'hosted_invoice_url' => $invoice->hosted_invoice_url ? (string) $invoice->hosted_invoice_url : null,
-                    'invoice_pdf' => $invoice->invoice_pdf ? (string) $invoice->invoice_pdf : null,
+                    'created_at' => $invoice->created_at?->toIso8601String(),
+                    'hosted_invoice_url' => $invoice->hosted_invoice_url,
+                    'invoice_pdf' => $invoice->invoice_pdf,
                 ];
-            })->values()->all();
-        } catch (\Exception $exception)
-        {
-            Log::warning('Could not load billing invoices', [
-                'team_id' => $team->id,
-                'message' => $exception->getMessage(),
-            ]);
-
-            return [];
-        }
+            })
+            ->values()
+            ->all();
     }
 }

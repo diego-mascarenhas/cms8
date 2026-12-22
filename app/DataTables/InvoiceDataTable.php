@@ -139,7 +139,7 @@ class InvoiceDataTable extends DataTable
             ->editColumn('balance', function ($data)
             {
                 return InvoiceTableAmountFormatter::formatNative(
-                    (float) ($data->balance ?? 0),
+                    $data->collectionBalance(),
                     $data->currency_code,
                 );
             })

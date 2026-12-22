@@ -123,6 +123,16 @@ table.dataTable td.dt-control:before {
 
 div.dataTables_processing {
   color: var(--bs-primary);
+  background-color: #fff;
+  border-radius: 0.375rem;
+  box-shadow: 0 0.25rem 1rem rgba(15, 23, 42, 0.12);
+  padding: 0.75rem 0.5rem 0.5rem;
+  z-index: 3;
+}
+
+html.dark-style div.dataTables_processing {
+  background-color: #2f3349;
+  box-shadow: 0 0.25rem 1rem rgba(0, 0, 0, 0.35);
 }
 
 div.dataTables_processing > div:last-child > div {

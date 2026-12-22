@@ -756,6 +756,35 @@
         @php
             $hasInvoices = $invoices->count() > 0;
             $hasProjects = $activeProjects->count() > 0 || $pastProjects->count() > 0;
+            $invoiceStatusFilterOptions = ['all' => 'Todos'];
+            $invoiceStatusOrder = [
+                'Vencida',
+                'Pendiente',
+                'Emitiendo',
+                'Borrador',
+                'Cobrada',
+                'Pagada',
+                'Bonificada',
+                'Nota de Crédito',
+                'Bonificada (Nota de Crédito)',
+                'Incobrable',
+                'Anulada',
+            ];
+            $presentInvoiceStatuses = $invoices->map(fn ($invoice) => $invoice->status_label)->unique();
+            foreach ($invoiceStatusOrder as $statusLabel)
+            {
+                if ($presentInvoiceStatuses->contains($statusLabel))
+                {
+                    $invoiceStatusFilterOptions[$statusLabel] = $statusLabel;
+                }
+            }
+            foreach ($presentInvoiceStatuses as $statusLabel)
+            {
+                if (! isset($invoiceStatusFilterOptions[$statusLabel]))
+                {
+                    $invoiceStatusFilterOptions[$statusLabel] = $statusLabel;
+                }
+            }
         @endphp
 
         {{-- Facturas (bloque colapsable, estilo ibox CMS7) --}}
@@ -766,9 +795,11 @@
                     <span>Facturas</span>
                 </span>
                 <div class="d-flex flex-nowrap align-items-center gap-2 ms-auto min-w-0" style="overflow-x: auto;">
-                    <span class="badge bg-label-secondary">Saldo pendiente: {{ \App\Helpers\Helpers::formatDecimal((float) $invoiceBalanceTotal) }}</span>
-                    <span class="badge bg-label-primary">{{ $invoices->count() }} {{ $invoices->count() === 1 ? 'registro' : 'registros' }}</span>
                     @if($invoices->count() > 0)
+                        <div id="client-invoice-status-filter-wrapper" class="w-px-250 text-start flex-shrink-0">
+                            <label for="client-invoice-status-filter" class="visually-hidden">Estado de las facturas</label>
+                            <x-input-select id="client-invoice-status-filter" :options="$invoiceStatusFilterOptions" value="all" :allow-clear="false" />
+                        </div>
                         <div class="input-group input-group-merge flex-shrink-1 min-w-0" style="max-width: 220px;">
                             <span class="input-group-text"><i class="ti ti-search"></i></span>
                             <input type="search" class="form-control form-control-sm" id="clientInvoicesTableSearch" placeholder="{{ __('Search') }}" autocomplete="off" aria-label="{{ __('Search') }}">
@@ -828,8 +859,8 @@
                                             <td data-order="{{ $invoice->date ? \Carbon\Carbon::parse($invoice->date)->format('Y-m-d') : '' }}">{{ $invoice->date ? \Carbon\Carbon::parse($invoice->date)->format('d/m/Y') : '—' }}</td>
                                             <td @if($invoice->due_date) data-order="{{ \Carbon\Carbon::parse($invoice->due_date)->format('Y-m-d') }}" @endif>{{ $invoice->due_date ? \Carbon\Carbon::parse($invoice->due_date)->format('d/m/Y') : '' }}</td>
                                             <td class="text-end text-nowrap">{{ \App\Helpers\Helpers::formatDecimal((float) ($invoice->total_amount ?? 0)) }} <span class="text-muted">{{ $invoice->currency_code }}</span></td>
-                                            <td class="text-end text-nowrap">{{ \App\Helpers\Helpers::formatDecimal((float) ($invoice->balance ?? 0)) }} <span class="text-muted">{{ $invoice->currency_code }}</span></td>
-                                            <td class="text-center" data-order="{{ $invoice->listStatusSortPriority() }}">{!! $invoice->status_badge !!}</td>
+                                            <td class="text-end text-nowrap">{{ \App\Helpers\Helpers::formatDecimal($invoice->collectionBalance()) }} <span class="text-muted">{{ $invoice->currency_code }}</span></td>
+                                            <td class="text-center" data-order="{{ $invoice->listStatusSortPriority() }}" data-search="{{ $invoice->status_label }}">{!! $invoice->status_badge !!}</td>
                                         </tr>
                                     @endforeach
                                 </tbody>
@@ -849,8 +880,8 @@
         </div>
 
         {{-- Proyectos (colapsable; activos + historial) --}}
-        <div class="mb-4">
-            <div class="d-flex flex-nowrap justify-content-between align-items-center gap-2 py-3">
+        <div class="card mb-4">
+            <div class="card-header d-flex flex-nowrap justify-content-between align-items-center gap-2 py-3">
                 <span class="d-inline-flex align-items-center gap-2 text-body fw-semibold user-select-none flex-shrink-0" role="button" tabindex="0" data-bs-toggle="collapse" data-bs-target="#clientProjectsBlock" aria-expanded="{{ $hasProjects ? 'true' : 'false' }}" aria-controls="clientProjectsBlock" style="cursor: pointer;">
                     <i class="ti {{ $hasProjects ? 'ti-chevron-up' : 'ti-chevron-down' }} collapse-chevron"></i>
                     <span>Proyectos</span>
@@ -872,10 +903,10 @@
                 </div>
             </div>
             <div class="collapse {{ $hasProjects ? 'show' : '' }}" id="clientProjectsBlock">
-                <div>
+                <div class="card-body border-top">
                     @if($activeProjects->count() > 0)
-                        <div class="table-responsive mb-4">
-                            <table class="table table-sm table-hover mb-0">
+                        <div class="table-responsive {{ $pastProjects->count() > 0 ? 'mb-4' : '' }}">
+                            <table class="table table-hover mb-0">
                                 <thead>
                                     <tr>
                                         <th>Proyecto</th>
@@ -888,8 +919,10 @@
                                     @foreach($activeProjects as $project)
                                         <tr>
                                             <td class="fw-medium">
-                                                <x-review-pin :target="$project" />
-                                                <a href="{{ route('project.show', $project->id) }}" class="text-decoration-none">{{ $project->name }}</a>
+                                                <span class="d-inline-flex align-items-center gap-2">
+                                                    <a href="{{ route('project.show', $project->id) }}" class="text-decoration-none">{{ $project->name }}</a>
+                                                    <x-review-pin :target="$project" />
+                                                </span>
                                             </td>
                                             <td class="text-muted small">
                                                 @php
@@ -913,16 +946,19 @@
                             </table>
                         </div>
                     @elseif($pastProjects->count() === 0)
-                        <div class="text-center py-3 mb-4">
-                            <i class="ti ti-folder-off display-6 text-muted mb-2 d-block"></i>
-                            <p class="text-muted mb-0">Sin proyectos.</p>
+                        <div class="text-center py-4">
+                            <div class="mb-3">
+                                <i class="ti ti-folder-off display-4 text-muted"></i>
+                            </div>
+                            <h6 class="mb-1">Sin proyectos</h6>
+                            <p class="text-muted mb-0">No hay proyectos para este cliente.</p>
                         </div>
                     @endif
 
                     @if($pastProjects->count() > 0)
                         <h6 class="text-muted mb-3">Proyectos pasados</h6>
                         <div class="table-responsive">
-                            <table class="table table-sm table-hover mb-0">
+                            <table class="table table-hover mb-0">
                                 <thead>
                                     <tr>
                                         <th>Proyecto</th>
@@ -936,8 +972,10 @@
                                     @foreach($pastProjects->take(6) as $project)
                                         <tr>
                                             <td class="fw-medium">
-                                                <x-review-pin :target="$project" />
-                                                <a href="{{ route('project.show', $project->id) }}" class="text-decoration-none text-muted">{{ $project->name }}</a>
+                                                <span class="d-inline-flex align-items-center gap-2">
+                                                    <a href="{{ route('project.show', $project->id) }}" class="text-decoration-none text-muted">{{ $project->name }}</a>
+                                                    <x-review-pin :target="$project" />
+                                                </span>
                                             </td>
                                             <td class="text-muted small">
                                                 @php
@@ -1426,6 +1464,21 @@ document.addEventListener('DOMContentLoaded', function () {
             invoicesSearchInput.addEventListener('input', function () {
                 clientInvoicesDt.search(this.value).draw();
             });
+        }
+        var invoicesStatusFilter = document.getElementById('client-invoice-status-filter');
+        if (invoicesStatusFilter) {
+            var escapeInvoiceStatusRegex = function (value) {
+                return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            };
+            var applyInvoiceStatusFilter = function () {
+                var status = invoicesStatusFilter.value === 'all' ? '' : invoicesStatusFilter.value;
+                clientInvoicesDt.column(6).search(status ? '^' + escapeInvoiceStatusRegex(status) + '$' : '', true, false).draw();
+            };
+            if (window.jQuery) {
+                window.jQuery(invoicesStatusFilter).on('change', applyInvoiceStatusFilter);
+            } else {
+                invoicesStatusFilter.addEventListener('change', applyInvoiceStatusFilter);
+            }
         }
     }
 

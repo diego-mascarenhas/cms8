@@ -7,6 +7,7 @@ use App\Models\Domain;
 use App\Models\Enterprise;
 use App\Models\Order;
 use App\Models\Project;
+use App\Models\ProjectStatus;
 use App\Models\ReviewItem;
 use App\Models\Server;
 use App\Models\Service;
@@ -230,8 +231,14 @@ class ReviewBoardTest extends TestCase
             'team_id' => $this->team->id, 'enterprise_id' => $this->client->id,
             'name' => 'Proyecto de prueba', 'responsible_id' => $this->owner->id, 'status_id' => 1,
         ]);
+        $pastProject = Project::withoutGlobalScopes()->create([
+            'team_id' => $this->team->id, 'enterprise_id' => $this->client->id,
+            'name' => 'Proyecto pasado', 'responsible_id' => $this->owner->id,
+            'status_id' => ProjectStatus::STATUS_NOT_APPROVED,
+        ]);
         $contactPin = route('reviews.create', ['contact', $contact->id]);
         $projectPin = route('reviews.create', ['project', $project->id]);
+        $pastProjectPin = route('reviews.create', ['project', $pastProject->id]);
         $page = $this->actingAs($this->owner)->get(route('client.show', $this->client->id))
             ->assertOk()->assertSee($contactPin, false)->assertSee($projectPin, false);
         $page->assertSeeInOrder([
@@ -244,9 +251,19 @@ class ReviewBoardTest extends TestCase
         ], false);
         $this->assertSame(1, substr_count($page->getContent(), 'id="review-editor"'));
         $this->assertMatchesRegularExpression(
-            '/class="btn btn-sm btn-icon btn-text-secondary"\s+data-review-open="'.preg_quote($contactPin, '/').'"/',
+            '/class="btn btn-sm btn-icon btn-text-secondary shadow-none"\s+data-review-open="'.preg_quote($contactPin, '/').'"/',
             $page->getContent(),
         );
+        $this->assertMatchesRegularExpression(
+            '/class="btn btn-sm btn-icon btn-text-secondary shadow-none"\s+data-review-open="'.preg_quote($projectPin, '/').'"/',
+            $page->getContent(),
+        );
+        $page->assertSeeInOrder([
+            'Proyecto de prueba',
+            $projectPin,
+            'Proyecto pasado',
+            $pastProjectPin,
+        ], false);
         $this->postJson($contactPin)->assertCreated();
         $contactPage = $this->get(route('contact.show', $contact->id))->assertOk();
         $this->assertMatchesRegularExpression(

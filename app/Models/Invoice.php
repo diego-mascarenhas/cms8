@@ -222,8 +222,18 @@ class Invoice extends Model
         return $base.$resource.'/'.$externalId;
     }
 
+    /** @var array<int, float> */
+    private static array $preloadedCreditNoteTotals = [];
+
+    private ?float $relatedCreditNoteTotalCache = null;
+
     public function getStatusLabelAttribute(): string
     {
+        if ($this->isFullyCreditedOriginal())
+        {
+            return 'Bonificada (Nota de Crédito)';
+        }
+
         return match ((int) $this->status)
         {
             3 => 'Anulada',
@@ -239,17 +249,169 @@ class Invoice extends Model
 
     public function isCreditNote(): bool
     {
-        if (in_array((int) $this->status, [4, 6], true))
-        {
-            return true;
-        }
-
         if ((int) $this->type_id === 2)
         {
             return true;
         }
 
-        return str_starts_with((string) $this->source_reference_id, 'cn_');
+        if (str_starts_with((string) $this->source_reference_id, 'cn_'))
+        {
+            return true;
+        }
+
+        return (int) $this->status === 4;
+    }
+
+    public function isFullyCreditedOriginal(): bool
+    {
+        if ($this->isCreditNote())
+        {
+            return false;
+        }
+
+        if ((int) $this->status === 6)
+        {
+            return true;
+        }
+
+        $total = round((float) $this->total_amount, 2);
+        if ($total <= 0)
+        {
+            return false;
+        }
+
+        return $this->relatedCreditNoteTotal() + 0.009 >= $total;
+    }
+
+    public function collectionBalance(): float
+    {
+        if ($this->isFullyCreditedOriginal() || (int) $this->status === 6)
+        {
+            return 0.0;
+        }
+
+        return round((float) $this->balance, 2);
+    }
+
+    /**
+     * @param  iterable<int, self>  $invoices
+     */
+    public static function preloadRelatedCreditNoteTotals(iterable $invoices): void
+    {
+        $originals = [];
+        foreach ($invoices as $invoice)
+        {
+            if (! $invoice instanceof self || $invoice->isCreditNote())
+            {
+                continue;
+            }
+
+            $externalId = trim((string) $invoice->source_reference_id);
+            if ($externalId === '' || ! str_starts_with($externalId, 'in_'))
+            {
+                continue;
+            }
+
+            $originals[$invoice->team_id.'|'.$externalId] = $invoice;
+        }
+
+        if ($originals === [])
+        {
+            return;
+        }
+
+        $teamIds = [];
+        $externalIds = [];
+        foreach ($originals as $invoice)
+        {
+            $teamIds[] = (int) $invoice->team_id;
+            $externalIds[] = (string) $invoice->source_reference_id;
+        }
+
+        $syncRows = InvoiceSync::query()
+            ->whereIn('team_id', array_values(array_unique($teamIds)))
+            ->where('provider', 'stripe')
+            ->where('external_id', 'like', 'cn_%')
+            ->get(['team_id', 'external_id', 'raw_payload']);
+
+        $creditNoteIdsByOriginal = [];
+        $creditNoteExternalIds = [];
+        foreach ($syncRows as $sync)
+        {
+            $invoiceField = data_get($sync->raw_payload, 'invoice');
+            if (is_array($invoiceField))
+            {
+                $invoiceField = data_get($invoiceField, 'id');
+            }
+
+            $originalExternalId = trim((string) $invoiceField);
+            $key = $sync->team_id.'|'.$originalExternalId;
+            if (! isset($originals[$key]))
+            {
+                continue;
+            }
+
+            $creditNoteIdsByOriginal[$key][] = (string) $sync->external_id;
+            $creditNoteExternalIds[] = (string) $sync->external_id;
+        }
+
+        $creditNoteTotals = [];
+        if ($creditNoteExternalIds !== [])
+        {
+            $notes = static::withoutGlobalScopes()
+                ->whereIn('team_id', array_values(array_unique($teamIds)))
+                ->whereIn('source_reference_id', array_values(array_unique($creditNoteExternalIds)))
+                ->where('status', '!=', 3)
+                ->get(['team_id', 'source_reference_id', 'total_amount']);
+
+            foreach ($notes as $note)
+            {
+                $creditNoteTotals[$note->team_id.'|'.$note->source_reference_id] = round((float) $note->total_amount, 2);
+            }
+        }
+
+        foreach ($originals as $key => $invoice)
+        {
+            $total = 0.0;
+            foreach ($creditNoteIdsByOriginal[$key] ?? [] as $creditNoteExternalId)
+            {
+                $total += $creditNoteTotals[$invoice->team_id.'|'.$creditNoteExternalId] ?? 0.0;
+            }
+
+            $rounded = round($total, 2);
+            self::$preloadedCreditNoteTotals[(int) $invoice->id] = $rounded;
+            $invoice->relatedCreditNoteTotalCache = $rounded;
+        }
+    }
+
+    public function relatedCreditNoteTotal(): float
+    {
+        if ($this->relatedCreditNoteTotalCache !== null)
+        {
+            return $this->relatedCreditNoteTotalCache;
+        }
+
+        if ($this->id && array_key_exists((int) $this->id, self::$preloadedCreditNoteTotals))
+        {
+            $this->relatedCreditNoteTotalCache = self::$preloadedCreditNoteTotals[(int) $this->id];
+
+            return $this->relatedCreditNoteTotalCache;
+        }
+
+        $total = 0.0;
+        foreach ($this->relatedCreditNotes() as $creditNote)
+        {
+            if ((int) $creditNote->status === 3)
+            {
+                continue;
+            }
+
+            $total += (float) $creditNote->total_amount;
+        }
+
+        $this->relatedCreditNoteTotalCache = round($total, 2);
+
+        return $this->relatedCreditNoteTotalCache;
     }
 
     public function isBuyOperation(): bool
@@ -392,12 +554,12 @@ class Invoice extends Model
 
     public function isOverdue(): bool
     {
-        if (in_array((int) $this->status, [3, 4, 5, 6, 7, 9], true))
+        if ($this->isFullyCreditedOriginal() || in_array((int) $this->status, [3, 4, 5, 6, 7, 9], true))
         {
             return false;
         }
 
-        if ($this->due_date === null || (float) $this->balance <= 0)
+        if ($this->due_date === null || $this->collectionBalance() <= 0)
         {
             return false;
         }
@@ -411,8 +573,8 @@ class Invoice extends Model
      */
     public function listStatusSortPriority(): int
     {
-        $status = (int) $this->status;
-        $balance = (float) $this->balance;
+        $status = $this->isFullyCreditedOriginal() ? 6 : (int) $this->status;
+        $balance = $this->collectionBalance();
         $closedStatuses = [3, 4, 5, 6, 7, 9];
         $dueBeforeToday = $this->due_date !== null
             && Carbon::parse($this->due_date)->startOfDay()->lt(Carbon::now()->startOfDay());
@@ -473,7 +635,7 @@ class Invoice extends Model
 
     private function collectionStatusLabel(): string
     {
-        if ((float) $this->balance <= 0)
+        if ($this->collectionBalance() <= 0)
         {
             return $this->isBuyOperation() ? 'Pagada' : 'Cobrada';
         }

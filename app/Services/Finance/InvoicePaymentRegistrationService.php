@@ -52,7 +52,7 @@ class InvoicePaymentRegistrationService
 
     public function isPaymentRegistrationEligible(Invoice $invoice): bool
     {
-        if ((float) $invoice->balance <= 0)
+        if ($invoice->isFullyCreditedOriginal() || $invoice->collectionBalance() <= 0)
         {
             return false;
         }

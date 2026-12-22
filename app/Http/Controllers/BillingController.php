@@ -9,9 +9,11 @@ use App\Models\AffiliateInvitation;
 use App\Models\BillingAffiliateCommission;
 use App\Models\Team;
 use App\Services\AffiliateReferralLinkBuilder;
+use App\Services\Billing\TeamSaasInvoiceHistoryService;
 use App\Services\StripeAccountResolver;
 use App\Services\TaxIdentifierService;
 use App\Services\TeamApiUsageStatsService;
+use App\Services\TeamBillingUsageSummaryService;
 use App\Services\TeamStripeCustomerService;
 use App\Support\AffiliateCommission;
 use App\Support\BillingUpdateError;
@@ -104,13 +106,6 @@ class BillingController extends Controller
                         \Log::warning('Could not retrieve tax IDs: '.$e->getMessage());
                     }
 
-                    // Get invoices
-                    $invoicesData = \Stripe\Invoice::all([
-                        'customer' => $customerId,
-                        'limit' => 20,
-                    ]);
-                    $invoices = collect($invoicesData->data);
-
                     // Get subscriptions
                     $subscriptionsData = \Stripe\Subscription::all([
                         'customer' => $customerId,
@@ -127,7 +122,6 @@ class BillingController extends Controller
 
                     $stripeData = [
                         'customer' => $customer,
-                        'invoices' => $invoicesData,
                         'subscriptions' => $subscriptionsData,
                     ];
                 }
@@ -152,6 +146,8 @@ class BillingController extends Controller
             ]);
             $stripeData = null;
         }
+
+        $invoices = app(TeamSaasInvoiceHistoryService::class)->forTeam($team);
 
         $team->resetProspectMonthlyLimitsIfNeeded();
         $remainingProspectCredits = $team->getRemainingProspectCredits();
@@ -212,6 +208,8 @@ class BillingController extends Controller
             $tokenStats = TeamApiUsageStatsService::forTeam((int) $team->id);
         }
 
+        $usagePreview = app(TeamBillingUsageSummaryService::class)->invoicePreview($team);
+
         return view('billing.index', compact(
             'team',
             'currentPlan',
@@ -233,6 +231,7 @@ class BillingController extends Controller
             'affiliateReferralPlans',
             'affiliateInvitations',
             'tokenStats',
+            'usagePreview',
         ));
     }
 

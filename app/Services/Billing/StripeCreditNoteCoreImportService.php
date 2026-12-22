@@ -16,11 +16,12 @@ class StripeCreditNoteCoreImportService
         private readonly InvoiceCurrencyService $currencyService,
         private readonly CreditNoteNumberAllocator $creditNoteNumberAllocator,
         private readonly StripeInvoiceSyncUpserter $invoiceSyncUpserter,
+        private readonly InvoiceCreditNoteSettlementService $settlementService,
     ) {}
 
     /**
      * Import a Stripe credit note as its own local invoice document.
-     * The original invoice is never modified by this method.
+     * The original issued number, date, totals, and lines stay unchanged.
      *
      * @param  array<string, mixed>  $creditNotePayload
      */
@@ -123,12 +124,14 @@ class StripeCreditNoteCoreImportService
             $existing->fill($payload);
             $existing->save();
             $this->syncItems($existing, $creditNotePayload, $subtotal, $tax);
+            $this->settlementService->settleOriginal($originalInvoice->fresh() ?? $originalInvoice);
 
             return $existing->fresh(['items']);
         }
 
         $invoice = Invoice::withoutGlobalScopes()->create($payload);
         $this->syncItems($invoice, $creditNotePayload, $subtotal, $tax);
+        $this->settlementService->settleOriginal($originalInvoice->fresh() ?? $originalInvoice);
 
         return $invoice->fresh(['items']);
     }

@@ -49,6 +49,7 @@ use App\Services\Fiscal\FiscalExportService;
 use App\Services\Fiscal\NullFiscalExportAdapter;
 use App\Support\ExpenseDocumentTypes;
 use App\Support\InvoiceListState;
+use App\Support\StripeInvoiceBillTo;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -529,6 +530,20 @@ class InvoiceController extends Controller
 
         $this->authorize('view', $invoice);
 
+        if (! $invoice->isCreditNote() && $invoice->isFullyCreditedOriginal())
+        {
+            app(\App\Services\Billing\InvoiceCreditNoteSettlementService::class)->settleOriginal($invoice);
+            $invoice->refresh();
+            $invoice->load([
+                'enterprise.enterpriseBillingAddresses.taxStatusType',
+                'billingAddress.taxStatusType',
+                'items.category',
+                'type',
+                'stripeInvoiceSync',
+                'fiscalExports',
+            ]);
+        }
+
         if ($invoice->isBuyOperation())
         {
             return redirect()->route('expense.edit', $invoice);
@@ -594,6 +609,7 @@ class InvoiceController extends Controller
         $invoiceListState = InvoiceListState::fromArray(request()->query());
         $storedSupplierDocument = app(ManualInvoiceDocumentService::class)->storedRelativePath($invoice);
         $supplierDocumentName = is_string($storedSupplierDocument) ? basename($storedSupplierDocument) : '';
+        $billTo = StripeInvoiceBillTo::forInvoice($invoice);
 
         return view('invoices.show', compact(
             'invoice',
@@ -619,6 +635,7 @@ class InvoiceController extends Controller
             'canDiscardDraft',
             'invoiceListState',
             'supplierDocumentName',
+            'billTo',
         ));
     }
 

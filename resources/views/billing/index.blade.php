@@ -19,18 +19,33 @@
 				const series = [];
 				const colors = ['#42bdac', '#8592a3', '#2f7a4a', '#ffab00', '#ff3e1d', '#3d5c73'];
 
-				Object.values(moduleData).forEach(module => {
-					if (module.tokens_used > 0) {
+				Object.values(moduleData)
+					.filter(module => module.tokens_used > 0)
+					.sort((a, b) => b.tokens_used - a.tokens_used)
+					.forEach(module => {
 						labels.push(module.module_name);
 						series.push(module.tokens_used);
+					});
+
+				const formatCompactTokens = value => {
+					const amount = Number(value) || 0;
+					if (amount < 1000) {
+						return amount.toLocaleString();
 					}
-				});
+					if (amount < 1000000) {
+						return (Math.round(amount / 100) / 10).toLocaleString() + 'K';
+					}
+					if (amount < 1000000000) {
+						return (Math.round(amount / 100000) / 10).toLocaleString() + 'M';
+					}
+					return (Math.round(amount / 100000000) / 10).toLocaleString() + 'B';
+				};
 
 				if (series.length > 0) {
 					const chartEl = document.querySelector('#tokensByModuleChart');
 					const chartHeight = chartEl && chartEl.dataset.chartHeight
 						? parseInt(chartEl.dataset.chartHeight, 10)
-						: 160;
+						: 320;
 					const chart = new ApexCharts(chartEl, {
 						chart: {
 							type: 'donut',
@@ -59,14 +74,14 @@
 							},
 							itemMargin: {
 								horizontal: 8,
-								vertical: 5
+								vertical: 4
 							},
 							offsetY: 0
 						},
 						plotOptions: {
 							pie: {
 								donut: {
-									size: '70%',
+									size: '72%',
 									labels: {
 										show: true,
 										name: {
@@ -74,11 +89,11 @@
 										},
 										value: {
 											show: true,
-											fontSize: '18px',
+											fontSize: '16px',
 											fontWeight: 600,
 											color: '#566a7f',
 											offsetY: 4,
-											formatter: val => parseInt(val).toLocaleString()
+											formatter: val => formatCompactTokens(val)
 										},
 										total: {
 											show: true,
@@ -87,7 +102,7 @@
 											fontWeight: 400,
 											color: '#a1acb8',
 											label: 'Total tokens',
-											formatter: w => w.globals.seriesTotals.reduce((a, b) => a + b, 0).toLocaleString()
+											formatter: w => formatCompactTokens(w.globals.seriesTotals.reduce((a, b) => a + b, 0))
 										}
 									}
 								}
@@ -102,7 +117,7 @@
 							breakpoint: 480,
 							options: {
 								chart: {
-									height: Math.max(130, chartHeight - 20)
+									height: Math.max(220, chartHeight - 20)
 								},
 								legend: {
 									fontSize: '10px'
@@ -558,6 +573,62 @@
 	@endif
 </div>
 
+<!-- Current usage cycle -->
+<div class="row mb-4">
+	<div class="col-12">
+		<div class="card">
+			<div class="card-header">
+				<h5 class="card-title mb-1">Consumo del periodo</h5>
+				<p class="text-muted mb-0">
+					{{ $usagePreview['frequency_label'] ?? '' }}
+					· {{ $usagePreview['period_label'] ?? '' }}
+					@if(!empty($usagePreview['closes_on']))
+						· Se cierra el {{ $usagePreview['closes_on'] }}
+					@endif
+				</p>
+			</div>
+			<div class="card-body">
+				<div class="table-responsive">
+					<table class="table table-sm mb-0">
+						<thead>
+							<tr>
+								<th>Ítem</th>
+								<th>Detalle</th>
+								<th class="text-end">Importe</th>
+							</tr>
+						</thead>
+						<tbody>
+							@foreach($usagePreview['invoices'] ?? [] as $usageInvoice)
+								<tr>
+									<td colspan="3" class="text-muted pt-3">
+										{{ $usageInvoice['title'] }} · {{ $usageInvoice['period_label'] }}
+										<span class="fw-normal">· {{ $usageInvoice['note'] }}</span>
+									</td>
+								</tr>
+								@foreach($usageInvoice['lines'] as $line)
+									@continue(($line['kind'] ?? '') === 'token_source')
+									<tr>
+										<td>{{ $line['description'] }}</td>
+										<td>{{ $line['detail'] }}</td>
+										<td class="text-end text-nowrap">{{ $line['formatted_amount'] }}</td>
+									</tr>
+								@endforeach
+							@endforeach
+						</tbody>
+						<tfoot>
+							<tr>
+								<th>Total pendiente</th>
+								<th></th>
+								<th class="text-end text-nowrap">{{ $usagePreview['formatted']['total_billed'] ?? $usagePreview['formatted']['billed'] ?? '' }}</th>
+							</tr>
+						</tfoot>
+					</table>
+				</div>
+			</div>
+		</div>
+	</div>
+</div>
+
 <!-- Billing History -->
 <div class="row mb-4">
 	<div class="col-12">
@@ -584,9 +655,9 @@
 								<td>
 									<span class="fw-medium">{{ $invoice->number ?? 'N/A' }}</span>
 								</td>
-								<td>{{ \Carbon\Carbon::createFromTimestamp($invoice->created)->format('d/m/Y') }}</td>
+								<td>{{ $invoice->created_at?->format('d/m/Y') ?? '—' }}</td>
 								<td class="text-end">
-									<span class="fw-medium">{{ number_format($invoice->amount_due / 100, 2) }} €</span>
+									<span class="fw-medium">{{ $invoice->amount_label }}</span>
 								</td>
 								<td class="text-center">
 									<span class="badge bg-label-{{ $invoice->status === 'paid' ? 'success' : ($invoice->status === 'open' ? 'warning' : 'secondary') }}">

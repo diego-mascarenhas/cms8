@@ -228,6 +228,110 @@ class ClientShowBillingActivityTest extends TestCase
         ]);
     }
 
+    public function test_client_show_hides_consumptions_whose_local_invoice_was_deleted(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create();
+        $user->assignRole('admin');
+        $team = $user->ownedTeams()->first();
+        $user->forceFill(['current_team_id' => $team->id])->save();
+
+        $eur = Currency::query()->where('code', 'EUR')->firstOrFail();
+
+        $client = Enterprise::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => 'Clean Up',
+            'code' => 'cus_deleted_consumption',
+            'type_id' => 1,
+            'status_id' => 1,
+        ]);
+
+        InvoiceSync::query()->create([
+            'team_id' => $team->id,
+            'provider' => 'stripe',
+            'external_id' => 'in_deleted_usage',
+            'customer_id' => $client->code,
+            'number' => 'STR-DELETED',
+            'status' => 'draft',
+            'billing_reason' => 'manual',
+            'currency' => 'usd',
+            'total' => 416.68,
+            'paid' => false,
+            'invoice_created_at' => '2026-11-16 10:00:00',
+            'raw_payload' => [
+                'lines' => [
+                    'data' => [
+                        ['description' => 'Almacenamiento · Septiembre 2026'],
+                    ],
+                ],
+            ],
+        ]);
+
+        InvoiceSync::query()->create([
+            'team_id' => $team->id,
+            'provider' => 'stripe',
+            'external_id' => 'in_live_usage',
+            'customer_id' => $client->code,
+            'number' => '0005-9003',
+            'status' => 'paid',
+            'billing_reason' => 'manual',
+            'currency' => 'eur',
+            'total' => 2.53,
+            'paid' => true,
+            'invoice_created_at' => '2026-09-01 10:00:00',
+            'raw_payload' => [
+                'lines' => [
+                    'data' => [
+                        ['description' => 'Tokens IA · Agosto 2026'],
+                    ],
+                ],
+            ],
+        ]);
+
+        $deletedInvoice = Invoice::query()->create([
+            'team_id' => $team->id,
+            'enterprise_id' => $client->id,
+            'operation' => 'sell',
+            'number' => 'STR-DELETED',
+            'date' => '2026-11-16',
+            'gross_amount' => 416.68,
+            'total_amount' => 416.68,
+            'balance' => 416.68,
+            'status' => 9,
+            'type_id' => 1,
+            'currency_id' => $eur->id,
+            'source_provider' => 'stripe',
+            'source_reference_id' => 'in_deleted_usage',
+        ]);
+        $deletedInvoice->delete();
+
+        $liveInvoice = Invoice::query()->create([
+            'team_id' => $team->id,
+            'enterprise_id' => $client->id,
+            'operation' => 'sell',
+            'number' => '0005-9003',
+            'date' => '2026-09-01',
+            'gross_amount' => 2.53,
+            'total_amount' => 2.53,
+            'balance' => 0,
+            'status' => 2,
+            'type_id' => 1,
+            'currency_id' => $eur->id,
+            'source_provider' => 'stripe',
+            'source_reference_id' => 'in_live_usage',
+        ]);
+
+        $response = $this->actingAs($user)->get(route('client.show', $client->id));
+
+        $response->assertOk();
+        $response->assertSee('Tokens IA · Agosto 2026');
+        $response->assertSee(route('invoice.show', $liveInvoice->id), false);
+        $response->assertDontSee('Almacenamiento · Septiembre 2026');
+        $response->assertDontSee('STR-DELETED');
+        $response->assertDontSee(route('invoice.show', $deletedInvoice->id), false);
+        $response->assertSee('1 consumo');
+        $response->assertDontSee('2 consumos');
+    }
+
     public function test_a_repeated_service_on_the_same_subscription_can_be_removed(): void
     {
         $user = User::factory()->withPersonalTeam()->create();

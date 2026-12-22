@@ -508,9 +508,7 @@ class VatHaciendaCsvExportService
 
     private function invoiceMatchesDocumentScope(Invoice $invoice, string $documentScope): bool
     {
-        $isCreditNote = in_array((int) $invoice->status, [4, 6], true)
-            || (int) $invoice->type_id === 2
-            || str_starts_with((string) $invoice->source_reference_id, 'cn_');
+        $isCreditNote = $invoice->isCreditNote();
 
         return $documentScope === 'credit_notes' ? $isCreditNote : ! $isCreditNote;
     }

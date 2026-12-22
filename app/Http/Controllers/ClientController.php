@@ -10,6 +10,7 @@ use App\Models\EnterpriseDepartment;
 use App\Models\EnterpriseStatus;
 use App\Models\EnterpriseType;
 use App\Models\Invoice;
+use App\Models\InvoiceSync;
 use App\Models\ProjectStatus;
 use App\Models\Service;
 use App\Models\ServiceSync;
@@ -353,7 +354,17 @@ class ClientController extends Controller
                 ->get()
             : collect();
 
-        $consumptionInvoices = Invoice::withoutGlobalScopes()
+        $consumptionExternalIds = $consumptions->pluck('external_id')->filter()->all();
+        $deletedConsumptionIds = Invoice::onlyTrashed()
+            ->where('team_id', $client->team_id)
+            ->whereIn('source_reference_id', $consumptionExternalIds)
+            ->pluck('source_reference_id');
+
+        $consumptions = $consumptions
+            ->reject(fn (InvoiceSync $consumption): bool => $deletedConsumptionIds->contains($consumption->external_id))
+            ->values();
+
+        $consumptionInvoices = Invoice::query()
             ->where('team_id', $client->team_id)
             ->whereIn('source_reference_id', $consumptions->pluck('external_id')->filter()->all())
             ->get()
@@ -374,6 +385,8 @@ class ClientController extends Controller
             ->get(['id', 'name']);
 
         // Open statuses first, then the newest invoice date.
+        Invoice::preloadRelatedCreditNoteTotals($client->invoices);
+
         $invoices = $client->invoices->sort(function (Invoice $left, Invoice $right): int
         {
             $byPriority = $left->listStatusSortPriority() <=> $right->listStatusSortPriority();
@@ -391,7 +404,6 @@ class ClientController extends Controller
             return $right->id <=> $left->id;
         })->values();
 
-        $invoiceBalanceTotal = $client->invoices->sum('balance');
         $paymentCard = app(CustomerPaymentMethodReader::class)->forCustomer($client->team, (string) $client->code);
         $headlineCards = ClientHeadlineMetrics::cards($invoices, $subscriptions, $paymentCard);
 
@@ -410,7 +422,6 @@ class ClientController extends Controller
             'linkedContacts',
             'enterpriseDepartments',
             'invoices',
-            'invoiceBalanceTotal',
             'headlineCards',
             'mergedInto',
         ));
