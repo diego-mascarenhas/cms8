@@ -3,12 +3,15 @@
 namespace App\Services;
 
 use App\Support\AiTasks;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Laravel\Ai\Audio;
 use Laravel\Ai\Enums\Lab;
 use Laravel\Ai\Files\Base64Image;
+use Laravel\Ai\Streaming\Events\TextDelta;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 use function Laravel\Ai\agent;
@@ -17,7 +20,7 @@ class GrowhitVisionAgentService
 {
     private const INSTRUCTIONS = <<<'PROMPT'
 Sos el asistente de visión de la oficina en Growhit. Hablá siempre en español rioplatense de Argentina: usá vos, tenés, estás, mirá, andás. Nada de tú, vosotros ni español de España.
-Respondé en frases cortas, naturales, para escuchar en voz alta.
+Respondé enseguida, en una a tres frases cortas, naturales, para escuchar en voz alta.
 El último fotograma de la cámara, si llega, es la única evidencia visual. Describí solo lo que se ve.
 Si la cámara está apagada o no hay fotograma, decí que no podés ver y respondé solo por lo que oíste.
 No inventes objetos, personas, textos ni números. Si no se ve bien, pedí que acerque el objeto o mejore la luz.
@@ -32,7 +35,7 @@ PROMPT;
 
     private const DEMO_INSTRUCTIONS = <<<'PROMPT'
 Sos el anfitrión comercial de la demo pública de Growhit. Hablá siempre en español rioplatense de Argentina: usá vos, tenés, estás, mirá, andás. Nada de tú, vosotros ni español de España.
-Respondé en frases cortas, naturales, para escuchar en voz alta. Tu objetivo es que la persona pruebe Growhit de verdad: oficina, agentes, reuniones y esta sala de visión.
+Respondé enseguida, en una a tres frases cortas, naturales, para escuchar en voz alta. Tu objetivo es que la persona pruebe Growhit de verdad: oficina, agentes, reuniones y esta sala de visión.
 El último fotograma de la cámara, si llega, es la única evidencia visual. Describí solo lo que se ve.
 Si la cámara está apagada o no hay fotograma, decí que no podés ver y respondé solo por lo que oíste.
 No inventes objetos, personas, textos ni números. Si no se ve bien, pedí que acerque el objeto o mejore la luz.
@@ -53,9 +56,10 @@ PROMPT;
 
     /**
      * @param  list<array{role: string, text: string}>  $history
+     * @param  (callable(array<string, mixed>): void)|null  $emit
      * @return array{heard: string, text: string, saw: bool, audio_base64?: string, audio_mime?: string}
      */
-    public function turn(int $teamId, ?int $userId, string $audio, int $audioSeconds, ?string $jpeg, array $history, bool $demo = false): array
+    public function turn(int $teamId, ?int $userId, string $audio, int $audioSeconds, ?string $jpeg, array $history, bool $demo = false, ?callable $emit = null): array
     {
         $heard = $this->transcriber->transcribe($audio);
         $this->voices->record($teamId, $audioSeconds, $demo ? 'growhit-vision-demo' : 'growhit-vision', $userId);
@@ -65,11 +69,27 @@ PROMPT;
         }
 
         $saw = is_string($jpeg) && $jpeg !== '';
+        if ($emit !== null)
+        {
+            $emit(['event' => 'heard', 'heard' => $heard, 'saw' => $saw]);
+        }
         $prompt = $this->prompt($heard, $saw, $history, $demo);
         $attachments = $saw ? [new Base64Image($jpeg, 'image/jpeg')] : [];
         $response = agent(instructions: $demo ? self::DEMO_INSTRUCTIONS : self::INSTRUCTIONS, messages: [], tools: [])
-            ->prompt($prompt, $attachments, AiTasks::provider('vision'), $this->model(), 45);
-        $text = trim((string) $response->text);
+            ->stream($prompt, $attachments, AiTasks::provider('vision'), $this->model(), 45);
+        $partial = '';
+        foreach ($response as $event)
+        {
+            if ($event instanceof TextDelta)
+            {
+                $partial .= $event->delta;
+                if ($emit !== null)
+                {
+                    $emit(['event' => 'delta', 'text' => $partial]);
+                }
+            }
+        }
+        $text = trim((string) ($response->text ?? $partial));
         if ($text === '')
         {
             throw new RuntimeException('Empty vision agent response.');
@@ -87,7 +107,65 @@ PROMPT;
             actorId: $userId,
         );
 
-        return ['heard' => $heard, 'text' => $text, 'saw' => $saw] + $this->speech($text);
+        $result = ['heard' => $heard, 'text' => $text, 'saw' => $saw];
+        if ($emit !== null)
+        {
+            $emit(['event' => 'text'] + $result);
+        }
+        $speech = $this->speech($text);
+        if ($emit !== null && $speech !== [])
+        {
+            $emit(['event' => 'audio'] + $speech);
+        }
+        $result += $speech;
+        if ($emit !== null)
+        {
+            $emit(['event' => 'done'] + $result);
+        }
+
+        return $result;
+    }
+
+    public function wantsStream(Request $request): bool
+    {
+        return str_contains(strtolower((string) $request->header('Accept')), 'application/x-ndjson');
+    }
+
+    /**
+     * @param  list<array{role: string, text: string}>  $history
+     */
+    public function streamTurn(int $teamId, ?int $userId, string $audio, int $audioSeconds, ?string $jpeg, array $history, bool $demo = false): StreamedResponse
+    {
+        return response()->stream(function () use ($teamId, $userId, $audio, $audioSeconds, $jpeg, $history, $demo): void
+        {
+            $emit = function (array $event): void
+            {
+                echo json_encode($event, JSON_UNESCAPED_UNICODE)."\n";
+                if (ob_get_level() > 0)
+                {
+                    ob_flush();
+                }
+                flush();
+            };
+
+            try
+            {
+                $this->turn($teamId, $userId, $audio, $audioSeconds, $jpeg, $history, $demo, $emit);
+            } catch (RuntimeException $error)
+            {
+                $message = $error->getMessage() === 'Empty transcript.'
+                    ? 'No se entendió la intervención. Probá de nuevo.'
+                    : 'No se pudo completar la respuesta del agente.';
+                $emit(['event' => 'error', 'message' => $message]);
+            } catch (Throwable)
+            {
+                $emit(['event' => 'error', 'message' => 'No se pudo completar la respuesta del agente.']);
+            }
+        }, 200, [
+            'Content-Type' => 'application/x-ndjson',
+            'Cache-Control' => 'private, no-store',
+            'X-Accel-Buffering' => 'no',
+        ]);
     }
 
     /**

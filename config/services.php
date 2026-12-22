@@ -270,6 +270,10 @@ return [
         'api_key' => env('CURSOR_API_KEY'),
     ],
 
+    'growhit_vision' => [
+        'agent_key' => env('GROWHIT_VISION_AGENT_KEY'),
+    ],
+
     'prospect_search' => [
         'team_id' => env('PROSPECT_SEARCH_TEAM_ID'),
         // URL of the Prospection frontend (React app). The email link must point here so users land on the frontend.
