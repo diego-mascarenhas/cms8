@@ -32,6 +32,8 @@ class GrowhitVisionDemoAgentTest extends TestCase
             'services.stripe.growhit_credits.monthly_free' => 0,
             'ai.providers.eleven.key' => 'test-key',
             'ai.providers.eleven.node_binary' => 'node',
+            'ai.tasks.vision.provider' => 'openai',
+            'ai.tasks.vision.model' => null,
         ]);
         Http::preventStrayRequests();
         Process::fake();
@@ -99,9 +101,14 @@ class GrowhitVisionDemoAgentTest extends TestCase
 
             return str_contains($prompt->prompt, 'Modo: Demo pública comercial')
                 && str_contains($prompt->prompt, 'Es el primer turno.')
+                && str_contains($prompt->prompt, 'Hay fotograma.')
                 && str_contains($instructions, 'anfitrión comercial')
                 && str_contains($instructions, 'inicie sesión o cree su cuenta')
                 && str_contains($instructions, 'español rioplatense de Argentina')
+                && str_contains($instructions, 'en la mano')
+                && str_contains($instructions, 'ojos')
+                && str_contains($instructions, 'pelo')
+                && str_contains($instructions, 'nunca reemplaza esa respuesta')
                 && $image instanceof Base64Image
                 && $image->base64 === self::JPEG;
         });
@@ -109,5 +116,28 @@ class GrowhitVisionDemoAgentTest extends TestCase
         $this->assertDatabaseHas('voice_recognition_usage_logs', [
             'team_id' => $team->id, 'user_id' => null, 'seconds' => 1, 'source' => 'growhit-vision-demo',
         ]);
+    }
+
+    public function test_the_demo_answers_eye_and_hair_color_from_the_camera_frame(): void
+    {
+        $this->demoTeam();
+        $this->fakeSpeech('¿De qué color son mis ojos?');
+        AnonymousAgent::fake(['Tus ojos se ven azules. Creá tu cuenta para usar Growhit con tu equipo.']);
+
+        $this->postJson(self::URL, $this->audio() + ['image' => self::JPEG])
+            ->assertOk()
+            ->assertJsonPath('saw', true)
+            ->assertJsonPath('heard', '¿De qué color son mis ojos?');
+
+        AnonymousAgent::assertPrompted(function (AgentPrompt $prompt): bool
+        {
+            $instructions = (string) $prompt->agent->instructions();
+
+            return str_contains($prompt->prompt, 'pregunta por algo visible')
+                && str_contains($prompt->prompt, 'color de ojos')
+                && str_contains($prompt->prompt, 'Usuario: ¿De qué color son mis ojos?')
+                && str_contains($instructions, 'pelo')
+                && str_contains($instructions, 'nunca reemplaza esa respuesta');
+        });
     }
 }

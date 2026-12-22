@@ -4,6 +4,7 @@ namespace Tests\Feature\Api;
 
 use App\Models\User;
 use App\Services\Billing\AiWallet;
+use App\Services\GrowhitVisionAgentService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Http;
@@ -32,6 +33,8 @@ class GrowhitVisionAgentTest extends TestCase
             'services.stripe.growhit_credits.monthly_free' => 0,
             'ai.providers.eleven.key' => 'test-key',
             'ai.providers.eleven.node_binary' => 'node',
+            'ai.tasks.vision.provider' => 'openai',
+            'ai.tasks.vision.model' => null,
         ]);
         Http::preventStrayRequests();
         Process::fake();
@@ -158,14 +161,40 @@ class GrowhitVisionAgentTest extends TestCase
             $instructions = (string) $prompt->agent->instructions();
 
             return str_contains($prompt->prompt, 'Cámara: fotograma adjunto')
+                && str_contains($prompt->prompt, 'Hay fotograma.')
                 && str_contains($prompt->prompt, 'Usuario: Hola')
                 && str_contains($instructions, 'cómo está')
                 && str_contains($instructions, 'preocupada')
                 && str_contains($instructions, 'arreglada')
+                && str_contains($instructions, 'en la mano')
+                && str_contains($instructions, 'ojos')
+                && str_contains($instructions, 'pelo')
                 && $prompt->attachments->count() === 1
                 && $image instanceof Base64Image
                 && $image->base64 === self::JPEG
                 && $image->mimeType() === 'image/jpeg';
+        });
+    }
+
+    public function test_a_visual_question_asks_the_agent_to_answer_from_the_frame(): void
+    {
+        $user = $this->manager();
+        $scope = $this->scope($user);
+        app(AiWallet::class)->configure($scope['teamId'], 'prepaid', 500, $user->id, 'grant');
+        $this->fakeSpeech('¿Qué tengo en la mano?');
+        AnonymousAgent::fake(['Tenés una taza en la mano.']);
+
+        $this->postJson(self::URL, $scope + $this->audio() + ['image' => self::JPEG])
+            ->assertOk()
+            ->assertJsonPath('saw', true)
+            ->assertJsonPath('text', 'Tenés una taza en la mano.');
+
+        AnonymousAgent::assertPrompted(function (AgentPrompt $prompt): bool
+        {
+            return str_contains($prompt->prompt, 'Cámara: fotograma adjunto')
+                && str_contains($prompt->prompt, 'pregunta por algo visible')
+                && str_contains($prompt->prompt, 'objeto en la mano')
+                && str_contains($prompt->prompt, 'Usuario: ¿Qué tengo en la mano?');
         });
     }
 
@@ -181,6 +210,25 @@ class GrowhitVisionAgentTest extends TestCase
             ->assertJsonPath('message', 'No se entendió la intervención. Probá de nuevo.');
         AnonymousAgent::assertNeverPrompted();
         Audio::assertNothingGenerated();
+    }
+
+    public function test_an_empty_vision_model_uses_a_camera_capable_default(): void
+    {
+        $service = app(GrowhitVisionAgentService::class);
+        $method = new \ReflectionMethod($service, 'model');
+
+        config(['ai.tasks.vision.provider' => 'openai', 'ai.tasks.vision.model' => null]);
+        $this->assertSame('gpt-4o-mini', $method->invoke($service));
+
+        config([
+            'ai.providers.gemini.key' => 'test-gemini',
+            'ai.tasks.vision.provider' => 'gemini',
+            'ai.tasks.vision.model' => '',
+        ]);
+        $this->assertSame('gemini-2.0-flash', $method->invoke($service));
+
+        config(['ai.tasks.vision.model' => 'gpt-4o']);
+        $this->assertSame('gpt-4o', $method->invoke($service));
     }
 
     public function test_the_env_example_documents_the_gemini_vision_key(): void
