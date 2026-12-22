@@ -182,4 +182,15 @@ class GrowhitVisionAgentTest extends TestCase
         AnonymousAgent::assertNeverPrompted();
         Audio::assertNothingGenerated();
     }
+
+    public function test_the_env_example_documents_the_gemini_vision_key(): void
+    {
+        $example = file_get_contents(base_path('.env.example'));
+
+        $this->assertNotFalse($example);
+        $this->assertMatchesRegularExpression('/^GEMINI_API_KEY=$/m', $example);
+        $this->assertMatchesRegularExpression('/^DEEPSEEK_API_KEY=$/m', $example);
+        $this->assertSame('gemini', config('ai.providers.gemini.driver'));
+        $this->assertSame('deepseek', config('ai.providers.deepseek.driver'));
+    }
 }
