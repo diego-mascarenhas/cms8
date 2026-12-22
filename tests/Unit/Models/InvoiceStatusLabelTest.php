@@ -104,6 +104,26 @@ class InvoiceStatusLabelTest extends TestCase
         $this->assertStringNotContainsString('Pendiente', $bonificada->status_badge);
     }
 
+    public function test_credited_invoice_status_shows_as_bonificada_nota_de_credito(): void
+    {
+        Carbon::setTestNow('2026-06-06 12:00:00');
+
+        $invoice = new Invoice([
+            'status' => 6,
+            'type_id' => 1,
+            'due_date' => '2026-06-01',
+            'balance' => 24,
+            'total_amount' => 24,
+            'source_reference_id' => 'in_credited',
+        ]);
+
+        $this->assertFalse($invoice->isCreditNote());
+        $this->assertFalse($invoice->isOverdue());
+        $this->assertSame('Bonificada (Nota de Crédito)', $invoice->status_label);
+        $this->assertStringContainsString('bg-label-success', $invoice->status_badge);
+        $this->assertSame(0.0, $invoice->collectionBalance());
+    }
+
     public function test_stripe_uncollectible_status_shows_as_incobrable_not_error(): void
     {
         $invoice = new Invoice([

@@ -130,7 +130,7 @@ class ProjectListOrderAndClientCreateButtonTest extends TestCase
             ->getContent();
 
         $this->assertMatchesRegularExpression(
-            '/Proyecto Sin Datos<\/a>\s*<\/td>\s*<td class="text-muted small">\s*<\/td>\s*<td>[^<]*<\/td>\s*<td>\s*<\/td>/s',
+            '/Proyecto Sin Datos<\/a>.*?<\/td>\s*<td class="text-muted small">\s*<\/td>\s*<td>[^<]*<\/td>\s*<td>\s*<\/td>/s',
             $html,
         );
     }

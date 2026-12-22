@@ -15,7 +15,7 @@ class InvoiceSummaryService
     public const EXCLUDED_STATUSES = [3, 7, 9];
 
     /** @var list<int> */
-    public const CREDIT_NOTE_STATUSES = [4, 6];
+    public const CREDIT_NOTE_STATUSES = [4];
 
     /** @var list<int> Bonificada — treated as zero balance, not pending collection. */
     public const BONIFIED_STATUSES = [5, 6];
@@ -211,7 +211,7 @@ class InvoiceSummaryService
                 ->where('invoices.balance', '>', 0),
             'credit_notes' => $query->where(function (Builder $creditNotes): void
             {
-                $creditNotes->whereIn('invoices.status', self::CREDIT_NOTE_STATUSES)
+                $creditNotes->where('invoices.status', 4)
                     ->orWhere('invoices.type_id', 2)
                     ->orWhere('invoices.source_reference_id', 'like', 'cn_%');
             }),

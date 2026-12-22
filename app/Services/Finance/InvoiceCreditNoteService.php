@@ -35,7 +35,7 @@ class InvoiceCreditNoteService
             return false;
         }
 
-        if (in_array((int) $invoice->status, self::BLOCKED_STATUSES, true))
+        if ($invoice->isFullyCreditedOriginal() || in_array((int) $invoice->status, self::BLOCKED_STATUSES, true))
         {
             return false;
         }

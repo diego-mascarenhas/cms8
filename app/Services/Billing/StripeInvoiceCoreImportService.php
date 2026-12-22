@@ -16,6 +16,7 @@ class StripeInvoiceCoreImportService
         private readonly StripeInvoiceCoreMapper $mapper,
         private readonly InvoiceCurrencyService $currencyService,
         private readonly StripeInvoiceItemImporter $itemImporter,
+        private readonly InvoiceCreditNoteSettlementService $settlementService,
     ) {}
 
     /**
@@ -205,13 +206,29 @@ class StripeInvoiceCoreImportService
             $existing->save();
             $this->itemImporter->syncForInvoice($existing, $row);
 
-            return $existing->fresh(['items']);
+            return $this->settleImportedInvoice($existing->fresh(['items']) ?? $existing, $isCreditNote);
         }
 
         $invoice = Invoice::withoutGlobalScopes()->create($payload);
         $this->itemImporter->syncForInvoice($invoice, $row);
 
-        return $invoice->fresh(['items']);
+        return $this->settleImportedInvoice($invoice->fresh(['items']) ?? $invoice, $isCreditNote);
+    }
+
+    private function settleImportedInvoice(Invoice $invoice, bool $isCreditNote): Invoice
+    {
+        if ($isCreditNote)
+        {
+            $original = $invoice->originalInvoice();
+            if ($original instanceof Invoice)
+            {
+                $this->settlementService->settleOriginal($original);
+            }
+
+            return $invoice;
+        }
+
+        return $this->settlementService->settleOriginal($invoice);
     }
 
     /**

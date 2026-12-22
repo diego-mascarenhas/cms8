@@ -529,6 +529,20 @@ class InvoiceController extends Controller
 
         $this->authorize('view', $invoice);
 
+        if (! $invoice->isCreditNote() && $invoice->isFullyCreditedOriginal())
+        {
+            app(\App\Services\Billing\InvoiceCreditNoteSettlementService::class)->settleOriginal($invoice);
+            $invoice->refresh();
+            $invoice->load([
+                'enterprise.enterpriseBillingAddresses.taxStatusType',
+                'billingAddress.taxStatusType',
+                'items.category',
+                'type',
+                'stripeInvoiceSync',
+                'fiscalExports',
+            ]);
+        }
+
         if ($invoice->isBuyOperation())
         {
             return redirect()->route('expense.edit', $invoice);

@@ -374,6 +374,8 @@ class ClientController extends Controller
             ->get(['id', 'name']);
 
         // Open statuses first, then the newest invoice date.
+        Invoice::preloadRelatedCreditNoteTotals($client->invoices);
+
         $invoices = $client->invoices->sort(function (Invoice $left, Invoice $right): int
         {
             $byPriority = $left->listStatusSortPriority() <=> $right->listStatusSortPriority();
@@ -391,7 +393,7 @@ class ClientController extends Controller
             return $right->id <=> $left->id;
         })->values();
 
-        $invoiceBalanceTotal = $client->invoices->sum('balance');
+        $invoiceBalanceTotal = $client->invoices->sum(fn (Invoice $invoice): float => $invoice->collectionBalance());
         $paymentCard = app(CustomerPaymentMethodReader::class)->forCustomer($client->team, (string) $client->code);
         $headlineCards = ClientHeadlineMetrics::cards($invoices, $subscriptions, $paymentCard);
 

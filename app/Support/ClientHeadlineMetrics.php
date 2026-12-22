@@ -24,7 +24,7 @@ class ClientHeadlineMetrics
 
         foreach ($invoices as $invoice)
         {
-            if (! $invoice instanceof Invoice || self::isCreditNote($invoice) || ! self::isSell($invoice))
+            if (! $invoice instanceof Invoice || self::isCreditNote($invoice) || $invoice->isFullyCreditedOriginal() || ! self::isSell($invoice))
             {
                 continue;
             }

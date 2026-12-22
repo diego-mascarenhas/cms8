@@ -828,7 +828,7 @@
                                             <td data-order="{{ $invoice->date ? \Carbon\Carbon::parse($invoice->date)->format('Y-m-d') : '' }}">{{ $invoice->date ? \Carbon\Carbon::parse($invoice->date)->format('d/m/Y') : '—' }}</td>
                                             <td @if($invoice->due_date) data-order="{{ \Carbon\Carbon::parse($invoice->due_date)->format('Y-m-d') }}" @endif>{{ $invoice->due_date ? \Carbon\Carbon::parse($invoice->due_date)->format('d/m/Y') : '' }}</td>
                                             <td class="text-end text-nowrap">{{ \App\Helpers\Helpers::formatDecimal((float) ($invoice->total_amount ?? 0)) }} <span class="text-muted">{{ $invoice->currency_code }}</span></td>
-                                            <td class="text-end text-nowrap">{{ \App\Helpers\Helpers::formatDecimal((float) ($invoice->balance ?? 0)) }} <span class="text-muted">{{ $invoice->currency_code }}</span></td>
+                                            <td class="text-end text-nowrap">{{ \App\Helpers\Helpers::formatDecimal($invoice->collectionBalance()) }} <span class="text-muted">{{ $invoice->currency_code }}</span></td>
                                             <td class="text-center" data-order="{{ $invoice->listStatusSortPriority() }}">{!! $invoice->status_badge !!}</td>
                                         </tr>
                                     @endforeach
@@ -888,8 +888,10 @@
                                     @foreach($activeProjects as $project)
                                         <tr>
                                             <td class="fw-medium">
-                                                <x-review-pin :target="$project" />
-                                                <a href="{{ route('project.show', $project->id) }}" class="text-decoration-none">{{ $project->name }}</a>
+                                                <span class="d-inline-flex align-items-center gap-2">
+                                                    <a href="{{ route('project.show', $project->id) }}" class="text-decoration-none">{{ $project->name }}</a>
+                                                    <x-review-pin :target="$project" />
+                                                </span>
                                             </td>
                                             <td class="text-muted small">
                                                 @php
@@ -936,8 +938,10 @@
                                     @foreach($pastProjects->take(6) as $project)
                                         <tr>
                                             <td class="fw-medium">
-                                                <x-review-pin :target="$project" />
-                                                <a href="{{ route('project.show', $project->id) }}" class="text-decoration-none text-muted">{{ $project->name }}</a>
+                                                <span class="d-inline-flex align-items-center gap-2">
+                                                    <a href="{{ route('project.show', $project->id) }}" class="text-decoration-none text-muted">{{ $project->name }}</a>
+                                                    <x-review-pin :target="$project" />
+                                                </span>
                                             </td>
                                             <td class="text-muted small">
                                                 @php

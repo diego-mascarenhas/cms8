@@ -40,8 +40,8 @@
     $invoicePrintUrl = $invoice->stripeHostedInvoiceUrl();
     $invoiceDownloadUrl = $invoice->stripeInvoicePdfUrl();
     $invoiceStripeDashboardUrl = $invoice->stripeDashboardUrl();
-    $showPendingBalance = round((float) $invoice->balance, 2) > 0
-        && round((float) $invoice->balance, 2) < round((float) $invoice->total_amount, 2);
+    $showPendingBalance = round($invoice->collectionBalance(), 2) > 0
+        && round($invoice->collectionBalance(), 2) < round((float) $invoice->total_amount, 2);
     $exchangeRateNote = \App\Support\InvoiceTableAmountFormatter::reportingConversionNote(
         (string) $currencyCode,
         (string) $reportingCurrency,
@@ -56,7 +56,7 @@
     $clientFiscalCondition = $billingAddress?->taxStatusType?->label();
     $displayDueDate = $invoice->due_date
         ?? optional($invoice->stripeInvoiceSync?->invoice_due_date)->toDateString()
-        ?? (round((float) $invoice->balance, 2) <= 0 ? $invoice->date : null);
+        ?? (round($invoice->collectionBalance(), 2) <= 0 ? $invoice->date : null);
     $paymentMethodLabel = collect($paymentDetails ?? [])
         ->pluck('method')
         ->filter(fn ($method) => filled($method))

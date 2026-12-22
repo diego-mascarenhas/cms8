@@ -37,7 +37,7 @@ class StripeInvoiceCreditNoteServiceTest extends TestCase
         ]);
     }
 
-    public function test_issuing_a_credit_note_leaves_the_original_invoice_unchanged(): void
+    public function test_issuing_a_credit_note_settles_the_original_invoice_without_rewriting_it(): void
     {
         $team = Team::factory()->create();
         $team->setSetting('stripe_secret', 'sk_test_example', [
@@ -124,6 +124,7 @@ class StripeInvoiceCreditNoteServiceTest extends TestCase
             {
                 return [
                     'id' => 'cn_keep_original',
+                    'invoice' => 'in_keep_original',
                     'number' => '0005-0990',
                     'status' => 'issued',
                     'created' => strtotime('2026-05-10 12:00:00'),
@@ -238,7 +239,8 @@ class StripeInvoiceCreditNoteServiceTest extends TestCase
         $this->assertSame('2026-05-01', Carbon::parse($original->date)->toDateString());
         $this->assertSame(100.0, (float) $original->gross_amount);
         $this->assertSame(121.0, (float) $original->total_amount);
-        $this->assertSame(2, (int) $original->status);
+        $this->assertSame(6, (int) $original->status);
+        $this->assertSame(0.0, (float) $original->balance);
         $this->assertCount(1, $original->items);
         $this->assertSame(100.0, (float) $original->items->first()->unit_price);
         $this->assertSame(21.0, (float) $original->items->first()->tax_percentage);
