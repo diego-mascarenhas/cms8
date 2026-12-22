@@ -47,13 +47,7 @@
         (string) $reportingCurrency,
         $invoiceDate,
     );
-    $billingAddress = $invoice->billingAddress
-        ?? $invoice->enterprise?->enterpriseBillingAddresses?->firstWhere('status', 1)
-        ?? $invoice->enterprise?->enterpriseBillingAddresses?->first();
-    $clientTaxId = trim((string) ($billingAddress?->identification_number
-        ?? $invoice->stripeInvoiceSync?->customer_tax_id
-        ?? ''));
-    $clientFiscalCondition = $billingAddress?->taxStatusType?->label();
+    $billTo = $billTo ?? \App\Support\StripeInvoiceBillTo::forInvoice($invoice);
     $displayDueDate = $invoice->due_date
         ?? optional($invoice->stripeInvoiceSync?->invoice_due_date)->toDateString()
         ?? (round($invoice->collectionBalance(), 2) <= 0 ? $invoice->date : null);
@@ -122,44 +116,40 @@
         <hr class="my-4 mx-n4" />
 
         <div class="row p-sm-3 p-0">
-          @if($invoice->enterprise)
-          @php
-            $clientLocality = $billingAddress?->locality ?: $invoice->enterprise->locality;
-            $clientPostalCode = $billingAddress?->postal_code ?: $invoice->enterprise->postal_code;
-            $clientAddress = $billingAddress?->address ?: $invoice->enterprise->address;
-            $hasClientContact = filled($clientAddress) || filled($clientLocality) || filled($clientPostalCode)
-              || filled($invoice->enterprise->phone) || filled($invoice->enterprise->email);
-          @endphp
+          @if($billTo)
           <div class="col-12 mb-2">
-            <p class="mb-0 fw-medium">{{ $billingAddress?->name ?: $invoice->enterprise->name }}</p>
+            <p class="mb-0 fw-medium">{{ $billTo->name }}</p>
           </div>
           <div class="col-xl-6 col-md-6 col-12 mb-xl-0 mb-md-0 mb-3">
-            @if($clientTaxId !== '')
+            @if($billTo->taxId !== '')
             <p class="mb-1">
               <span class="text-muted">{{ __('CUIT') }}:</span>
-              <span class="fw-medium">{{ $clientTaxId }}</span>
+              <span class="fw-medium">{{ $billTo->taxId }}</span>
             </p>
             @endif
-            @if(filled($clientFiscalCondition))
+            @if($billTo->fiscalCondition !== '')
             <p class="mb-0">
               <span class="text-muted">{{ __('Fiscal condition') }}:</span>
-              <span class="fw-medium">{{ $clientFiscalCondition }}</span>
+              <span class="fw-medium">{{ $billTo->fiscalCondition }}</span>
             </p>
             @endif
           </div>
-          @if($hasClientContact)
+          @if($billTo->hasContact())
           <div class="col-xl-6 col-md-6 col-12">
-            @if(filled($clientAddress))
-            <p class="mb-1">{{ $clientAddress }}</p>
+            @if($billTo->address !== '')
+            <p class="mb-1">{{ $billTo->address }}</p>
             @endif
-            @if($clientLocality || $clientPostalCode)
-            <p class="mb-1">{{ $clientLocality }} {{ $clientPostalCode }}</p>
+            @if($billTo->localityLine !== '')
+            <p class="mb-1">{{ $billTo->localityLine }}</p>
             @endif
-            @if($invoice->enterprise->phone)
-            <p class="mb-1">{{ $invoice->enterprise->phone }}</p>
+            @if($billTo->country !== '')
+            <p class="mb-1">{{ $billTo->country }}</p>
             @endif
-            @if($invoice->enterprise->email)
-            <p class="mb-0">{{ $invoice->enterprise->email }}</p>
+            @if($billTo->phone !== '')
+            <p class="mb-1">{{ $billTo->phone }}</p>
+            @endif
+            @if($billTo->email !== '')
+            <p class="mb-0">{{ $billTo->email }}</p>
             @endif
           </div>
           @endif

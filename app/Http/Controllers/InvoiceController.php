@@ -49,6 +49,7 @@ use App\Services\Fiscal\FiscalExportService;
 use App\Services\Fiscal\NullFiscalExportAdapter;
 use App\Support\ExpenseDocumentTypes;
 use App\Support\InvoiceListState;
+use App\Support\StripeInvoiceBillTo;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -608,6 +609,7 @@ class InvoiceController extends Controller
         $invoiceListState = InvoiceListState::fromArray(request()->query());
         $storedSupplierDocument = app(ManualInvoiceDocumentService::class)->storedRelativePath($invoice);
         $supplierDocumentName = is_string($storedSupplierDocument) ? basename($storedSupplierDocument) : '';
+        $billTo = StripeInvoiceBillTo::forInvoice($invoice);
 
         return view('invoices.show', compact(
             'invoice',
@@ -633,6 +635,7 @@ class InvoiceController extends Controller
             'canDiscardDraft',
             'invoiceListState',
             'supplierDocumentName',
+            'billTo',
         ));
     }
 
