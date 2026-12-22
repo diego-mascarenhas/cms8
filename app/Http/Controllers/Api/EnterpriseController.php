@@ -299,7 +299,7 @@ class EnterpriseController extends Controller
             ], 404);
         }
 
-        $invoice = Invoice::withoutGlobalScopes()
+        $invoice = Invoice::query()
             ->where('team_id', $enterprise->team_id)
             ->where('enterprise_id', $enterprise->id)
             ->whereKey($invoiceId)

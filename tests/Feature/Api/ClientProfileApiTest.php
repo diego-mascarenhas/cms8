@@ -290,4 +290,85 @@ class ClientProfileApiTest extends TestCase
             ->getJson('/api/enterprises/'.$other->id.'/invoices/'.$invoice->id.'/pdf')
             ->assertNotFound();
     }
+
+    public function test_profile_and_invoice_endpoints_omit_deleted_invoices(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create();
+        $user->assignRole('admin');
+        $team = $user->ownedTeams()->first();
+        $user->forceFill(['current_team_id' => $team->id])->save();
+        $eur = Currency::query()->where('code', 'EUR')->firstOrFail();
+
+        $client = Enterprise::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => 'Norte Studio',
+            'code' => 'cus_deleted_api',
+            'type_id' => 1,
+            'status_id' => 1,
+        ]);
+
+        $live = Invoice::query()->create([
+            'team_id' => $team->id,
+            'enterprise_id' => $client->id,
+            'operation' => 'sell',
+            'number' => '0005-LIVE',
+            'date' => '2026-09-01',
+            'gross_amount' => 10,
+            'total_amount' => 10,
+            'balance' => 0,
+            'status' => 2,
+            'type_id' => 1,
+            'currency_id' => $eur->id,
+        ]);
+
+        $deleted = Invoice::query()->create([
+            'team_id' => $team->id,
+            'enterprise_id' => $client->id,
+            'operation' => 'sell',
+            'number' => 'STR-OYFPLLPF',
+            'date' => '2026-11-16',
+            'gross_amount' => 416.68,
+            'total_amount' => 416.68,
+            'balance' => 416.68,
+            'status' => 9,
+            'type_id' => 1,
+            'currency_id' => $eur->id,
+            'source_provider' => 'stripe',
+            'source_reference_id' => 'in_deleted_api',
+        ]);
+        $deleted->delete();
+
+        $token = $user->createToken('deleted-invoice-api')->plainTextToken;
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/enterprises/'.$client->id.'/profile')
+            ->assertOk()
+            ->assertJsonPath('data.invoices.0.number', '0005-LIVE')
+            ->assertJsonCount(1, 'data.invoices')
+            ->assertJsonMissing(['number' => 'STR-OYFPLLPF']);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/invoices?search=STR-OYFPLLPF')
+            ->assertOk()
+            ->assertJsonCount(0, 'data');
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/invoices/'.$deleted->id)
+            ->assertNotFound();
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/invoices/'.$live->id)
+            ->assertOk()
+            ->assertJsonPath('data.number', '0005-LIVE');
+
+        $this->mock(StripeInvoicePdfRefresher::class, function ($mock): void
+        {
+            $mock->shouldReceive('freshPdfUrl')->never();
+        });
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/enterprises/'.$client->id.'/invoices/'.$deleted->id.'/pdf')
+            ->assertNotFound()
+            ->assertJsonPath('error', 'Factura no encontrada');
+    }
 }
