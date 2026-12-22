@@ -37,10 +37,11 @@ class PaymentIndexTableTest extends TestCase
         ]);
     }
 
-    public function test_payments_index_groups_date_above_invoice_and_shows_account_and_status_filters(): void
+    public function test_payments_index_shows_date_and_invoice_under_account_with_company_account_filters(): void
     {
         [$user, $team] = $this->makeAdminWithTeam();
         $account = $this->makeAccount($team, 'Mercado Pago');
+        $clientAccount = $this->makeAccount($team, '007 Recors', ['status' => 0]);
         $invoice = $this->makeInvoice($team, '0005-1369');
         $this->makePayment($team, $account, $invoice, [
             'date' => '2026-12-21',
@@ -54,21 +55,34 @@ class PaymentIndexTableTest extends TestCase
             ->assertSee('id="payment-account-filter"', false)
             ->assertSee('id="payment-status-filter"', false)
             ->assertSee('form-control select2', false)
+            ->assertSee('Mercado Pago', false)
+            ->assertDontSee('007 Recors', false)
             ->assertDontSee('id="payment-status-filter" value="all"', false)
-            ->assertDontSee('>'.__('Type').'<', false);
+            ->assertDontSee('>'.__('Type').'<', false)
+            ->assertSee('minimumResultsForSearch: Infinity', false);
 
         $this->assertStringContainsString("$('#payment-account-filter')", $page->getContent());
         $this->assertStringContainsString("$('#payment-status-filter')", $page->getContent());
         $this->assertStringContainsString('payment-table-filters', $page->getContent());
+        $this->assertMatchesRegularExpression(
+            '/id="payment-account-filter"[\s\S]*?<\/select>/',
+            $page->getContent(),
+        );
+        preg_match('/id="payment-account-filter"[\s\S]*?<\/select>/', $page->getContent(), $accountSelect);
+        $this->assertStringContainsString('Mercado Pago', $accountSelect[0] ?? '');
+        $this->assertStringNotContainsString('007 Recors', $accountSelect[0] ?? '');
+        $this->assertStringNotContainsString('value="'.$clientAccount->id.'"', $accountSelect[0] ?? '');
 
         $response = $this->actingAs($user)->withHeaders($this->ajaxHeaders())
             ->get(route('payments.index', $this->dataTablesQuery()));
 
         $response->assertOk();
-        $cell = (string) data_get($response->json('data.0'), 'invoice_id');
-        $this->assertStringContainsString('21/12/2026', $cell);
-        $this->assertStringContainsString('0005-1369', $cell);
-        $this->assertTrue(strpos($cell, '21/12/2026') < strpos($cell, '0005-1369'));
+        $this->assertSame('21/12/2026', (string) data_get($response->json('data.0'), 'date'));
+        $accountCell = (string) data_get($response->json('data.0'), 'account_id');
+        $this->assertStringContainsString('Mercado Pago', $accountCell);
+        $this->assertStringContainsString('0005-1369', $accountCell);
+        $this->assertStringContainsString('<small class="text-muted">', $accountCell);
+        $this->assertTrue(strpos($accountCell, 'Mercado Pago') < strpos($accountCell, '0005-1369'));
     }
 
     public function test_payments_index_filters_by_account_and_status(): void
@@ -129,7 +143,7 @@ class PaymentIndexTableTest extends TestCase
         $this->assertSame((int) $approved->id, (int) data_get($combined->json('data.0'), 'id'));
     }
 
-    public function test_payment_account_movements_group_date_above_invoice_without_type_column(): void
+    public function test_payment_account_movements_keep_date_and_invoice_in_separate_columns(): void
     {
         [$user, $team] = $this->makeAdminWithTeam();
         $account = $this->makeAccount($team, 'Caja Rural');
@@ -148,10 +162,9 @@ class PaymentIndexTableTest extends TestCase
             ->get(route('payment-account.show', [$account] + $this->dataTablesQuery([], false)));
 
         $response->assertOk();
-        $cell = (string) data_get($response->json('data.0'), 'invoice_id');
-        $this->assertStringContainsString('15/12/2026', $cell);
-        $this->assertStringContainsString('0005-1244', $cell);
-        $this->assertTrue(strpos($cell, '15/12/2026') < strpos($cell, '0005-1244'));
+        $this->assertSame('15/12/2026', (string) data_get($response->json('data.0'), 'date'));
+        $this->assertStringContainsString('0005-1244', (string) data_get($response->json('data.0'), 'invoice_id'));
+        $this->assertStringNotContainsString('15/12/2026', (string) data_get($response->json('data.0'), 'invoice_id'));
     }
 
     /**
@@ -167,15 +180,18 @@ class PaymentIndexTableTest extends TestCase
         return [$user->fresh(), $team];
     }
 
-    private function makeAccount(Team $team, string $name): PaymentAccount
+    /**
+     * @param  array<string, mixed>  $overrides
+     */
+    private function makeAccount(Team $team, string $name, array $overrides = []): PaymentAccount
     {
-        return PaymentAccount::withoutGlobalScopes()->create([
+        return PaymentAccount::withoutGlobalScopes()->create(array_merge([
             'team_id' => $team->id,
             'code' => strtoupper(substr(preg_replace('/\s+/', '', $name) ?? 'ACC', 0, 8)),
             'name' => $name,
             'currency_id' => 978,
             'status' => 1,
-        ]);
+        ], $overrides));
     }
 
     private function makeInvoice(Team $team, string $number): Invoice
@@ -257,9 +273,14 @@ class PaymentIndexTableTest extends TestCase
             $column('id', false),
             $column('transaction_indicator', false, false),
             $column('date'),
-            $column('invoice_id'),
-            $column('enterprise_id', true, false),
         ];
+
+        if (! $includeAccount)
+        {
+            $columns[] = $column('invoice_id');
+        }
+
+        $columns[] = $column('enterprise_id', true, false);
 
         if ($includeAccount)
         {

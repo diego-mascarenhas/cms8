@@ -47,33 +47,11 @@ class PaymentDataTable extends DataTable
             })
             ->editColumn('invoice_id', function ($data)
             {
-                $date = '<span>'.e(Carbon::parse($data->date)->format('d/m/Y')).'</span>';
-
-                if ($data->invoice)
-                {
-                    $invoice = '<a href="'.e(route('invoice.show', $data->invoice->id)).'" class="text-body">'.e($data->invoice->number).'</a>';
-                } else
-                {
-                    $user = auth()->user();
-                    if ($user && $user->hasAnyRole(['admin', 'collaborator']))
-                    {
-                        $invoice = '<a href="'.e(route('payments.link-invoice', $data->id)).'" class="text-body" title="'.e(__('payment_invoice.link.action_title')).'">'
-                            .'<i class="ti ti-link ti-sm"></i>'
-                            .'</a>';
-                    } else
-                    {
-                        $invoice = '<span class="text-muted">-</span>';
-                    }
-                }
-
-                return '<div class="d-flex flex-column align-items-center">'.$date.$invoice.'</div>';
+                return $this->invoiceHtml($data);
             })
             ->filterColumn('invoice_id', function ($query, $keyword)
             {
-                $query->whereHas('invoice', function ($q) use ($keyword)
-                {
-                    $q->whereRaw('number LIKE ?', ["%{$keyword}%"]);
-                });
+                $this->filterByInvoiceNumber($query, $keyword);
             })
             ->editColumn('enterprise_id', function ($data)
             {
@@ -100,19 +78,49 @@ class PaymentDataTable extends DataTable
             })
             ->editColumn('account_id', function ($data)
             {
-                if (! $data->account)
+                $account = '<span class="text-muted">-</span>';
+
+                if ($data->account)
                 {
-                    return '<span class="text-muted">-</span>';
+                    if (auth()->user()?->can('view', $data->account))
+                    {
+                        $account = '<a href="'.e(route('payment-account.show', $data->account)).'" class="text-body">'
+                            .e($data->account->name)
+                            .'</a>';
+                    } else
+                    {
+                        $account = e($data->account->name);
+                    }
                 }
 
-                if (auth()->user()?->can('view', $data->account))
+                if ($this->accountId !== null)
                 {
-                    return '<a href="'.e(route('payment-account.show', $data->account)).'" class="text-body">'
-                        .e($data->account->name)
-                        .'</a>';
+                    return $account;
                 }
 
-                return e($data->account->name);
+                return '<div class="d-flex flex-column">'
+                    .$account
+                    .'<small class="text-muted">'.$this->invoiceHtml($data, true).'</small>'
+                    .'</div>';
+            })
+            ->filterColumn('account_id', function ($query, $keyword)
+            {
+                $query->where(function ($inner) use ($keyword)
+                {
+                    $inner->whereHas('account', function ($accountQuery) use ($keyword)
+                    {
+                        $accountQuery->withoutGlobalScope('activeStatus')
+                            ->whereRaw('name LIKE ?', ["%{$keyword}%"]);
+                    });
+
+                    if ($this->accountId === null)
+                    {
+                        $inner->orWhereHas('invoice', function ($invoiceQuery) use ($keyword)
+                        {
+                            $invoiceQuery->whereRaw('number LIKE ?', ["%{$keyword}%"]);
+                        });
+                    }
+                });
             })
             ->editColumn('amount', function ($data)
             {
@@ -260,25 +268,29 @@ class PaymentDataTable extends DataTable
                 ->className('text-center'),
             Column::make('date')
                 ->title(__('Date'))
-                ->visible(false)
                 ->addClass('min-tablet')
                 ->className('text-center'),
-            Column::make('invoice_id')
-                ->title(__('Date'))
-                ->addClass('all')
-                ->className('text-center'),
-            Column::make('enterprise_id')
-                ->title(__('Enterprise'))
-                ->addClass('all')
-                ->searchable(true)
-                ->orderable(false),
         ];
+
+        if ($this->accountId !== null)
+        {
+            $columns[] = Column::make('invoice_id')
+                ->title(__('Invoice'))
+                ->addClass('min-tablet')
+                ->className('text-center');
+        }
+
+        $columns[] = Column::make('enterprise_id')
+            ->title(__('Enterprise'))
+            ->addClass('all')
+            ->searchable(true)
+            ->orderable(false);
 
         if ($this->accountId === null)
         {
             $columns[] = Column::make('account_id')
                 ->title(__('Account'))
-                ->addClass('min-desktop');
+                ->addClass('all');
         }
 
         $columns[] = Column::make('source_reference_id')
@@ -316,7 +328,6 @@ class PaymentDataTable extends DataTable
 
         $accountId = (int) $accountFilter;
         $accountExists = PaymentAccount::query()
-            ->withoutGlobalScope('activeStatus')
             ->whereKey($accountId)
             ->exists();
 
@@ -343,5 +354,36 @@ class PaymentDataTable extends DataTable
             ->map(fn ($sync): array => app(MercadoPagoPaymentSyncSearch::class)->option($sync))
             ->values()
             ->all();
+    }
+
+    private function invoiceHtml(Payment $payment, bool $muted = false): string
+    {
+        $linkClass = $muted ? 'text-muted' : 'text-body';
+
+        if ($payment->invoice)
+        {
+            return '<a href="'.e(route('invoice.show', $payment->invoice->id)).'" class="'.$linkClass.'">'.e($payment->invoice->number).'</a>';
+        }
+
+        $user = auth()->user();
+        if ($user && $user->hasAnyRole(['admin', 'collaborator']))
+        {
+            return '<a href="'.e(route('payments.link-invoice', $payment->id)).'" class="'.$linkClass.'" title="'.e(__('payment_invoice.link.action_title')).'">'
+                .'<i class="ti ti-link ti-sm"></i>'
+                .'</a>';
+        }
+
+        return '<span class="text-muted">-</span>';
+    }
+
+    /**
+     * @param  QueryBuilder<Payment>  $query
+     */
+    private function filterByInvoiceNumber(QueryBuilder $query, mixed $keyword): void
+    {
+        $query->whereHas('invoice', function ($invoiceQuery) use ($keyword)
+        {
+            $invoiceQuery->whereRaw('number LIKE ?', ["%{$keyword}%"]);
+        });
     }
 }

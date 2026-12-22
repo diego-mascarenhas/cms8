@@ -24,6 +24,21 @@ class DemoTeam
         return $team !== null && $team->name === self::TEAM_NAME;
     }
 
+    public static function current(): ?Team
+    {
+        $demo = Team::query()->where('name', self::TEAM_NAME);
+        $ids = config('registration.demo_team_ids', []);
+        if ($ids !== [])
+        {
+            $demo->whereKey($ids);
+        } else
+        {
+            $demo->whereHas('owner', fn ($owner) => $owner->whereIn('email', self::ADMIN_EMAILS));
+        }
+
+        return $demo->oldest('id')->first();
+    }
+
     public static function trimAdministrators(Team $team): int
     {
         if (! self::isDemoTeam($team))

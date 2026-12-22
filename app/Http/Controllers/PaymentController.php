@@ -29,7 +29,6 @@ class PaymentController extends Controller
 
         $paymentSummary = $this->paymentSummaryService->forTeam(auth()->user()->currentTeam);
         $accountFilterOptions = ['all' => __('All')] + PaymentAccount::query()
-            ->withoutGlobalScope('activeStatus')
             ->orderBy('name')
             ->pluck('name', 'id')
             ->all();
