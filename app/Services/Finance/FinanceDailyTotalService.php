@@ -190,6 +190,35 @@ class FinanceDailyTotalService
         ];
     }
 
+    /**
+     * @return array{income: float, expense: float, profit: float}
+     */
+    public function rangeTotals(Team $team, Carbon $from, Carbon $to, ?string $reportingCurrency = null): array
+    {
+        $currency = strtoupper($reportingCurrency ?: $this->paymentReportingCurrencyService->reportingCurrencyForTeam($team));
+
+        for ($year = (int) $from->year; $year <= (int) $to->year; $year++)
+        {
+            $this->ensureYear($team, $year, $currency);
+        }
+
+        $row = FinanceDailyTotal::withoutGlobalScopes()
+            ->where('team_id', $team->id)
+            ->where('reporting_currency', $currency)
+            ->whereBetween('booked_on', [$from->toDateString(), $to->toDateString()])
+            ->selectRaw('COALESCE(SUM(income), 0) as income, COALESCE(SUM(expense), 0) as expense')
+            ->first();
+
+        $income = round((float) ($row->income ?? 0), 2);
+        $expense = round((float) ($row->expense ?? 0), 2);
+
+        return [
+            'income' => $income,
+            'expense' => $expense,
+            'profit' => round($income - $expense, 2),
+        ];
+    }
+
     public function rebuildForInvoice(Invoice $invoice): void
     {
         $teamId = (int) $invoice->team_id;
