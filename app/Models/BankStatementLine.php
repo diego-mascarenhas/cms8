@@ -23,6 +23,8 @@ class BankStatementLine extends Model
         'payment_id',
         'match_status',
         'reconcile_dismissed_at',
+        'suggestion_processed_at',
+        'suggestion_payload',
         'raw',
     ];
 
@@ -30,6 +32,8 @@ class BankStatementLine extends Model
         'occurred_at' => 'datetime',
         'amount' => 'decimal:2',
         'reconcile_dismissed_at' => 'datetime',
+        'suggestion_processed_at' => 'datetime',
+        'suggestion_payload' => 'array',
         'raw' => 'array',
     ];
 
@@ -56,6 +60,11 @@ class BankStatementLine extends Model
     public function isDismissed(): bool
     {
         return $this->reconcile_dismissed_at !== null;
+    }
+
+    public function hasStoredSuggestion(): bool
+    {
+        return $this->suggestion_processed_at !== null && is_array($this->suggestion_payload);
     }
 
     public function markDismissed(): void

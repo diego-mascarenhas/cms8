@@ -29,6 +29,8 @@ return new class extends Migration
             $table->foreignId('payment_id')->nullable()->constrained('payments')->nullOnDelete();
             $table->string('match_status', 32)->nullable();
             $table->timestamp('reconcile_dismissed_at')->nullable();
+            $table->timestamp('suggestion_processed_at')->nullable();
+            $table->json('suggestion_payload')->nullable();
             $table->json('raw')->nullable();
             $table->timestamps();
 

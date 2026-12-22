@@ -194,6 +194,7 @@ class PaymentAccountController extends Controller
                 (int) $paymentAccount->team_id,
                 '',
                 (int) $paymentAccount->id,
+                persist: true,
             );
         }
 
@@ -276,6 +277,33 @@ class PaymentAccountController extends Controller
         return redirect()
             ->route('payment-account.statements.reconcile', [$paymentAccount, $statement, 'filter' => 'matched'])
             ->with('success', __('Traspaso registrado y movimiento asociado.'));
+    }
+
+    public function locateStatementLineInvoice(
+        PaymentAccount $paymentAccount,
+        BankStatement $statement,
+        BankStatementLine $line,
+    ): RedirectResponse {
+        $this->authorize('update', $paymentAccount);
+        $this->assertStatementBelongsToAccount($paymentAccount, $statement);
+        $this->assertLineBelongsToStatement($statement, $line);
+
+        $payload = $this->assignmentSuggestionService->candidatesForLine(
+            $line,
+            (int) $paymentAccount->team_id,
+            '',
+            (int) $paymentAccount->id,
+            persist: true,
+            force: true,
+        );
+
+        $message = filled($payload['suggestion_reason'] ?? null)
+            ? (string) $payload['suggestion_reason']
+            : __('No encontré una factura clara para este movimiento.');
+
+        return redirect()
+            ->route('payment-account.statements.reconcile', [$paymentAccount, $statement, 'filter' => 'open'])
+            ->with('success', $message);
     }
 
     public function linkStatementLineInvoice(

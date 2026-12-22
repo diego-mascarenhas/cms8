@@ -153,8 +153,11 @@
                                         {{ $lineSuggestion['suggestion_reason'] }}
                                         @if (($lineSuggestion['suggested_kind'] ?? '') === 'transfer' && filled($lineSuggestion['suggested_transfer_account_name'] ?? null))
                                             · {{ __('Desde') }} {{ $lineSuggestion['suggested_transfer_account_name'] }}
-                                        @elseif (! empty($lineSuggestion['suggested_invoice_id']))
-                                            · {{ __('Factura') }} #{{ $lineSuggestion['suggested_invoice_id'] }}
+                                        @elseif (! empty($lineSuggestion['suggested_invoice_number']) || ! empty($lineSuggestion['suggested_invoice_id']))
+                                            · {{ __('Factura') }} {{ $lineSuggestion['suggested_invoice_number'] ?? ('#'.$lineSuggestion['suggested_invoice_id']) }}
+                                            @if (empty($lineSuggestion['amount_exact']))
+                                                · {{ __('importe distinto') }}
+                                            @endif
                                         @endif
                                     </div>
                                 @endif
@@ -242,6 +245,10 @@
                                                     class="btn btn-sm btn-label-danger"
                                                 >{{ __('Crear gasto') }}</a>
                                             @endif
+                                            <form method="POST" action="{{ route('payment-account.statements.lines.locate-invoice', [$account, $statement, $line]) }}">
+                                                @csrf
+                                                <button type="submit" class="btn btn-sm btn-label-primary">{{ __('Localizar factura') }}</button>
+                                            </form>
                                             <button
                                                 type="button"
                                                 class="btn btn-sm btn-label-info"
@@ -337,7 +344,9 @@
                     'amount' => abs((float) $line->amount),
                 ];
                 $lineInvoiceOptions = collect($candidates['invoices'] ?? []);
-                $suggestedInvoiceId = $candidates['suggested_invoice_id'] ?? null;
+                $suggestedInvoiceId = ! empty($candidates['preselect_invoice'])
+                    ? ($candidates['suggested_invoice_id'] ?? null)
+                    : null;
                 $suggestedRemarks = $candidates['suggested_remarks']
                     ?? ($line->reference ?: $line->description);
                 $lineCurrency = strtoupper((string) ($line->currency ?: $account->currency?->code ?: ''));

@@ -428,11 +428,14 @@ class PaymentAccountStatementController extends Controller
         $this->assertStatementBelongsToAccount($paymentAccount, $statement);
         $this->assertLineBelongsToStatement($statement, $line);
 
+        $search = trim((string) $request->query('search', ''));
         $payload = $this->assignmentSuggestionService->candidatesForLine(
             $line,
             (int) $paymentAccount->team_id,
-            trim((string) $request->query('search', '')),
+            $search,
             (int) $paymentAccount->id,
+            persist: $search === '',
+            force: $request->boolean('force'),
         );
 
         return response()->json([

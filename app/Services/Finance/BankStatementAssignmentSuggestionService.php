@@ -27,11 +27,14 @@ PROMPT;
      *     operation: string,
      *     amount: float,
      *     suggested_invoice_id: int|null,
+     *     suggested_invoice_number: string|null,
      *     suggested_remarks: string|null,
      *     suggested_kind: string|null,
      *     suggested_transfer_account_id: int|null,
      *     suggested_transfer_account_name: string|null,
      *     suggestion_reason: string|null,
+     *     amount_exact: bool,
+     *     preselect_invoice: bool,
      *     invoices: list<array<string, mixed>>
      * }
      */
@@ -40,14 +43,20 @@ PROMPT;
         int $teamId,
         string $search = '',
         ?int $accountId = null,
+        bool $persist = false,
+        bool $force = false,
     ): array {
+        if (! $force && $search === '' && $line->hasStoredSuggestion())
+        {
+            return $line->suggestion_payload;
+        }
+
         $payload = $this->invoiceCandidateService->candidatesForLine($line, $teamId, $search);
         $payload['suggested_kind'] = $payload['suggested_invoice_id'] ? 'invoice' : null;
         $payload['suggested_transfer_account_id'] = null;
         $payload['suggested_transfer_account_name'] = null;
-        $payload['suggestion_reason'] = $payload['suggested_invoice_id']
-            ? __('Sugerido por empresa, importe o fecha.')
-            : null;
+        $payload['suggestion_reason'] = $payload['interpretation']
+            ?? ($payload['suggested_invoice_id'] ? __('Sugerido por empresa, importe o fecha.') : null);
 
         $transfer = $this->suggestProcessorTransfer($line, $teamId, $accountId);
         if ($transfer !== null)
@@ -57,8 +66,10 @@ PROMPT;
             $payload['suggested_transfer_account_id'] = $transfer['account_id'];
             $payload['suggested_transfer_account_name'] = $transfer['account_name'];
             $payload['suggestion_reason'] = $transfer['reason'];
+            $payload['preselect_invoice'] = false;
+            $payload['amount_exact'] = false;
 
-            return $payload;
+            return $this->persistSuggestion($line, $payload, $search, $persist);
         }
 
         if ($search === '' && $this->aiEnabled() && $payload['suggested_invoice_id'] === null)
@@ -69,8 +80,28 @@ PROMPT;
                 $payload['suggested_invoice_id'] = $aiPick['invoice_id'];
                 $payload['suggested_kind'] = 'invoice';
                 $payload['suggestion_reason'] = $aiPick['reason'];
+                $payload['preselect_invoice'] = false;
             }
         }
+
+        return $this->persistSuggestion($line, $payload, $search, $persist);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    private function persistSuggestion(BankStatementLine $line, array $payload, string $search, bool $persist): array
+    {
+        if (! $persist || $search !== '')
+        {
+            return $payload;
+        }
+
+        $line->forceFill([
+            'suggestion_processed_at' => now(),
+            'suggestion_payload' => $payload,
+        ])->save();
 
         return $payload;
     }
