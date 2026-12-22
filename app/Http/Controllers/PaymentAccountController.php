@@ -15,7 +15,7 @@ use App\Models\Currency;
 use App\Models\Invoice;
 use App\Models\PaymentAccount;
 use App\Models\PaymentType;
-use App\Services\Finance\BankStatementInvoiceCandidateService;
+use App\Services\Finance\BankStatementAssignmentSuggestionService;
 use App\Services\Finance\BankStatementReconcileService;
 use App\Services\Finance\PaymentAccountCompatibilityService;
 use App\Services\Finance\PaymentAccountStatementUploadService;
@@ -32,7 +32,7 @@ class PaymentAccountController extends Controller
         private readonly PaymentAccountCompatibilityService $paymentAccountCompatibilityService,
         private readonly PaymentAccountStatementUploadService $statementUploadService,
         private readonly BankStatementReconcileService $statementReconcileService,
-        private readonly BankStatementInvoiceCandidateService $invoiceCandidateService,
+        private readonly BankStatementAssignmentSuggestionService $assignmentSuggestionService,
     ) {}
 
     public function index(PaymentAccountDataTable $dataTable)
@@ -189,9 +189,12 @@ class PaymentAccountController extends Controller
                 continue;
             }
 
-            $invoiceCandidatesByLine[(int) $line->id] = $this->invoiceCandidateService->candidatesForLine(
+            $invoiceCandidatesByLine[(int) $line->id] = $this->assignmentSuggestionService->candidatesForLine(
                 $line,
                 (int) $paymentAccount->team_id,
+                '',
+                (int) $paymentAccount->id,
+                persist: true,
             );
         }
 
@@ -274,6 +277,33 @@ class PaymentAccountController extends Controller
         return redirect()
             ->route('payment-account.statements.reconcile', [$paymentAccount, $statement, 'filter' => 'matched'])
             ->with('success', __('Traspaso registrado y movimiento asociado.'));
+    }
+
+    public function locateStatementLineInvoice(
+        PaymentAccount $paymentAccount,
+        BankStatement $statement,
+        BankStatementLine $line,
+    ): RedirectResponse {
+        $this->authorize('update', $paymentAccount);
+        $this->assertStatementBelongsToAccount($paymentAccount, $statement);
+        $this->assertLineBelongsToStatement($statement, $line);
+
+        $payload = $this->assignmentSuggestionService->candidatesForLine(
+            $line,
+            (int) $paymentAccount->team_id,
+            '',
+            (int) $paymentAccount->id,
+            persist: true,
+            force: true,
+        );
+
+        $message = filled($payload['suggestion_reason'] ?? null)
+            ? (string) $payload['suggestion_reason']
+            : __('No encontré una factura clara para este movimiento.');
+
+        return redirect()
+            ->route('payment-account.statements.reconcile', [$paymentAccount, $statement, 'filter' => 'open'])
+            ->with('success', $message);
     }
 
     public function linkStatementLineInvoice(

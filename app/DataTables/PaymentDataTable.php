@@ -3,6 +3,7 @@
 namespace App\DataTables;
 
 use App\Models\Payment;
+use App\Models\PaymentAccount;
 use App\Services\Billing\MercadoPagoPaymentSyncSearch;
 use App\Services\Finance\PaymentSummaryService;
 use App\Support\DataTableFormatter;
@@ -35,7 +36,7 @@ class PaymentDataTable extends DataTable
         $table = (new EloquentDataTable($query))
             ->addColumn('action', 'payments.action')
             ->setRowId('id')
-            ->rawColumns(['action', 'status', 'invoice_id', 'enterprise_id', 'account_id', 'type_id', 'transaction_indicator', 'amount', 'source_reference_id'])
+            ->rawColumns(['action', 'status', 'invoice_id', 'enterprise_id', 'account_id', 'transaction_indicator', 'amount', 'source_reference_id'])
             ->addColumn('transaction_indicator', function ($data)
             {
                 return $data->transaction_type?->badge() ?? '';
@@ -46,20 +47,26 @@ class PaymentDataTable extends DataTable
             })
             ->editColumn('invoice_id', function ($data)
             {
+                $date = '<span>'.e(Carbon::parse($data->date)->format('d/m/Y')).'</span>';
+
                 if ($data->invoice)
                 {
-                    return '<a href="'.e(route('invoice.show', $data->invoice->id)).'" class="text-body">'.e($data->invoice->number).'</a>';
-                }
-
-                $user = auth()->user();
-                if ($user && $user->hasAnyRole(['admin', 'collaborator']))
+                    $invoice = '<a href="'.e(route('invoice.show', $data->invoice->id)).'" class="text-body">'.e($data->invoice->number).'</a>';
+                } else
                 {
-                    return '<a href="'.e(route('payments.link-invoice', $data->id)).'" class="text-body" title="'.e(__('payment_invoice.link.action_title')).'">'
-                        .'<i class="ti ti-link ti-sm"></i>'
-                        .'</a>';
+                    $user = auth()->user();
+                    if ($user && $user->hasAnyRole(['admin', 'collaborator']))
+                    {
+                        $invoice = '<a href="'.e(route('payments.link-invoice', $data->id)).'" class="text-body" title="'.e(__('payment_invoice.link.action_title')).'">'
+                            .'<i class="ti ti-link ti-sm"></i>'
+                            .'</a>';
+                    } else
+                    {
+                        $invoice = '<span class="text-muted">-</span>';
+                    }
                 }
 
-                return '<span class="text-muted">-</span>';
+                return '<div class="d-flex flex-column align-items-center">'.$date.$invoice.'</div>';
             })
             ->filterColumn('invoice_id', function ($query, $keyword)
             {
@@ -107,10 +114,6 @@ class PaymentDataTable extends DataTable
 
                 return e($data->account->name);
             })
-            ->editColumn('type_id', function ($data)
-            {
-                return $data->type?->name ?? '<span class="text-muted">-</span>';
-            })
             ->editColumn('amount', function ($data)
             {
                 return PaymentTableAmountFormatter::format(
@@ -155,13 +158,15 @@ class PaymentDataTable extends DataTable
             ->with([
                 'enterprise',
                 'invoice',
-                'type',
                 'account' => fn ($query) => $query->withoutGlobalScope('activeStatus')->with('currency'),
             ]);
 
         if ($this->accountId !== null)
         {
             $query->where('account_id', $this->accountId);
+        } else
+        {
+            $this->applyAccountFilter($query);
         }
 
         return app(PaymentSummaryService::class)->applyStatusFilter(
@@ -176,6 +181,47 @@ class PaymentDataTable extends DataTable
             ? 'payment-account-movements-table'
             : 'payment-table';
 
+        $parameters = [
+            'select' => false,
+            'autoWidth' => false,
+            'drawCallback' => 'function() {
+					$("#'.$tableId.' tbody tr").css({
+						"user-select": "none",
+						"-webkit-user-select": "none",
+						"-moz-user-select": "none",
+						"-ms-user-select": "none"
+					});
+				}',
+        ];
+
+        if ($this->accountId === null)
+        {
+            $parameters['initComplete'] = "function () {
+    var api = this.api();
+    var f = jQuery('#payment-table_filter');
+    var wrapper = document.getElementById('payment-table-filters');
+    if (! f.length || ! wrapper) { return; }
+    f.addClass('d-flex flex-wrap align-items-center justify-content-between column-gap-3 row-gap-2');
+    f.prepend(wrapper);
+    wrapper.classList.remove('d-none');
+    f.children('label').addClass('ms-auto mb-0');
+    jQuery('#payment-account-filter, #payment-status-filter').off('change.paymentFilters').on('change.paymentFilters', function () {
+        api.ajax.reload();
+    });
+}";
+            $parameters['drawCallback'] = 'function() {
+                    var f = jQuery("#payment-table_filter");
+                    f.addClass("d-flex flex-wrap align-items-center justify-content-between column-gap-3 row-gap-2");
+                    f.children("label").addClass("ms-auto mb-0");
+					$("#'.$tableId.' tbody tr").css({
+						"user-select": "none",
+						"-webkit-user-select": "none",
+						"-moz-user-select": "none",
+						"-ms-user-select": "none"
+					});
+				}';
+        }
+
         $builder = $this
             ->builder()
             ->setTableId($tableId)
@@ -187,18 +233,7 @@ class PaymentDataTable extends DataTable
             ->serverSide(true)
             ->pageLength(25)
             ->language(['url' => '/js/datatables/'.strtolower(substr((string) session()->get('locale', app()->getLocale()), 0, 2)).'.json'])
-            ->parameters([
-                'select' => false,
-                'autoWidth' => false,
-                'drawCallback' => 'function() {
-					$("#'.$tableId.' tbody tr").css({
-						"user-select": "none",
-						"-webkit-user-select": "none",
-						"-moz-user-select": "none",
-						"-ms-user-select": "none"
-					});
-				}',
-            ]);
+            ->parameters($parameters);
 
         if ($this->accountId !== null)
         {
@@ -207,7 +242,8 @@ class PaymentDataTable extends DataTable
 
         return $builder->minifiedAjax(
             '',
-            "data.status_filter = ($('#payment-status-filter').val() || 'all');",
+            "data.status_filter = ($('#payment-status-filter').val() || 'all');"
+            ." data.account_filter = ($('#payment-account-filter').val() || 'all');",
         );
     }
 
@@ -224,11 +260,12 @@ class PaymentDataTable extends DataTable
                 ->className('text-center'),
             Column::make('date')
                 ->title(__('Date'))
+                ->visible(false)
                 ->addClass('min-tablet')
                 ->className('text-center'),
             Column::make('invoice_id')
-                ->title(__('Invoice'))
-                ->addClass('min-tablet')
+                ->title(__('Date'))
+                ->addClass('all')
                 ->className('text-center'),
             Column::make('enterprise_id')
                 ->title(__('Enterprise'))
@@ -244,9 +281,6 @@ class PaymentDataTable extends DataTable
                 ->addClass('min-desktop');
         }
 
-        $columns[] = Column::make('type_id')
-            ->title(__('Type'))
-            ->addClass('min-desktop');
         $columns[] = Column::make('source_reference_id')
             ->title(__('payment_sync.mercadopago.columns.reference'))
             ->addClass('min-desktop')
@@ -266,6 +300,30 @@ class PaymentDataTable extends DataTable
     protected function filename(): string
     {
         return 'Payment_'.date('YmdHis');
+    }
+
+    /**
+     * @param  QueryBuilder<Payment>  $query
+     */
+    private function applyAccountFilter(QueryBuilder $query): void
+    {
+        $accountFilter = trim((string) request()->input('account_filter', 'all'));
+
+        if ($accountFilter === '' || $accountFilter === 'all' || ! ctype_digit($accountFilter))
+        {
+            return;
+        }
+
+        $accountId = (int) $accountFilter;
+        $accountExists = PaymentAccount::query()
+            ->withoutGlobalScope('activeStatus')
+            ->whereKey($accountId)
+            ->exists();
+
+        if ($accountExists)
+        {
+            $query->where('account_id', $accountId);
+        }
     }
 
     /**

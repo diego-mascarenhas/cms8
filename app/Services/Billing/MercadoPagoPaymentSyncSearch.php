@@ -23,15 +23,25 @@ class MercadoPagoPaymentSyncSearch
      *
      * @return Collection<int, PaymentSync>
      */
-    public function search(int $teamId, string $term, bool $pendingOnly = true, int $limit = 25): Collection
-    {
+    public function search(
+        int $teamId,
+        string $term,
+        bool $pendingOnly = true,
+        int $limit = 25,
+        bool $includeAssigned = false,
+    ): Collection {
         $term = trim($term);
         if (mb_strlen($term) < 3)
         {
             return collect();
         }
 
-        $query = $this->baseQuery($teamId, $pendingOnly);
+        $query = $this->baseQuery($teamId, $pendingOnly && ! $includeAssigned);
+        if ($pendingOnly && $includeAssigned)
+        {
+            $query->pendingAssignment()->where('amount_net_cents', '>', 0);
+        }
+
         $this->applyTextMatch($query, $term);
 
         $matches = $query
@@ -39,6 +49,12 @@ class MercadoPagoPaymentSyncSearch
             ->orderByDesc('id')
             ->limit($limit)
             ->get();
+
+        if ($includeAssigned && $matches->count() < $limit)
+        {
+            $assigned = $this->assignedMatches($teamId, $term, $limit - $matches->count(), $matches->pluck('id')->all());
+            $matches = $matches->concat($assigned)->values();
+        }
 
         if ($matches->isNotEmpty() || preg_match('/^\d{8,20}$/', $term) !== 1)
         {
@@ -51,7 +67,7 @@ class MercadoPagoPaymentSyncSearch
             return $matches;
         }
 
-        if ($pendingOnly && ! $this->isPending($fetched))
+        if ($pendingOnly && ! $includeAssigned && ! $this->isPending($fetched))
         {
             return collect();
         }
@@ -60,7 +76,7 @@ class MercadoPagoPaymentSyncSearch
     }
 
     /**
-     * @return array{id: int, text: string, assign_url: string, operation_number: string, identification_code: string|null, amount: float, date: string|null}
+     * @return array{id: int, text: string, assign_url: string, operation_number: string, identification_code: string|null, amount: float, date: string|null, disabled: bool, assigned: bool}
      */
     public function option(PaymentSync $sync): array
     {
@@ -69,6 +85,13 @@ class MercadoPagoPaymentSyncSearch
         if ($description !== '' && ! str_contains($text, $description))
         {
             $text .= ' · '.$description;
+        }
+
+        $assignment = $this->assignmentLabel($sync);
+        $assigned = $assignment !== null;
+        if ($assigned)
+        {
+            $text .= ' · '.$assignment;
         }
 
         $currency = strtoupper((string) $sync->currency);
@@ -85,6 +108,8 @@ class MercadoPagoPaymentSyncSearch
             'identification_code' => $sync->identificationCode(),
             'amount' => $amount,
             'date' => $sync->charge_created_at?->toDateString(),
+            'disabled' => $assigned,
+            'assigned' => $assigned,
         ];
     }
 
@@ -158,6 +183,71 @@ class MercadoPagoPaymentSyncSearch
         }
 
         return $this->upserter->upsertFromPayload($teamId, $payload);
+    }
+
+    /**
+     * @param  list<int|string>  $excludeIds
+     * @return Collection<int, PaymentSync>
+     */
+    private function assignedMatches(int $teamId, string $term, int $limit, array $excludeIds): Collection
+    {
+        if ($limit <= 0)
+        {
+            return collect();
+        }
+
+        $query = $this->baseQuery($teamId, false)
+            ->where('amount_net_cents', '>', 0)
+            ->whereExists(function ($sub): void
+            {
+                $sub->from('payments')
+                    ->whereColumn('payments.team_id', 'payment_syncs.team_id')
+                    ->where('payments.source_provider', 'mercadopago')
+                    ->where(function ($inner): void
+                    {
+                        $inner->whereColumn('payments.source_reference_id', 'payment_syncs.external_id')
+                            ->orWhereRaw("payments.source_reference_id LIKE payment_syncs.external_id || ':%'");
+                    });
+            });
+
+        if ($excludeIds !== [])
+        {
+            $query->whereNotIn('id', $excludeIds);
+        }
+
+        $this->applyTextMatch($query, $term);
+
+        return $query
+            ->orderByDesc('charge_created_at')
+            ->orderByDesc('id')
+            ->limit($limit)
+            ->get();
+    }
+
+    private function assignmentLabel(PaymentSync $sync): ?string
+    {
+        $payment = $sync->importedMercadoPagoPayment();
+        if (! $payment instanceof Payment)
+        {
+            return null;
+        }
+
+        $payment->loadMissing(['enterprise', 'invoice']);
+
+        $parts = [__('invoice_payment.search_already_assigned')];
+        $enterpriseName = trim((string) ($payment->enterprise?->name ?? ''));
+        if ($enterpriseName !== '')
+        {
+            $parts[] = $enterpriseName;
+        }
+
+        $invoiceNumber = trim((string) ($payment->invoice?->number ?? ''));
+        if ($invoiceNumber !== '')
+        {
+            $parts[] = $invoiceNumber;
+        }
+
+        return implode(' · ', $parts);
     }
 
     private function isPending(PaymentSync $sync): bool

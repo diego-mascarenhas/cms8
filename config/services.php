@@ -34,6 +34,13 @@ return [
         ],
     ],
 
+    'payment_assignment' => [
+        'ai_suggestions' => filter_var(
+            env('PAYMENT_ASSIGNMENT_AI_SUGGESTIONS', true),
+            FILTER_VALIDATE_BOOLEAN,
+        ),
+    ],
+
     'mercadopago' => [
         // When false, skips the scheduled settlement-payer enrich (manual artisan still works).
         'settlement_enrich_schedule_enabled' => filter_var(

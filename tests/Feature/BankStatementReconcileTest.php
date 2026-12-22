@@ -141,7 +141,7 @@ class BankStatementReconcileTest extends TestCase
         $preferred = Invoice::withoutGlobalScopes()->create([
             'team_id' => $teamId,
             'enterprise_id' => $matched->id,
-            'currency_id' => 840,
+            'currency_id' => 978,
             'type_id' => 1,
             'operation' => 'sell',
             'number' => '138619415',
@@ -156,7 +156,7 @@ class BankStatementReconcileTest extends TestCase
         Invoice::withoutGlobalScopes()->create([
             'team_id' => $teamId,
             'enterprise_id' => $other->id,
-            'currency_id' => 840,
+            'currency_id' => 978,
             'type_id' => 1,
             'operation' => 'sell',
             'number' => '49831016',
@@ -219,6 +219,7 @@ class BankStatementReconcileTest extends TestCase
             ->get(route('payment-account.statements.reconcile', [$bank, $statement]))
             ->assertOk()
             ->assertSee(__('Asociar factura'))
+            ->assertSee(__('Localizar factura'))
             ->assertSee(__('Archivos subidos'));
 
         $this->actingAs($user)

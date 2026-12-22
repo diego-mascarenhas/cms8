@@ -69,7 +69,7 @@ class MercadoPagoPaymentSyncController extends Controller
         $teamId = (int) auth()->user()->currentTeam->id;
 
         $results = $this->paymentSyncSearch
-            ->search($teamId, $term, pendingOnly: true)
+            ->search($teamId, $term, pendingOnly: true, includeAssigned: true)
             ->map(fn (PaymentSync $sync): array => $this->paymentSyncSearch->option($sync))
             ->values();
 
@@ -178,9 +178,25 @@ class MercadoPagoPaymentSyncController extends Controller
             }
         }
 
+        $enterpriseSelectOptions = $enterprises->mapWithKeys(function (Enterprise $enterprise): array
+        {
+            $label = (string) $enterprise->name;
+            if (filled($enterprise->code))
+            {
+                $label .= ' ('.$enterprise->code.')';
+            }
+            if (filled($enterprise->email))
+            {
+                $label .= ' — '.$enterprise->email;
+            }
+
+            return [$enterprise->id => $label];
+        })->all();
+
         return view('payments.syncs.mercadopago.assign', [
             'sync' => $sync,
             'enterprises' => $enterprises,
+            'enterpriseSelectOptions' => $enterpriseSelectOptions,
             'invoices' => $invoices,
             'paidUnlinkedInvoices' => $paidUnlinkedInvoices,
             'suggestions' => $suggestions,

@@ -299,3 +299,10 @@ Schedule::command('finance:capture-dashboard-snapshots')
     ->description('Persist finance dashboard snapshots for teams with payment activity')
     ->withoutOverlapping(120)
     ->runInBackground();
+
+Schedule::command('finance:rebuild-daily-totals')
+    ->dailyAt('03:20')
+    ->name('finance-daily-totals')
+    ->description('Rebuild stored daily finance dashboard totals for the current year')
+    ->withoutOverlapping(120)
+    ->runInBackground();

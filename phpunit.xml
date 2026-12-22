@@ -42,5 +42,6 @@
         <env name="MAILBABY_ENABLED" value="false"/>
         <env name="MAILBABY_API_KEY" value=""/>
         <env name="MAILBABY_ORDER_ID" value=""/>
+        <env name="PAYMENT_ASSIGNMENT_AI_SUGGESTIONS" value="false"/>
     </php>
 </phpunit>

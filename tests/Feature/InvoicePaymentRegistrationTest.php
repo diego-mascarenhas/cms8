@@ -402,7 +402,7 @@ class InvoicePaymentRegistrationTest extends TestCase
             'source_reference_id' => 'mp-electronic-1',
         ]);
 
-        // Linked sync must leave the electronic payment selector.
+        // Linked sync stays searchable, but only as an already assigned result.
         $this->actingAs($user)
             ->get(route('invoice.show', Invoice::withoutGlobalScopes()->create([
                 'team_id' => $team->id,
@@ -425,7 +425,9 @@ class InvoicePaymentRegistrationTest extends TestCase
         $this->actingAs($user)
             ->getJson(route('payments.syncs.mercadopago.search', ['q' => 'mp-electronic-1']))
             ->assertOk()
-            ->assertJsonMissing(['operation_number' => 'mp-electronic-1']);
+            ->assertJsonPath('results.0.operation_number', 'mp-electronic-1')
+            ->assertJsonPath('results.0.assigned', true)
+            ->assertJsonPath('results.0.disabled', true);
     }
 
     public function test_invoice_show_lists_electronic_payments_newest_first(): void

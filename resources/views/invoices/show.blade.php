@@ -1076,6 +1076,7 @@ document.addEventListener('DOMContentLoaded', function () {
                             return Object.assign({}, row, {
                                 operation_number: row.operation_number || '',
                                 identification_code: row.identification_code || '',
+                                disabled: !!row.disabled,
                             });
                         }),
                     };

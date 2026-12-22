@@ -28,7 +28,26 @@
     </div>
 @endif
 
-<input type="hidden" id="payment-status-filter" value="all">
+<div id="payment-table-filters" class="d-flex flex-wrap align-items-center gap-2 text-start d-none">
+    <label for="payment-account-filter" class="form-label mb-0 text-nowrap">{{ __('Account') }}</label>
+    <div class="w-px-200 text-start">
+        <x-input-select
+            id="payment-account-filter"
+            :options="$accountFilterOptions"
+            value="all"
+            :allow-clear="false"
+        />
+    </div>
+    <label for="payment-status-filter" class="form-label mb-0 text-nowrap">{{ __('Status') }}</label>
+    <div class="w-px-200 text-start">
+        <x-input-select
+            id="payment-status-filter"
+            :options="$statusFilterOptions"
+            value="all"
+            :allow-clear="false"
+        />
+    </div>
+</div>
 
 <div class="card mb-4">
     <div class="card-widget-separator-wrapper">
@@ -143,24 +162,27 @@
     $(function () {
         var $filter = $('#payment-status-filter');
 
-        function applyPaymentSummaryFilter(filter, $icon) {
-            if ($filter.val() === String(filter)) {
-                $filter.val('all');
-                $('.payment-summary-filter').removeClass('active-filter');
-            } else {
-                $filter.val(filter);
-                $('.payment-summary-filter').removeClass('active-filter');
-                $icon.addClass('active-filter');
-            }
-
-            if (window.LaravelDataTables && window.LaravelDataTables['payment-table']) {
-                window.LaravelDataTables['payment-table'].ajax.reload();
+        function syncPaymentSummaryIcons() {
+            var filter = String($filter.val() || 'all');
+            $('.payment-summary-filter').removeClass('active-filter');
+            if (filter !== 'all') {
+                $('.payment-summary-filter[data-status-filter="' + filter + '"]').addClass('active-filter');
             }
         }
 
+        function applyPaymentSummaryFilter(filter) {
+            if (String($filter.val()) === String(filter)) {
+                $filter.val('all').trigger('change');
+            } else {
+                $filter.val(filter).trigger('change');
+            }
+        }
+
+        $filter.on('change', syncPaymentSummaryIcons);
+
         $('.payment-summary-filter').on('click', function (e) {
             e.preventDefault();
-            applyPaymentSummaryFilter($(this).data('status-filter'), $(this));
+            applyPaymentSummaryFilter($(this).data('status-filter'));
         });
 
         $('#payment-table').on('xhr.dt', function (event, settings, json) {

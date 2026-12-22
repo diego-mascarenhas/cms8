@@ -11,7 +11,7 @@ use App\Models\BankStatementLine;
 use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\PaymentAccount;
-use App\Services\Finance\BankStatementInvoiceCandidateService;
+use App\Services\Finance\BankStatementAssignmentSuggestionService;
 use App\Services\Finance\BankStatementReconcileService;
 use App\Services\Finance\PaymentAccountStatementUploadService;
 use App\Services\Finance\PaymentReportingCurrencyService;
@@ -25,7 +25,7 @@ class PaymentAccountStatementController extends Controller
     public function __construct(
         private readonly PaymentAccountStatementUploadService $statementUploadService,
         private readonly BankStatementReconcileService $statementReconcileService,
-        private readonly BankStatementInvoiceCandidateService $invoiceCandidateService,
+        private readonly BankStatementAssignmentSuggestionService $assignmentSuggestionService,
         private readonly PaymentReportingCurrencyService $paymentReportingCurrencyService,
     ) {}
 
@@ -428,10 +428,14 @@ class PaymentAccountStatementController extends Controller
         $this->assertStatementBelongsToAccount($paymentAccount, $statement);
         $this->assertLineBelongsToStatement($statement, $line);
 
-        $payload = $this->invoiceCandidateService->candidatesForLine(
+        $search = trim((string) $request->query('search', ''));
+        $payload = $this->assignmentSuggestionService->candidatesForLine(
             $line,
             (int) $paymentAccount->team_id,
-            trim((string) $request->query('search', '')),
+            $search,
+            (int) $paymentAccount->id,
+            persist: $search === '',
+            force: $request->boolean('force'),
         );
 
         return response()->json([

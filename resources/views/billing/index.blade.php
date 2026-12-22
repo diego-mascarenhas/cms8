@@ -17,7 +17,10 @@
 				const moduleData = @json($tokenStats['byModule']);
 				const labels = [];
 				const series = [];
-				const colors = ['#42bdac', '#8592a3', '#2f7a4a', '#ffab00', '#ff3e1d', '#3d5c73'];
+					const chartEl = document.querySelector('#tokensByModuleChart');
+					const colors = chartEl && chartEl.dataset.chartColors
+						? JSON.parse(chartEl.dataset.chartColors)
+						: ['#42bdac', '#8592a3', '#2f7a4a', '#ffab00', '#ff3e1d', '#3d5c73'];
 
 				Object.values(moduleData)
 					.filter(module => module.tokens_used > 0)
@@ -41,11 +44,10 @@
 					return (Math.round(amount / 100000000) / 10).toLocaleString() + 'B';
 				};
 
-				if (series.length > 0) {
-					const chartEl = document.querySelector('#tokensByModuleChart');
-					const chartHeight = chartEl && chartEl.dataset.chartHeight
+				if (series.length > 0 && chartEl) {
+					const chartHeight = chartEl.dataset.chartHeight
 						? parseInt(chartEl.dataset.chartHeight, 10)
-						: 320;
+						: 220;
 					const chart = new ApexCharts(chartEl, {
 						chart: {
 							type: 'donut',
@@ -62,21 +64,7 @@
 							enabled: false
 						},
 						legend: {
-							show: true,
-							position: 'bottom',
-							horizontalAlign: 'center',
-							fontSize: '11px',
-							fontFamily: 'Public Sans',
-							markers: {
-								width: 10,
-								height: 10,
-								offsetX: -3
-							},
-							itemMargin: {
-								horizontal: 8,
-								vertical: 4
-							},
-							offsetY: 0
+							show: false
 						},
 						plotOptions: {
 							pie: {
@@ -117,10 +105,7 @@
 							breakpoint: 480,
 							options: {
 								chart: {
-									height: Math.max(220, chartHeight - 20)
-								},
-								legend: {
-									fontSize: '10px'
+									height: Math.max(200, chartHeight - 20)
 								}
 							}
 						}]
