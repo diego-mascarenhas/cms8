@@ -66,6 +66,59 @@ class MercadoPagoPaymentSearchTest extends TestCase
         }
     }
 
+    public function test_search_finds_an_assigned_payment_by_operation_prefix_or_identification_code(): void
+    {
+        [$user, $team] = $this->makeAdminWithTeam();
+
+        $target = $this->makeSync($team->id, '186899450961', '2026-11-05 18:54:26', 'Bank Transfer', [
+            'transaction_details' => [
+                'transaction_id' => 'L18MKX9RPDOL37GE2O6WYV',
+            ],
+        ]);
+
+        $enterprise = Enterprise::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => 'Constructora Magallanes',
+            'type_id' => 1,
+            'status_id' => 1,
+        ]);
+        $account = PaymentAccount::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'code' => 'mp',
+            'name' => 'Mercado Pago',
+            'currency_id' => 32,
+            'status' => 1,
+        ]);
+        $type = PaymentType::query()->create(['name' => 'MercadoPago']);
+
+        Payment::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'enterprise_id' => $enterprise->id,
+            'transaction_type' => TransactionType::INCOME,
+            'date' => '2026-11-05',
+            'account_id' => $account->id,
+            'type_id' => $type->id,
+            'amount' => 41818.18,
+            'remarks' => 'Ref: L18MKX9RPDOL37GE2O6WYV',
+            'status' => 2,
+            'source_provider' => 'mercadopago',
+            'source_reference_id' => '186899450961',
+        ]);
+
+        foreach (['186', '186899450961', 'L18MKX9RPDOL37GE2O6WYV'] as $term)
+        {
+            $response = $this->actingAs($user)->getJson(route('payments.syncs.mercadopago.search', ['q' => $term]));
+
+            $response->assertOk();
+            $this->assertSame([(int) $target->id], collect($response->json('results'))->pluck('id')->all(), $term);
+            $this->assertTrue((bool) $response->json('results.0.disabled'), $term);
+            $this->assertTrue((bool) $response->json('results.0.assigned'), $term);
+            $this->assertStringContainsString('Constructora Magallanes', (string) $response->json('results.0.text'));
+            $this->assertSame('186899450961', $response->json('results.0.operation_number'));
+            $this->assertSame('L18MKX9RPDOL37GE2O6WYV', $response->json('results.0.identification_code'));
+        }
+    }
+
     public function test_search_fetches_a_missing_operation_from_mercadopago(): void
     {
         [$user, $team] = $this->makeAdminWithTeam();

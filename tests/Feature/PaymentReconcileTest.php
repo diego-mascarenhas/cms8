@@ -172,6 +172,60 @@ class PaymentReconcileTest extends TestCase
         $this->assertStringNotContainsString('Other Company', json_encode($response->json('data') ?? []));
     }
 
+    public function test_reconcile_datatable_actions_use_unwrapped_icon_slots(): void
+    {
+        [$user, $team] = $this->makeAdminWithTeam();
+
+        PaymentSync::query()->create([
+            'team_id' => $team->id,
+            'provider' => 'mercadopago',
+            'external_id' => 'mp-action-pending',
+            'status' => 'approved',
+            'currency' => 'ARS',
+            'amount_cents' => 15000,
+            'amount_refunded_cents' => 0,
+            'amount_net_cents' => 15000,
+            'charge_created_at' => now(),
+            'last_synced_at' => now(),
+            'raw_payload' => [
+                'settlement_payer' => [
+                    'name' => 'Pending Payer SA',
+                ],
+            ],
+        ]);
+
+        $response = $this->actingAs($user)->withHeaders([
+            'X-Requested-With' => 'XMLHttpRequest',
+            'Accept' => 'application/json',
+        ])->get(route('payments.reconcile', [
+            'draw' => 1,
+            'start' => 0,
+            'length' => 25,
+            'search' => ['value' => '', 'regex' => 'false'],
+            'order' => [['column' => 5, 'dir' => 'desc']],
+            'columns' => [
+                ['data' => 'occurred_at_label', 'name' => 'occurred_at_label', 'searchable' => 'false', 'orderable' => 'false', 'search' => ['value' => '', 'regex' => 'false']],
+                ['data' => 'amount_label', 'name' => 'amount_label', 'searchable' => 'true', 'orderable' => 'false', 'search' => ['value' => '', 'regex' => 'false']],
+                ['data' => 'statement_payer', 'name' => 'statement_payer', 'searchable' => 'true', 'orderable' => 'false', 'search' => ['value' => '', 'regex' => 'false']],
+                ['data' => 'humano_client', 'name' => 'humano_client', 'searchable' => 'true', 'orderable' => 'false', 'search' => ['value' => '', 'regex' => 'false']],
+                ['data' => 'invoice_label', 'name' => 'invoice_label', 'searchable' => 'true', 'orderable' => 'false', 'search' => ['value' => '', 'regex' => 'false']],
+                ['data' => 'external_id', 'name' => 'external_id', 'searchable' => 'true', 'orderable' => 'true', 'search' => ['value' => '', 'regex' => 'false']],
+                ['data' => 'reconcile_status', 'name' => 'reconcile_status', 'searchable' => 'false', 'orderable' => 'false', 'search' => ['value' => '', 'regex' => 'false']],
+                ['data' => 'action', 'name' => 'action', 'searchable' => 'false', 'orderable' => 'false', 'search' => ['value' => '', 'regex' => 'false']],
+            ],
+        ]));
+
+        $response->assertOk();
+        $actionHtml = (string) data_get($response->json('data.0'), 'action');
+
+        $this->assertStringContainsString('w-px-20', $actionHtml);
+        $this->assertStringContainsString('ti ti-edit ti-sm', $actionHtml);
+        $this->assertStringContainsString(__('payment_sync.reconcile.open_manual'), $actionHtml);
+        $this->assertStringNotContainsString('btn-label-primary', $actionHtml);
+        $this->assertStringNotContainsString('btn btn-sm btn-primary', $actionHtml);
+        $this->assertSame(4, substr_count($actionHtml, 'w-px-20'));
+    }
+
     public function test_reconcile_accepts_suggestion_from_table_action(): void
     {
         [$user, $team] = $this->makeAdminWithTeam();

@@ -145,6 +145,19 @@
                             </td>
                             <td>
                                 <div>{{ $concept }}</div>
+                                @php
+                                    $lineSuggestion = $invoiceCandidatesByLine[(int) $line->id] ?? null;
+                                @endphp
+                                @if (! $line->payment_id && ! $line->isDismissed() && is_array($lineSuggestion) && filled($lineSuggestion['suggestion_reason'] ?? null))
+                                    <div class="small text-primary">
+                                        {{ $lineSuggestion['suggestion_reason'] }}
+                                        @if (($lineSuggestion['suggested_kind'] ?? '') === 'transfer' && filled($lineSuggestion['suggested_transfer_account_name'] ?? null))
+                                            · {{ __('Desde') }} {{ $lineSuggestion['suggested_transfer_account_name'] }}
+                                        @elseif (! empty($lineSuggestion['suggested_invoice_id']))
+                                            · {{ __('Factura') }} #{{ $lineSuggestion['suggested_invoice_id'] }}
+                                        @endif
+                                    </div>
+                                @endif
                                 @if ($line->payment)
                                     <div class="small text-success">
                                         {{ __('Pago') }} #{{ $line->payment_id }}
@@ -281,7 +294,10 @@
                                 <select name="from_account_id" id="from_account_id_{{ $line->id }}" class="form-select" required>
                                     <option value="">{{ __('Elegir…') }}</option>
                                     @foreach ($transferAccounts as $fromAccount)
-                                        <option value="{{ $fromAccount->id }}">
+                                        <option
+                                            value="{{ $fromAccount->id }}"
+                                            @selected((int) ($invoiceCandidatesByLine[(int) $line->id]['suggested_transfer_account_id'] ?? 0) === (int) $fromAccount->id)
+                                        >
                                             {{ $fromAccount->name }}
                                             @if ($fromAccount->currency?->code)
                                                 ({{ strtoupper($fromAccount->currency->code) }})

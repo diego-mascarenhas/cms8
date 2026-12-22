@@ -168,28 +168,15 @@ class MercadoPagoPaymentSyncDataTable extends DataTable
 
     public function html(): HtmlBuilder
     {
-        $assignmentLabel = e(__('payment_sync.mercadopago.filters.assignment'));
-        $unassignedLabel = e(__('payment_sync.mercadopago.filters.unassigned'));
-        $stripeLabel = e(__('payment_sync.mercadopago.filters.stripe_linked'));
-        $allLabel = e(__('payment_sync.mercadopago.filters.all'));
-
         $initComplete = "function () {
     var api = this.api();
     var f = jQuery('#mercadopago-payment-sync-table_filter');
-    if (! f.length) { return; }
+    var wrapper = document.getElementById('mp-sync-assignment-filter-wrapper');
+    if (! f.length || ! wrapper) { return; }
     f.addClass('d-flex flex-wrap align-items-center justify-content-between column-gap-3 row-gap-2');
-    if (! jQuery('#mp-sync-assignment-filter').length) {
-        f.prepend(
-            '<div class=\"d-inline-flex align-items-center flex-shrink-0\">' +
-            '<label for=\"mp-sync-assignment-filter\" class=\"form-label mb-0 me-2 text-nowrap\">{$assignmentLabel}</label>' +
-            '<select id=\"mp-sync-assignment-filter\" class=\"form-select form-select-sm\" style=\"min-width:12rem;max-width:14rem;\">' +
-            '<option value=\"unassigned\" selected>{$unassignedLabel}</option>' +
-            '<option value=\"stripe\">{$stripeLabel}</option>' +
-            '<option value=\"all\">{$allLabel}</option>' +
-            '</select></div>'
-        );
-    }
-    f.find('label').addClass('ms-auto mb-0');
+    f.prepend(wrapper);
+    wrapper.classList.remove('d-none');
+    f.children('label').addClass('ms-auto mb-0');
     jQuery('#mp-sync-assignment-filter').off('change.mpAssignment').on('change.mpAssignment', function () {
         api.ajax.reload();
     });
@@ -217,7 +204,7 @@ class MercadoPagoPaymentSyncDataTable extends DataTable
                 'drawCallback' => 'function() {
                     var f = jQuery("#mercadopago-payment-sync-table_filter");
                     f.addClass("d-flex flex-wrap align-items-center justify-content-between column-gap-3 row-gap-2");
-                    f.find("label").addClass("ms-auto mb-0");
+                    f.children("label").addClass("ms-auto mb-0");
                     $("#mercadopago-payment-sync-table tbody tr").css({
                         "user-select": "none",
                         "-webkit-user-select": "none",

@@ -21,7 +21,11 @@ class PaymentReconcileQueueService
      */
     public function buildQueue(int $teamId, int $suggestionLimit = 25, int $mismatchLimit = 25): array
     {
-        $suggestions = collect($this->autoAssignMatcher->buildSuggestions($teamId, $suggestionLimit, useAi: false))
+        $suggestions = collect($this->autoAssignMatcher->buildSuggestions(
+            $teamId,
+            $suggestionLimit,
+            useAi: (bool) config('services.payment_assignment.ai_suggestions'),
+        ))
             ->map(function (array $item): array
             {
                 return array_merge($item, [

@@ -1,4 +1,11 @@
 @if (auth()->user()->hasRole(['root', 'admin']) && is_array($tokenStats ?? null))
+    @php
+        $moduleChartColors = ['#42bdac', '#8592a3', '#2f7a4a', '#ffab00', '#ff3e1d', '#3d5c73'];
+        $moduleChartItems = collect($tokenStats['byModule'] ?? [])
+            ->filter(fn ($module) => (int) ($module['tokens_used'] ?? 0) > 0)
+            ->sortByDesc('tokens_used')
+            ->values();
+    @endphp
     <div class="card h-100 border shadow-sm">
         <div class="card-body p-3">
             <div class="d-flex align-items-start justify-content-between gap-2 mb-3">
@@ -31,8 +38,16 @@
                 </div>
             </div>
 
-            @if (! empty($tokenStats['byModule']))
-                <div class="mb-2 overflow-hidden" id="tokensByModuleChart" data-chart-height="320"></div>
+            @if ($moduleChartItems->isNotEmpty())
+                <div class="mb-2" id="tokensByModuleChart" data-chart-height="220" data-chart-colors='@json($moduleChartColors)'></div>
+                <div class="d-flex flex-wrap justify-content-center gap-2 mb-2" id="tokensByModuleLegend">
+                    @foreach ($moduleChartItems as $index => $module)
+                        <span class="d-inline-flex align-items-center gap-1 small text-body">
+                            <span class="badge badge-dot" style="background-color: {{ $moduleChartColors[$index % count($moduleChartColors)] }};"></span>
+                            {{ $module['module_name'] }}
+                        </span>
+                    @endforeach
+                </div>
             @endif
 
             <div class="border-top pt-2 mt-2">

@@ -39,6 +39,22 @@
     </div>
 @endif
 
+<div id="mp-sync-assignment-filter-wrapper" class="d-flex align-items-center gap-2 text-start d-none">
+    <label for="mp-sync-assignment-filter" class="form-label mb-0 text-nowrap">{{ __('payment_sync.mercadopago.filters.assignment') }}</label>
+    <div class="w-px-250">
+        <x-input-select
+            id="mp-sync-assignment-filter"
+            :options="[
+                'unassigned' => __('payment_sync.mercadopago.filters.unassigned'),
+                'stripe' => __('payment_sync.mercadopago.filters.stripe_linked'),
+                'all' => __('payment_sync.mercadopago.filters.all'),
+            ]"
+            value="unassigned"
+            :allow-clear="false"
+        />
+    </div>
+</div>
+
 <div class="card">
     <div class="card-body">
         {!! $dataTable->table(['class' => 'table table-hover']) !!}

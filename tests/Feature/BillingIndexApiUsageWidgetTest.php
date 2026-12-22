@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\Module;
+use App\Models\TokenUsageLog;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
@@ -50,6 +52,70 @@ class BillingIndexApiUsageWidgetTest extends TestCase
         $this->actingAs($user)
             ->get(route('billing.index'))
             ->assertDeniedForBrowser();
+    }
+
+    public function test_billing_index_wraps_api_usage_legend_labels(): void
+    {
+        $user = $this->billingAdmin();
+        $team = $user->ownedTeams()->first();
+        $insights = Module::query()->create([
+            'name' => 'Team performance insights',
+            'key' => 'insights-'.uniqid(),
+            'icon' => 'ti-chart-bar',
+            'is_core' => false,
+            'status' => 1,
+        ]);
+        $invoices = Module::query()->create([
+            'name' => 'Invoices',
+            'key' => 'invoices-'.uniqid(),
+            'icon' => 'ti-file-invoice',
+            'is_core' => false,
+            'status' => 1,
+        ]);
+
+        TokenUsageLog::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'module_id' => $insights->id,
+            'service' => 'TeamPerformanceInsightService',
+            'json_size' => 10,
+            'toon_size' => 0,
+            'json_tokens' => 8000,
+            'toon_tokens' => 0,
+            'savings_percentage' => 0,
+            'used_toon' => false,
+        ]);
+        TokenUsageLog::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'module_id' => $invoices->id,
+            'service' => 'InvoiceService',
+            'json_size' => 10,
+            'toon_size' => 0,
+            'json_tokens' => 2000,
+            'toon_tokens' => 0,
+            'savings_percentage' => 0,
+            'used_toon' => false,
+        ]);
+        TokenUsageLog::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'module_id' => null,
+            'service' => 'AssistantChatService',
+            'json_size' => 10,
+            'toon_size' => 0,
+            'json_tokens' => 1000,
+            'toon_tokens' => 0,
+            'savings_percentage' => 0,
+            'used_toon' => false,
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('billing.index'))
+            ->assertOk()
+            ->assertSee('id="tokensByModuleLegend"', false)
+            ->assertSee('d-flex flex-wrap justify-content-center gap-2', false)
+            ->assertSee('Team performance insights', false)
+            ->assertSee('Invoices', false)
+            ->assertSee('Chat', false)
+            ->assertDontSee('overflow-hidden" id="tokensByModuleChart"', false);
     }
 
     public function test_billing_index_hides_affiliates_section_when_team_was_referred(): void

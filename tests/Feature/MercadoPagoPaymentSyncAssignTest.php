@@ -56,10 +56,24 @@ class MercadoPagoPaymentSyncAssignTest extends TestCase
             'raw_payload' => [],
         ]);
 
-        $this->actingAs($user)
+        $page = $this->actingAs($user)
             ->get(route('payments.syncs.mercadopago.index'))
             ->assertOk()
-            ->assertSee('mercadopago-payment-sync-table', false);
+            ->assertSee('mercadopago-payment-sync-table', false)
+            ->assertSee('id="mp-sync-assignment-filter-wrapper"', false)
+            ->assertSee('f.prepend(wrapper)', false)
+            ->assertDontSee('form-select form-select-sm', false);
+
+        $document = new \DOMDocument;
+        $document->loadHTML($page->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new \DOMXPath($document);
+        $wrapper = '//*[@id="mp-sync-assignment-filter-wrapper"]';
+        $this->assertStringContainsString('text-start', $xpath->evaluate('string('.$wrapper.'/@class)'));
+        $filter = $wrapper.'//select[@id="mp-sync-assignment-filter" and contains(@class, "select2")]';
+        $this->assertCount(3, $xpath->query($filter.'/option'));
+        $this->assertSame('Sin asignar', $xpath->evaluate('normalize-space('.$filter.'/option[@value="unassigned" and @selected])'));
+        $this->assertSame('Linkeados a Stripe', $xpath->evaluate('normalize-space('.$filter.'/option[@value="stripe"])'));
+        $this->assertSame('Todos', $xpath->evaluate('normalize-space('.$filter.'/option[@value="all"])'));
 
         $response = $this->actingAs($user)->withHeaders([
             'X-Requested-With' => 'XMLHttpRequest',
