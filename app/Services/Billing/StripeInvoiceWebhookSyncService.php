@@ -95,30 +95,23 @@ class StripeInvoiceWebhookSyncService
     {
         if ($customerId !== null && $customerId !== '')
         {
-            $team = Team::findByStripeCustomerId($customerId);
-            if ($team instanceof Team)
+            $sellerTeam = $this->resolveSellerTeamFromEnterprise($customerId);
+            if ($sellerTeam instanceof Team)
             {
-                return $team;
+                return $sellerTeam;
             }
 
-            $enterprise = Enterprise::withoutGlobalScopes()
-                ->where('type_id', 1)
-                ->where('code', $customerId)
-                ->first();
-
-            if ($enterprise)
+            $customerTeam = Team::findByStripeCustomerId($customerId);
+            if ($customerTeam instanceof Team)
             {
-                $team = Team::query()->find($enterprise->team_id);
-                if ($team instanceof Team)
-                {
-                    return $team;
-                }
+                return $customerTeam;
             }
         }
 
         $existingSync = InvoiceSync::query()
             ->where('provider', 'stripe')
             ->where('external_id', $invoiceExternalId)
+            ->orderBy('id')
             ->first();
 
         if ($existingSync instanceof InvoiceSync)
@@ -127,5 +120,27 @@ class StripeInvoiceWebhookSyncService
         }
 
         return null;
+    }
+
+    /**
+     * A Stripe customer can be both a seller's client and a SaaS tenant team.
+     * Invoice books belong to the team that owns the enterprise with that code.
+     */
+    private function resolveSellerTeamFromEnterprise(string $customerId): ?Team
+    {
+        $enterprise = Enterprise::withoutGlobalScopes()
+            ->where('type_id', 1)
+            ->where('code', $customerId)
+            ->orderBy('id')
+            ->first();
+
+        if (! $enterprise)
+        {
+            return null;
+        }
+
+        $team = Team::query()->find($enterprise->team_id);
+
+        return $team instanceof Team ? $team : null;
     }
 }

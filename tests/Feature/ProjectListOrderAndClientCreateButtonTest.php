@@ -90,10 +90,13 @@ class ProjectListOrderAndClientCreateButtonTest extends TestCase
         $html = $response->getContent();
         $projectsToggle = strpos($html, 'data-bs-target="#clientProjectsBlock"');
         $this->assertNotFalse($projectsToggle);
-        $projectsSection = substr($html, max(0, $projectsToggle - 420), 420);
-        $this->assertStringContainsString('<div class="mb-4">', $projectsSection);
-        $this->assertStringNotContainsString('card mb-4', $projectsSection);
-        $this->assertStringNotContainsString('card-header', $projectsSection);
+        $projectsSection = substr($html, max(0, $projectsToggle - 420), 900);
+        $this->assertStringContainsString('<div class="card mb-4">', $projectsSection);
+        $this->assertStringContainsString('card-header d-flex flex-nowrap justify-content-between align-items-center gap-2 py-3', $projectsSection);
+        $this->assertStringContainsString('id="clientProjectsBlock"', $html);
+        $this->assertStringContainsString('<div class="card-body border-top">', substr($html, $projectsToggle));
+        $this->assertStringContainsString('<table class="table table-hover mb-0">', substr($html, $projectsToggle));
+        $this->assertStringNotContainsString('<div class="mb-4">', $projectsSection);
     }
 
     public function test_client_project_rows_leave_missing_values_blank(): void
