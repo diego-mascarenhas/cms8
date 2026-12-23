@@ -36,9 +36,32 @@ trait ValidatesGrowhitVisionJpeg
 
     protected function prepareJpegForValidation(): void
     {
+        $image = $this->filled('image') ? trim((string) $this->input('image')) : null;
+        if ($this->dropInvalidVisionJpeg() && $image !== null && ! $this->usableJpeg($image))
+        {
+            $image = null;
+        }
         $this->merge([
-            'image' => $this->filled('image') ? trim((string) $this->input('image')) : null,
+            'image' => $image,
         ]);
+    }
+
+    protected function dropInvalidVisionJpeg(): bool
+    {
+        return false;
+    }
+
+    private function usableJpeg(?string $image): bool
+    {
+        if ($image === null || $image === '')
+        {
+            return false;
+        }
+
+        $jpeg = base64_decode($image, true);
+
+        return $jpeg !== false && base64_encode($jpeg) === $image && strlen($jpeg) >= 24
+            && strlen($jpeg) <= self::MAX_IMAGE_BYTES && str_starts_with($jpeg, "\xFF\xD8\xFF");
     }
 
     private function validateJpeg(string $attribute, mixed $image, Closure $fail): void

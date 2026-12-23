@@ -246,6 +246,10 @@ Route::post('growhit-game/agents/vision-context', \App\Http\Controllers\Api\Grow
     ->middleware('throttle:60,1')->name('api.growhit-game.agents.vision-context');
 Route::post('growhit-game/agents/vision-identify', \App\Http\Controllers\Api\GrowhitVisionIdentifyController::class)
     ->middleware('throttle:30,1')->name('api.growhit-game.agents.vision-identify');
+Route::post('growhit-game/agents/vision-state', \App\Http\Controllers\Api\GrowhitVisionStateController::class)
+    ->middleware('throttle:60,1')->name('api.growhit-game.agents.vision-state');
+Route::post('growhit-game/agents/vision-guest', \App\Http\Controllers\Api\GrowhitVisionGuestController::class)
+    ->middleware('throttle:30,1')->name('api.growhit-game.agents.vision-guest');
 Route::post('growhit-game/agents/vision-complete', \App\Http\Controllers\Api\GrowhitVisionCompleteController::class)
     ->middleware('throttle:30,1')->name('api.growhit-game.agents.vision-complete');
 

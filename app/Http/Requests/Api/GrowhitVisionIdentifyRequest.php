@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Api;
 
 use App\Http\Requests\Api\Concerns\ValidatesGrowhitVisionJpeg;
+use App\Support\SpokenEmail;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -15,11 +16,16 @@ class GrowhitVisionIdentifyRequest extends FormRequest
         return true;
     }
 
+    protected function dropInvalidVisionJpeg(): bool
+    {
+        return true;
+    }
+
     protected function prepareForValidation(): void
     {
         $this->merge([
             'name' => $this->filled('name') ? trim((string) $this->input('name')) : null,
-            'email' => $this->filled('email') ? strtolower(trim((string) $this->input('email'))) : null,
+            'email' => SpokenEmail::normalize($this->filled('email') ? (string) $this->input('email') : null),
             'phone' => $this->filled('phone') ? trim((string) $this->input('phone')) : null,
         ]);
         $this->prepareJpegForValidation();

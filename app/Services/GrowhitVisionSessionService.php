@@ -23,6 +23,11 @@ class GrowhitVisionSessionService
             'follow_up' => null,
             'completed' => false,
             'turns' => [],
+            'sentiment_id' => null,
+            'intent_id' => null,
+            'state_notes' => null,
+            'state_persisted_contact_id' => null,
+            'guest_contact_ids' => [],
         ], now()->addHours(self::TTL_HOURS));
 
         return $sessionId;
@@ -57,7 +62,12 @@ class GrowhitVisionSessionService
      *     identified: bool,
      *     follow_up: string|null,
      *     completed: bool,
-     *     turns: list<array{heard: string, text: string}>
+     *     turns: list<array{heard: string, text: string}>,
+     *     sentiment_id: int|null,
+     *     intent_id: int|null,
+     *     state_notes: string|null,
+     *     state_persisted_contact_id: int|null,
+     *     guest_contact_ids: list<int>
      * }|null
      */
     public function snapshot(string $sessionId): ?array
@@ -82,6 +92,16 @@ class GrowhitVisionSessionService
             ];
         }
 
+        $guestContactIds = [];
+        foreach ($session['guest_contact_ids'] ?? [] as $guestContactId)
+        {
+            $guestContactId = (int) $guestContactId;
+            if ($guestContactId > 0)
+            {
+                $guestContactIds[] = $guestContactId;
+            }
+        }
+
         return [
             'team_id' => (int) $session['team_id'],
             'user_id' => isset($session['user_id']) ? (int) $session['user_id'] : null,
@@ -93,6 +113,11 @@ class GrowhitVisionSessionService
             'follow_up' => isset($session['follow_up']) ? (string) $session['follow_up'] : null,
             'completed' => (bool) ($session['completed'] ?? false),
             'turns' => $turns,
+            'sentiment_id' => isset($session['sentiment_id']) ? (int) $session['sentiment_id'] : null,
+            'intent_id' => isset($session['intent_id']) ? (int) $session['intent_id'] : null,
+            'state_notes' => isset($session['state_notes']) ? (string) $session['state_notes'] : null,
+            'state_persisted_contact_id' => isset($session['state_persisted_contact_id']) ? (int) $session['state_persisted_contact_id'] : null,
+            'guest_contact_ids' => array_values(array_unique($guestContactIds)),
         ];
     }
 

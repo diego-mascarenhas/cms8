@@ -110,6 +110,8 @@ class GrowhitVisionAssistantTest extends TestCase
             ->json('instructions');
 
         $this->assertStringContainsString('Lucía Pérez', $instructions);
+        $this->assertStringContainsString('show_board', $instructions);
+        $this->assertStringContainsString('dibujes algo, un diagrama o una ecuación', $instructions);
         $this->assertStringContainsString('Pidió una demo la semana pasada.', $instructions);
         $this->assertStringContainsString('Tratá a esta persona como cliente activo.', $instructions);
         $this->assertStringNotContainsString('Hablá como recepción de Growhit.', $instructions);
@@ -128,10 +130,15 @@ class GrowhitVisionAssistantTest extends TestCase
         $sessionId = app(GrowhitVisionSessionService::class)->open($team->id, null, true);
         app(GrowhitVisionAssistantService::class)->prepare($sessionId);
 
-        $this->withHeader('X-Growhit-Vision-Agent', 'vision-agent-test-key')
+        $demoInstructions = (string) $this->withHeader('X-Growhit-Vision-Agent', 'vision-agent-test-key')
             ->postJson('/api/growhit-game/agents/vision-context', ['sessionId' => $sessionId])
             ->assertOk()
-            ->assertJsonPath('identified', false);
+            ->assertJsonPath('identified', false)
+            ->json('instructions');
+        $this->assertStringContainsString('show_board', $demoInstructions);
+        $this->assertStringContainsString('dibujes algo, un diagrama o una ecuación', $demoInstructions);
+        $this->assertStringContainsString('nina.v@example.com', $demoInstructions);
+        $this->assertStringContainsString('end_conversation', $demoInstructions);
 
         $this->withHeader('X-Growhit-Vision-Agent', 'vision-agent-test-key')
             ->postJson('/api/growhit-game/agents/vision-identify', [
@@ -243,7 +250,34 @@ class GrowhitVisionAssistantTest extends TestCase
         $this->assertStringContainsString($path, $contact->fresh()->avatarUrl());
     }
 
-    public function test_identify_rejects_a_photo_that_is_not_a_camera_jpeg(): void
+    public function test_identify_accepts_an_email_dictated_with_arroba_and_punto(): void
+    {
+        $team = Team::factory()->create(['name' => 'Demo']);
+        config(['registration.demo_team_ids' => [$team->id]]);
+        app(AiWallet::class)->configure($team->id, 'prepaid', 500, $team->user_id, 'grant');
+
+        $sessionId = app(GrowhitVisionSessionService::class)->open($team->id, null, true);
+        app(GrowhitVisionAssistantService::class)->prepare($sessionId);
+
+        $this->withHeader('X-Growhit-Vision-Agent', 'vision-agent-test-key')
+            ->postJson('/api/growhit-game/agents/vision-identify', [
+                'sessionId' => $sessionId,
+                'name' => 'Diego',
+                'email' => 'diego punto prueba arroba example punto com',
+            ])
+            ->assertOk()
+            ->assertJsonPath('identified', true)
+            ->assertJsonPath('firstName', 'Diego');
+
+        $this->assertTrue(
+            Contact::withoutGlobalScopes()
+                ->where('team_id', $team->id)
+                ->where('email', 'diego.prueba@example.com')
+                ->exists(),
+        );
+    }
+
+    public function test_identify_keeps_the_email_when_the_camera_frame_is_not_a_jpeg(): void
     {
         $team = Team::factory()->create(['name' => 'Demo']);
         config(['registration.demo_team_ids' => [$team->id]]);
@@ -259,7 +293,15 @@ class GrowhitVisionAssistantTest extends TestCase
                 'email' => 'ana.invalid-photo@example.com',
                 'image' => 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
             ])
-            ->assertUnprocessable();
+            ->assertOk()
+            ->assertJsonPath('identified', true);
+
+        $this->assertTrue(
+            Contact::withoutGlobalScopes()
+                ->where('team_id', $team->id)
+                ->where('email', 'ana.invalid-photo@example.com')
+                ->exists(),
+        );
     }
 
     public function test_demo_identify_accepts_a_phone_without_an_email(): void
