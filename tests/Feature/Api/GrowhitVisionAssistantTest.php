@@ -113,6 +113,9 @@ class GrowhitVisionAssistantTest extends TestCase
         $this->assertStringContainsString('show_board', $instructions);
         $this->assertStringContainsString('dibujes algo, un diagrama o una ecuación', $instructions);
         $this->assertStringContainsString('Company Brain', $instructions);
+        $this->assertStringContainsString('Se conecta solo a Claude, ChatGPT o Gemini', $instructions);
+        $this->assertStringContainsString('No digas que se puede usar cualquier IA', $instructions);
+        $this->assertStringNotContainsString('Se conecta a la IA que ya usan', $instructions);
         $this->assertStringContainsString('No pidas nombre, email ni WhatsApp en el saludo', $instructions);
         $this->assertStringContainsString('Pidió una demo la semana pasada.', $instructions);
         $this->assertStringContainsString('Tratá a esta persona como cliente activo.', $instructions);
@@ -146,6 +149,10 @@ class GrowhitVisionAssistantTest extends TestCase
         $this->assertStringContainsString('si quiere saber de los servicios de Growhit', $demoInstructions);
         $this->assertStringContainsString('cerebro de la compañía', $demoInstructions);
         $this->assertStringContainsString('Configurá, Conectá, y Hablá y decidí', $demoInstructions);
+        $this->assertStringContainsString('Se conecta solo a Claude, ChatGPT o Gemini', $demoInstructions);
+        $this->assertStringContainsString('No digas que se puede usar cualquier IA', $demoInstructions);
+        $this->assertStringNotContainsString('Se conecta a la IA que ya usan', $demoInstructions);
+        $this->assertStringNotContainsString('se conecta la IA que ya usan', $demoInstructions);
         $this->assertStringContainsString('Respondé primero', $demoInstructions);
         $this->assertStringContainsString('no pidas nombre, email, WhatsApp', $demoInstructions);
         $this->assertStringContainsString('No lo repitas en cada turno', $demoInstructions);
