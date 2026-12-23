@@ -83,7 +83,7 @@ class GrowhitVisionStateTest extends TestCase
         $instructions = (string) $this->withHeader('X-Growhit-Vision-Agent', 'vision-agent-test-key')
             ->postJson('/api/growhit-game/agents/vision-context', ['sessionId' => $sessionId])
             ->json('instructions');
-        $this->assertStringContainsString('remember_state', $instructions);
+        $this->assertStringContainsString('El estado emocional y la intención los guarda el sistema', $instructions);
         $this->assertStringContainsString('se queda callada', $instructions);
         $this->assertStringContainsString('En el saludo inicial no llames herramientas.', $instructions);
         $this->assertStringContainsString('Estado emocional de esta charla: Negativo.', $instructions);

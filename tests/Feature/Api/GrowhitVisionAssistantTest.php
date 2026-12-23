@@ -145,6 +145,8 @@ class GrowhitVisionAssistantTest extends TestCase
         $this->assertStringContainsString('Company Brain', $demoInstructions);
         $this->assertStringContainsString('si quiere saber de los servicios de Growhit', $demoInstructions);
         $this->assertStringContainsString('cerebro de la compañía', $demoInstructions);
+        $this->assertStringContainsString('Configurá, Conectá, y Hablá y decidí', $demoInstructions);
+        $this->assertStringContainsString('Respondé primero', $demoInstructions);
         $this->assertStringContainsString('no pidas nombre, email, WhatsApp', $demoInstructions);
         $this->assertStringContainsString('No lo repitas en cada turno', $demoInstructions);
         $this->assertStringNotContainsString('después de aportar valor pedí nombre', $demoInstructions);
