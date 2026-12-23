@@ -103,7 +103,7 @@ class GrowhitVisionAssistantTest extends TestCase
             ->assertOk()
             ->assertJsonPath('identified', true)
             ->assertJsonPath('firstName', 'Lucía')
-            ->assertJsonFragment(['greeting' => 'Saludá a Lucía por su nombre, en una frase corta, y preguntale cómo está.']);
+            ->assertJsonFragment(['greeting' => 'Saludá a Lucía por su nombre, con cordialidad, y preguntale cómo está. No pidas email ni otros datos.']);
 
         $instructions = (string) $this->withHeader('X-Growhit-Vision-Agent', 'vision-agent-test-key')
             ->postJson('/api/growhit-game/agents/vision-context', ['sessionId' => $sessionId])
@@ -112,6 +112,8 @@ class GrowhitVisionAssistantTest extends TestCase
         $this->assertStringContainsString('Lucía Pérez', $instructions);
         $this->assertStringContainsString('show_board', $instructions);
         $this->assertStringContainsString('dibujes algo, un diagrama o una ecuación', $instructions);
+        $this->assertStringContainsString('Company Brain', $instructions);
+        $this->assertStringContainsString('No pidas nombre, email ni WhatsApp en el saludo', $instructions);
         $this->assertStringContainsString('Pidió una demo la semana pasada.', $instructions);
         $this->assertStringContainsString('Tratá a esta persona como cliente activo.', $instructions);
         $this->assertStringNotContainsString('Hablá como recepción de Growhit.', $instructions);
@@ -130,15 +132,23 @@ class GrowhitVisionAssistantTest extends TestCase
         $sessionId = app(GrowhitVisionSessionService::class)->open($team->id, null, true);
         app(GrowhitVisionAssistantService::class)->prepare($sessionId);
 
-        $demoInstructions = (string) $this->withHeader('X-Growhit-Vision-Agent', 'vision-agent-test-key')
+        $demoContext = $this->withHeader('X-Growhit-Vision-Agent', 'vision-agent-test-key')
             ->postJson('/api/growhit-game/agents/vision-context', ['sessionId' => $sessionId])
             ->assertOk()
             ->assertJsonPath('identified', false)
-            ->json('instructions');
+            ->assertJsonPath('greeting', 'Saludá con cordialidad, preguntale cómo está y decile que estás para charlar. No pidas nombre, email ni ningún dato.');
+        $demoInstructions = (string) $demoContext->json('instructions');
         $this->assertStringContainsString('show_board', $demoInstructions);
         $this->assertStringContainsString('dibujes algo, un diagrama o una ecuación', $demoInstructions);
         $this->assertStringContainsString('nina.v@example.com', $demoInstructions);
         $this->assertStringContainsString('end_conversation', $demoInstructions);
+        $this->assertStringContainsString('Company Brain', $demoInstructions);
+        $this->assertStringContainsString('si quiere saber de los servicios de Growhit', $demoInstructions);
+        $this->assertStringContainsString('cerebro de la compañía', $demoInstructions);
+        $this->assertStringContainsString('no pidas nombre, email, WhatsApp', $demoInstructions);
+        $this->assertStringContainsString('No lo repitas en cada turno', $demoInstructions);
+        $this->assertStringNotContainsString('después de aportar valor pedí nombre', $demoInstructions);
+        $this->assertStringNotContainsString('En cada turno, después de responder', $demoInstructions);
 
         $this->withHeader('X-Growhit-Vision-Agent', 'vision-agent-test-key')
             ->postJson('/api/growhit-game/agents/vision-identify', [
