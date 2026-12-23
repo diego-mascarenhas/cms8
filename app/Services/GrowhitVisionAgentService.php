@@ -214,7 +214,7 @@ PROMPT;
         $provider = AiTasks::provider('vision');
         $primary = is_array($provider) ? (string) ($provider[0] ?? 'openai') : $provider;
 
-        return $primary === 'gemini' ? 'gemini-2.0-flash' : 'gpt-4o-mini';
+        return $primary === 'gemini' ? 'gemini-3.8-flash' : 'gpt-4o-mini';
     }
 
     /** @return array{audio_base64?: string, audio_mime?: string} */

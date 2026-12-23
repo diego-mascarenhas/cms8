@@ -98,7 +98,7 @@ class GrowhitVisionAgentTest extends TestCase
             'ai.tasks.vision.provider' => 'gemini',
             'ai.tasks.vision.model' => '',
         ]);
-        $this->assertSame('gemini-2.0-flash', $method->invoke($service));
+        $this->assertSame('gemini-3.8-flash', $method->invoke($service));
 
         config(['ai.tasks.vision.model' => 'gpt-4o']);
         $this->assertSame('gpt-4o', $method->invoke($service));
