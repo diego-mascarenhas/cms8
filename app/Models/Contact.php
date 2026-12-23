@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Helpers\AvatarHelper;
+use App\Services\Contacts\ContactPhotoStore;
 use App\Services\Contacts\ContactTitleClassifier;
 use App\Services\WhatsApp\LocalWhatsAppGateway;
 use App\Services\WhatsApp\WhatsAppProfilePhotoStore;
@@ -270,10 +271,16 @@ class Contact extends Model implements HasMedia
     }
 
     /**
-     * WhatsApp profile photo when we have one for this phone; otherwise generated initials.
+     * Stored contact photo, WhatsApp profile photo, or generated initials.
      */
     public function avatarUrl(int $size = 100): string
     {
+        $stored = $this->contactPhotoUrl();
+        if ($stored !== null)
+        {
+            return $stored;
+        }
+
         $teamId = (int) ($this->team_id ?? 0);
         if ($teamId > 0)
         {
@@ -294,10 +301,31 @@ class Contact extends Model implements HasMedia
     }
 
     /**
-     * Stored profile photo: the linked user, or a WhatsApp photo for this phone.
+     * Persistent photo captured for this contact, if we already have one.
+     */
+    public function contactPhotoUrl(): ?string
+    {
+        $teamId = (int) ($this->team_id ?? 0);
+        $contactId = (int) ($this->id ?? 0);
+        if ($teamId < 1 || $contactId < 1)
+        {
+            return null;
+        }
+
+        return app(ContactPhotoStore::class)->publicUrl($teamId, $contactId);
+    }
+
+    /**
+     * Stored profile photo: the captured contact photo, the linked user, or a WhatsApp photo for this phone.
      */
     public function storedPhotoUrl(): ?string
     {
+        $contactPhoto = $this->contactPhotoUrl();
+        if ($contactPhoto !== null)
+        {
+            return $contactPhoto;
+        }
+
         $userPhoto = $this->user?->profile_photo_url;
         if (is_string($userPhoto) && $userPhoto !== '')
         {

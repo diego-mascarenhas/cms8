@@ -2,14 +2,22 @@
 
 namespace App\Http\Requests\Api;
 
+use App\Http\Requests\Api\Concerns\ValidatesGrowhitVisionJpeg;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
 class GrowhitVisionCompleteRequest extends FormRequest
 {
+    use ValidatesGrowhitVisionJpeg;
+
     public function authorize(): bool
     {
         return true;
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $this->prepareJpegForValidation();
     }
 
     /**
@@ -20,6 +28,7 @@ class GrowhitVisionCompleteRequest extends FormRequest
         return [
             'sessionId' => ['required', 'uuid'],
             'followUp' => ['nullable', 'in:email,whatsapp'],
+            ...$this->visionJpegRules(),
         ];
     }
 
@@ -29,6 +38,7 @@ class GrowhitVisionCompleteRequest extends FormRequest
         return [
             'sessionId.required' => 'Falta la sesión de visión.',
             'followUp.in' => 'El seguimiento tiene que ser por email o WhatsApp.',
+            ...$this->visionJpegMessages(),
         ];
     }
 }

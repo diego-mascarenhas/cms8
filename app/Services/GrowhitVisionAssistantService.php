@@ -10,6 +10,7 @@ use App\Models\ContactInteraction;
 use App\Models\Prompt;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\Contacts\ContactPhotoStore;
 use App\Services\Contacts\TeamContactMatcher;
 use App\Services\WhatsApp\LocalWhatsAppGateway;
 use Illuminate\Support\Facades\Log;
@@ -30,6 +31,7 @@ class GrowhitVisionAssistantService
         private readonly AutomationFlowEngine $flowEngine,
         private readonly TeamContactMatcher $contacts,
         private readonly SiteAssistantVisitorIdentityService $visitors,
+        private readonly ContactPhotoStore $photos,
     ) {}
 
     public function assertAgent(?string $header): void
@@ -196,7 +198,7 @@ class GrowhitVisionAssistantService
     /**
      * @return array{instructions: string, greeting: string, identified: bool, firstName: string|null}
      */
-    public function identify(string $sessionId, ?string $name, ?string $email, ?string $phone): array
+    public function identify(string $sessionId, ?string $name, ?string $email, ?string $phone, ?string $image = null): array
     {
         $session = $this->sessions->snapshot($sessionId);
         abort_unless($session !== null, 404, 'La sesión de visión venció o no existe.');
@@ -219,6 +221,7 @@ class GrowhitVisionAssistantService
             $ownerId,
         );
         $contact->appendNote('Origen: sala de visión Growhit');
+        $this->photos->storeFromBase64($contact, $image);
 
         $funnel = $this->resolveFunnel($team, $contact);
         if ($funnel !== null)
@@ -279,7 +282,7 @@ class GrowhitVisionAssistantService
     /**
      * @return array{recorded: bool, followedUp: bool}
      */
-    public function complete(string $sessionId, ?string $followUp = null): array
+    public function complete(string $sessionId, ?string $followUp = null, ?string $image = null): array
     {
         $session = $this->sessions->snapshot($sessionId);
         abort_unless($session !== null, 404, 'La sesión de visión venció o no existe.');
@@ -301,6 +304,8 @@ class GrowhitVisionAssistantService
 
         if ($contact !== null)
         {
+            $this->photos->storeFromBase64($contact, $image);
+
             ContactInteraction::withoutGlobalScopes()->create([
                 'contact_id' => $contact->id,
                 'user_id' => $session['user_id'] ?? $contact->responsible_id,

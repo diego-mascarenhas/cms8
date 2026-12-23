@@ -21,6 +21,7 @@ class GrowhitVisionIdentifyController extends Controller
                 $request->validated('name'),
                 $request->validated('email'),
                 $request->validated('phone'),
+                $request->jpeg(),
             ),
         )->header('Cache-Control', 'private, no-store');
     }

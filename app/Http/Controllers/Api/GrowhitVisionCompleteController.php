@@ -19,6 +19,7 @@ class GrowhitVisionCompleteController extends Controller
             $assistant->complete(
                 $request->string('sessionId')->toString(),
                 $request->validated('followUp'),
+                $request->jpeg(),
             ),
         )->header('Cache-Control', 'private, no-store');
     }

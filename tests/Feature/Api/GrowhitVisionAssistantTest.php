@@ -22,6 +22,7 @@ use Database\Seeders\LanguageSeeder;
 use Database\Seeders\ModuleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -200,6 +201,67 @@ class GrowhitVisionAssistantTest extends TestCase
         $this->assertSame('chat:vision_entrada', $prompt->module->key.':'.$prompt->section_key);
     }
 
+    public function test_identify_and_complete_store_the_camera_jpeg_as_the_contact_photo(): void
+    {
+        Storage::fake('public');
+        $team = Team::factory()->create(['name' => 'Demo']);
+        config(['registration.demo_team_ids' => [$team->id]]);
+        app(AiWallet::class)->configure($team->id, 'prepaid', 500, $team->user_id, 'grant');
+
+        $sessionId = app(GrowhitVisionSessionService::class)->open($team->id, null, true);
+        app(GrowhitVisionAssistantService::class)->prepare($sessionId);
+
+        $this->withHeader('X-Growhit-Vision-Agent', 'vision-agent-test-key')
+            ->postJson('/api/growhit-game/agents/vision-identify', [
+                'sessionId' => $sessionId,
+                'name' => 'Ana García',
+                'email' => 'ana.photo@example.com',
+                'image' => $this->jpegBase64(40, 20),
+            ])
+            ->assertOk()
+            ->assertJsonPath('identified', true);
+
+        $contact = Contact::withoutGlobalScopes()
+            ->where('team_id', $team->id)
+            ->where('email', 'ana.photo@example.com')
+            ->first();
+        $this->assertNotNull($contact);
+        $path = 'contacts/photos/'.$team->id.'/'.$contact->id.'.jpg';
+        Storage::disk('public')->assertExists($path);
+        $this->assertStringContainsString($path, $contact->avatarUrl());
+        $first = Storage::disk('public')->get($path);
+
+        $this->withHeader('X-Growhit-Vision-Agent', 'vision-agent-test-key')
+            ->postJson('/api/growhit-game/agents/vision-complete', [
+                'sessionId' => $sessionId,
+                'image' => $this->jpegBase64(85, 200),
+            ])
+            ->assertOk()
+            ->assertJsonPath('recorded', true);
+
+        $this->assertNotSame($first, Storage::disk('public')->get($path));
+        $this->assertStringContainsString($path, $contact->fresh()->avatarUrl());
+    }
+
+    public function test_identify_rejects_a_photo_that_is_not_a_camera_jpeg(): void
+    {
+        $team = Team::factory()->create(['name' => 'Demo']);
+        config(['registration.demo_team_ids' => [$team->id]]);
+        app(AiWallet::class)->configure($team->id, 'prepaid', 500, $team->user_id, 'grant');
+
+        $sessionId = app(GrowhitVisionSessionService::class)->open($team->id, null, true);
+        app(GrowhitVisionAssistantService::class)->prepare($sessionId);
+
+        $this->withHeader('X-Growhit-Vision-Agent', 'vision-agent-test-key')
+            ->postJson('/api/growhit-game/agents/vision-identify', [
+                'sessionId' => $sessionId,
+                'name' => 'Ana García',
+                'email' => 'ana.invalid-photo@example.com',
+                'image' => 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+            ])
+            ->assertUnprocessable();
+    }
+
     public function test_demo_identify_accepts_a_phone_without_an_email(): void
     {
         $team = Team::factory()->create(['name' => 'Demo']);
@@ -250,5 +312,18 @@ class GrowhitVisionAssistantTest extends TestCase
             ->postJson('/api/growhit-game/agents/vision-context', ['sessionId' => $sessionId])
             ->json('instructions');
         $this->assertStringNotContainsString($funnel->name, $instructions);
+    }
+
+    private function jpegBase64(int $quality = 70, int $shade = 40): string
+    {
+        $image = imagecreatetruecolor(12, 12);
+        $color = imagecolorallocate($image, $shade, $shade, $shade);
+        imagefilledrectangle($image, 0, 0, 11, 11, $color);
+        ob_start();
+        imagejpeg($image, null, $quality);
+        $bytes = (string) ob_get_clean();
+        imagedestroy($image);
+
+        return base64_encode($bytes);
     }
 }
