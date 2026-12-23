@@ -275,6 +275,14 @@
             </form>
 
             @if ($settingsGroup === 'chat')
+                @include('team-settings.partials.vision-assistant', [
+                    'team' => $team,
+                    'visionAssistantPromptOptions' => $visionAssistantPromptOptions ?? [],
+                    'visionAssistantFunnelOptions' => $visionAssistantFunnelOptions ?? [],
+                    'visionAssistantSelectedKey' => $visionAssistantSelectedKey ?? null,
+                    'visionAssistantSelectedFunnelId' => $visionAssistantSelectedFunnelId ?? null,
+                ])
+
                 @include('team-settings.partials.site-assistant-prompt', [
                     'team' => $team,
                     'siteAssistantPromptOptions' => $siteAssistantPromptOptions ?? [],
@@ -311,7 +319,7 @@
 @section('page-script')
     <script>
         $(function () {
-            $('#formTeamSettings select.select2, #site_assistant_prompt_key').each(function () {
+            $('#formTeamSettings select.select2, #site_assistant_prompt_key, #vision_assistant_prompt_key, #vision_assistant_funnel_id').each(function () {
                 var $el = $(this);
 
                 if ($el.hasClass('select2-hidden-accessible')) {

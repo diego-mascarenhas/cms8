@@ -223,6 +223,19 @@ class TeamSettingController extends Controller
             $siteAssistantDefaultInstruction = $siteAssistantPayload['default_instruction'];
         }
 
+        $visionAssistantPromptOptions = [];
+        $visionAssistantFunnelOptions = [];
+        $visionAssistantSelectedKey = null;
+        $visionAssistantSelectedFunnelId = null;
+        if ($group === 'chat')
+        {
+            $visionAssistant = app(\App\Services\GrowhitVisionAssistantService::class);
+            $visionAssistantPromptOptions = $visionAssistant->promptOptions($team);
+            $visionAssistantFunnelOptions = $visionAssistant->funnelOptions($team);
+            $visionAssistantSelectedKey = $visionAssistant->selectedPromptKey($team);
+            $visionAssistantSelectedFunnelId = $visionAssistant->selectedFunnelId($team);
+        }
+
         return view('team-settings.edit', compact(
             'team',
             'settings',
@@ -231,6 +244,10 @@ class TeamSettingController extends Controller
             'siteAssistantSelectedKey',
             'siteAssistantEmbedSnippet',
             'siteAssistantDefaultInstruction',
+            'visionAssistantPromptOptions',
+            'visionAssistantFunnelOptions',
+            'visionAssistantSelectedKey',
+            'visionAssistantSelectedFunnelId',
         ));
     }
 
@@ -513,6 +530,26 @@ class TeamSettingController extends Controller
         return redirect()
             ->back()
             ->with('success', __('team_settings.site_assistant.saved'));
+    }
+
+    public function updateVisionAssistant(\App\Http\Requests\UpdateTeamVisionAssistantRequest $request, Team $team, \App\Services\GrowhitVisionAssistantService $visionAssistant)
+    {
+        if ((int) $team->id !== (int) (auth()->user()->currentTeam?->id))
+        {
+            return redirect()
+                ->back()
+                ->with('error', __('Switch to this team in the app bar to run this action.'));
+        }
+
+        $visionAssistant->selectTeam(
+            $team,
+            $request->validated('prompt_key'),
+            $request->filled('funnel_id') ? $request->integer('funnel_id') : null,
+        );
+
+        return redirect()
+            ->back()
+            ->with('success', __('team_settings.vision_assistant.saved'));
     }
 
     public function storeSiteAssistantPrompt(StoreTeamSiteAssistantPromptRequest $request, Team $team, TeamSiteAssistantPromptService $siteAssistant)

@@ -428,6 +428,7 @@ Route::middleware(['auth'])->group(function ()
     Route::put('/team/{team}/settings/email-sender', [TeamSettingController::class, 'updateEmailSender'])->name('team-settings.update-email-sender');
     Route::post('/team/{team}/settings/chat/seed-default-assistant-prompts', [TeamSettingController::class, 'seedDefaultAssistantFlowPrompts'])->name('team-settings.chat.seed-default-assistant-prompts');
     Route::post('/team/{team}/settings/chat/site-assistant-prompt', [TeamSettingController::class, 'updateSiteAssistantPrompt'])->name('team-settings.chat.site-assistant-prompt');
+    Route::post('/team/{team}/settings/chat/vision-assistant', [TeamSettingController::class, 'updateVisionAssistant'])->name('team-settings.chat.vision-assistant');
     Route::post('/team/{team}/settings/chat/site-assistant-prompt/create', [TeamSettingController::class, 'storeSiteAssistantPrompt'])->name('team-settings.chat.site-assistant-prompt.store');
     Route::post('/team/{team}/test-smtp', [TeamSettingController::class, 'testSmtpConnection'])->name('team-settings.test-smtp');
     Route::post('/team/{team}/test-imap', [TeamSettingController::class, 'testImapConnection'])->name('team-settings.test-imap');
@@ -633,6 +634,7 @@ Route::middleware(['auth'])->group(function ()
     Route::post('/contact/{id}/update-astral-data', [contactController::class, 'updateAstralData'])->name('contact.update-astral-data');
     Route::patch('/contact/{id}/notes', [ContactController::class, 'updateNotes'])->name('contact.update-notes');
     Route::post('/contact/{id}/interactions', [ContactInteractionController::class, 'store'])->name('contact.interactions.store');
+    Route::post('/contact/{id}/vision-assistant', [ContactController::class, 'updateVisionAssistant'])->name('contact.vision-assistant');
 
     Route::post('/contact/{id}/link-user', [ContactController::class, 'linkUser'])->name('contact.link-user');
     Route::post('/contact/{id}/unlink-user', [ContactController::class, 'unlinkUser'])->name('contact.unlink-user');

@@ -25,6 +25,8 @@ class Automation extends Model
 
     public const CHANNEL_API = 'api';
 
+    public const CHANNEL_VISION = 'vision';
+
     /** @var list<string> */
     public const CHANNELS = [
         self::CHANNEL_HUMANO,
@@ -32,6 +34,7 @@ class Automation extends Model
         self::CHANNEL_CHAT,
         self::CHANNEL_EMAIL,
         self::CHANNEL_API,
+        self::CHANNEL_VISION,
     ];
 
     protected $fillable = [
@@ -98,6 +101,7 @@ class Automation extends Model
             self::CHANNEL_CHAT => true,
             self::CHANNEL_EMAIL => false,
             self::CHANNEL_API => true,
+            self::CHANNEL_VISION => false,
         ];
     }
 
@@ -178,6 +182,11 @@ class Automation extends Model
             $name = trim((string) config('variables.templateName'));
 
             return $name !== '' ? $name : __('Asistente');
+        }
+
+        if ($channel === self::CHANNEL_VISION)
+        {
+            return __('Visión');
         }
 
         return ucfirst($channel);

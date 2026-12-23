@@ -45,6 +45,7 @@ class UpdateAutomationRequest extends FormRequest
             'channels.chat' => ['sometimes', 'boolean'],
             'channels.email' => ['sometimes', 'boolean'],
             'channels.api' => ['sometimes', 'boolean'],
+            'channels.vision' => ['sometimes', 'boolean'],
             'settings' => ['nullable', 'array'],
             'settings.welcome_message' => ['nullable', 'string', 'max:2000'],
             'settings.entry_aliases' => ['nullable', 'string', 'max:1000'],

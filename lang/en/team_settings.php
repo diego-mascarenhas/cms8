@@ -357,6 +357,18 @@ return [
         'welcome_message' => 'Hola, ¿reservamos una cita o te muestro el catálogo?',
         'paused_reply' => 'We received your message. Someone from the team will reply shortly.',
     ],
+    'vision_assistant' => [
+        'title' => 'Vision room assistant',
+        'intro' => 'Choose the entry prompt and funnel Growhit uses when someone talks in the vision room. A contact can have its own prompt or funnel.',
+        'prompt_label' => 'Entry prompt',
+        'prompt_empty' => 'Room instructions (no fixed prompt)',
+        'prompt_help' => 'A prompt assigned on the contact wins. Otherwise the funnel step prompt or this team prompt is used.',
+        'funnel_label' => 'Entry funnel',
+        'funnel_empty' => 'No funnel',
+        'funnel_help' => 'Enable the Vision channel on the funnel so the conversation can move through its steps.',
+        'save' => 'Save vision assistant',
+        'saved' => 'Vision assistant updated.',
+    ],
     'list60_prompt' => [
         'updated' => 'List 60 inbox prompt updated.',
         'instruction_required' => 'The instruction for the AI is required.',

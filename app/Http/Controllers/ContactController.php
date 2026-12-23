@@ -610,9 +610,13 @@ class ContactController extends Controller
             $availabilityCalendar = \App\Support\ContactAvailabilityCalendar::payload($data);
         }
 
+        $visionAssistant = app(\App\Services\GrowhitVisionAssistantService::class);
+        $visionAssistantPromptOptions = $visionAssistant->promptOptions($team);
+        $visionAssistantFunnelOptions = $visionAssistant->funnelOptions($team);
+
         return view(
             'contact.show',
-            compact('data', 'trackingId', 'totalSeconds', 'sentiments', 'enterpriseStatuses', 'countries', 'stripeData', 'astralProfile', 'contactOpportunities', 'contactTickets', 'mergedInto', 'list60TeamUsers', 'availabilityCalendar'),
+            compact('data', 'trackingId', 'totalSeconds', 'sentiments', 'enterpriseStatuses', 'countries', 'stripeData', 'astralProfile', 'contactOpportunities', 'contactTickets', 'mergedInto', 'list60TeamUsers', 'availabilityCalendar', 'visionAssistantPromptOptions', 'visionAssistantFunnelOptions'),
         );
     }
 
@@ -1563,6 +1567,35 @@ class ContactController extends Controller
             'success' => true,
             'message' => 'Notas actualizadas correctamente',
         ]);
+    }
+
+    public function updateVisionAssistant(\App\Http\Requests\UpdateContactVisionAssistantRequest $request, string $id)
+    {
+        $contact = Contact::findOrFail($id);
+        $this->authorize('update', $contact);
+
+        $promptKey = trim((string) $request->validated('prompt_key'));
+        $funnelId = $request->filled('funnel_id') ? $request->integer('funnel_id') : null;
+        $team = auth()->user()->currentTeam;
+        $assistant = app(\App\Services\GrowhitVisionAssistantService::class);
+
+        if ($promptKey !== '')
+        {
+            $allowed = collect($assistant->promptOptions($team))->pluck('key')->all();
+            abort_unless(in_array($promptKey, $allowed, true), 422, 'Ese prompt no existe o no está activo en este equipo.');
+        }
+
+        if ($funnelId !== null)
+        {
+            $allowedFunnels = collect($assistant->funnelOptions($team))->pluck('id')->all();
+            abort_unless(in_array($funnelId, $allowedFunnels, true), 422, 'Ese embudo no existe en este equipo.');
+        }
+
+        $contact->setVisionAssistantPreference($promptKey !== '' ? $promptKey : null, $funnelId);
+
+        return redirect()
+            ->route('contact.show', $contact->id)
+            ->with('success', 'Asistente de visión actualizado.');
     }
 
     public function importMapping()

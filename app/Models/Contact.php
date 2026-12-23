@@ -217,6 +217,47 @@ class Contact extends Model implements HasMedia
         return $key !== '' ? $key : null;
     }
 
+    public function visionAssistantPromptKey(): ?string
+    {
+        $key = trim((string) ($this->chatAssistantData()['vision_prompt_key'] ?? ''));
+
+        return $key !== '' ? $key : null;
+    }
+
+    public function visionFunnelId(): ?int
+    {
+        $id = (int) ($this->chatAssistantData()['vision_funnel_id'] ?? 0);
+
+        return $id > 0 ? $id : null;
+    }
+
+    public function setVisionAssistantPreference(?string $promptKey, ?int $funnelId): void
+    {
+        $data = $this->chatAssistantData();
+        $key = trim((string) $promptKey);
+        if ($key !== '')
+        {
+            $data['vision_prompt_key'] = $key;
+        } else
+        {
+            unset($data['vision_prompt_key']);
+        }
+
+        if ($funnelId !== null && $funnelId > 0)
+        {
+            $data['vision_funnel_id'] = $funnelId;
+        } else
+        {
+            unset($data['vision_funnel_id']);
+        }
+
+        $this->data = (object) $data;
+        if ($this->exists)
+        {
+            $this->save();
+        }
+    }
+
     /**
      * Pin (or clear) the inbound WhatsApp prompt after the assistant commits a flow.
      */
