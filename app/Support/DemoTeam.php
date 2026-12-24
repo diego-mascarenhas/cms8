@@ -39,6 +39,11 @@ class DemoTeam
         return $demo->oldest('id')->first();
     }
 
+    public static function autoLoginTeam(): ?Team
+    {
+        return self::current() ?? Team::query()->whereRaw('LOWER(name) LIKE ?', ['%demo%'])->first();
+    }
+
     public static function trimAdministrators(Team $team): int
     {
         if (! self::isDemoTeam($team))

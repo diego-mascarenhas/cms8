@@ -564,10 +564,11 @@ class DashboardWidgetsApiTest extends TestCase
             ->assertJsonMissingPath('widgets.expiring')
             ->assertJsonMissingPath('widgets.payments')
             ->assertJsonStructure([
-                'widgets' => ['income', 'analytics', 'drafts', 'sentiment', 'audience', 'intents'],
+                'widgets' => ['income', 'analytics', 'drafts', 'sentiment', 'audience', 'intents', 'opportunities'],
                 'follow_up' => ['enabled', 'counts'],
                 'performance_insight',
                 'agent_banner' => ['visible', 'interactions', 'hide_after'],
+                'online_users' => ['window_minutes', 'scope', 'totals', 'products', 'people'],
             ]);
 
         $this->assertSame([], $response->json('follow_up.due'));

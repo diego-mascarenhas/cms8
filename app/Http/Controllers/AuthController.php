@@ -21,6 +21,8 @@ use App\Services\TeamModulesByPricingPlanSyncer;
 use App\Services\TeamSiteAssistantPromptService;
 use App\Support\AuthIntendedUrlGuard;
 use App\Support\ChatMessageAvatar;
+use App\Support\DemoTeam;
+use App\Support\DemoVisitor;
 use App\Support\EnsureRegisteredUserRole;
 use App\Support\SpamRegistrationName;
 use Illuminate\Auth\Events\Registered;
@@ -856,7 +858,7 @@ class AuthController extends Controller
 
             // Log the user in using the session guard
             auth()->login($user, true);
-            \App\Support\DemoVisitor::clear(request());
+            DemoVisitor::clear(request());
 
             // Ensure a current team is bound before the dashboard request.
             // Users with null current_team_id otherwise hit 500 until a later request.
@@ -925,7 +927,7 @@ class AuthController extends Controller
      */
     public function demoLogin(): RedirectResponse
     {
-        $team = Team::whereRaw('LOWER(name) LIKE ?', ['%demo%'])->first();
+        $team = DemoTeam::autoLoginTeam();
 
         if (! $team)
         {
@@ -942,7 +944,7 @@ class AuthController extends Controller
         auth()->login($user, true);
         $user->forceFill(['current_team_id' => $team->id])->save();
         request()->session()->regenerate();
-        \App\Support\DemoVisitor::start(request());
+        DemoVisitor::start(request());
 
         if ($user->hasRole('admin'))
         {
@@ -958,6 +960,44 @@ class AuthController extends Controller
         }
 
         return redirect()->route('dashboard');
+    }
+
+    /**
+     * Issue a Sanctum token for the demo team owner. Public route for Axis /demo auto-login.
+     */
+    public function demoApiLogin(): JsonResponse
+    {
+        $team = DemoTeam::autoLoginTeam();
+
+        if (! $team)
+        {
+            return response()->json([
+                'message' => 'Demo team not found.',
+            ], 404);
+        }
+
+        $user = User::withoutGlobalScopes()->find($team->user_id);
+
+        if (! $user)
+        {
+            return response()->json([
+                'message' => 'Demo team has no owner.',
+            ], 404);
+        }
+
+        EnsureRegisteredUserRole::assignIfMissing($user);
+        $user->forceFill(['current_team_id' => $team->id])->save();
+        $user->unsetRelation('currentTeam');
+        $user->load(['currentTeam', 'roles']);
+        $token = $user->createToken(DemoVisitor::TOKEN_NAME)->plainTextToken;
+        $profile = $this->profilePayload($user);
+
+        return response()->json([
+            'email' => $user->email,
+            'token' => $token,
+            'user' => $profile,
+            'current_team' => $profile['current_team'],
+        ], 200);
     }
 
     private function createPersonalTeamForApiUser(User $user): void

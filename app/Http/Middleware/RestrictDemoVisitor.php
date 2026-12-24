@@ -39,7 +39,7 @@ class RestrictDemoVisitor
             return true;
         }
 
-        if ($request->is('logout') || $request->routeIs('logout'))
+        if ($request->is('logout') || $request->is('api/auth/logout') || $request->routeIs('logout'))
         {
             return true;
         }
