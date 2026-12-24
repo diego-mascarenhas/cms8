@@ -21,7 +21,11 @@ class DashboardAnalyticsService
      *     pageViews: list<int>,
      *     totals: array{visitors: int, page_views: int, new_users: int, returning_users: int},
      *     top_pages: list<array{title: string, url: string, views: int}>,
-     *     top_countries: list<array{country: string, views: int}>
+     *     top_countries: list<array{country: string, views: int}>,
+     *     cta_clicks: int,
+     *     leads: int,
+     *     cta_labels: list<array{label: string, clicks: int}>,
+     *     lead_labels: list<array{label: string, clicks: int}>
      * }|null
      */
     public function forTeam(?Team $team): ?array
@@ -45,7 +49,7 @@ class DashboardAnalyticsService
             return null;
         }
 
-        $failureKey = "dashboard.analytics.v4.failed.{$team->id}";
+        $failureKey = "dashboard.analytics.v5.failed.{$team->id}";
 
         if (Cache::has($failureKey))
         {
@@ -53,7 +57,7 @@ class DashboardAnalyticsService
         }
 
         $payload = Cache::remember(
-            "dashboard.analytics.v4.{$team->id}",
+            "dashboard.analytics.v5.{$team->id}",
             self::CACHE_SECONDS,
             function () use ($propertyId, $credentialsJson)
             {
@@ -81,6 +85,7 @@ class DashboardAnalyticsService
                     $visitors = $collection->pluck('activeUsers')->map(fn ($v) => (int) $v)->values()->all();
                     $pageViews = $collection->pluck('screenPageViews')->map(fn ($v) => (int) $v)->values()->all();
                     $userTypes = $this->userTypeCounts($period);
+                    $cta = $this->ctaInteractions($period);
 
                     return [
                         'dates' => $dates,
@@ -94,6 +99,10 @@ class DashboardAnalyticsService
                         ],
                         'top_pages' => $this->topPages($period),
                         'top_countries' => $this->topCountries($period),
+                        'cta_clicks' => $cta['cta_clicks'],
+                        'leads' => $cta['leads'],
+                        'cta_labels' => $cta['cta_labels'],
+                        'lead_labels' => $cta['lead_labels'],
                     ];
                 } catch (\Throwable $e)
                 {
@@ -180,5 +189,116 @@ class DashboardAnalyticsService
         }
 
         return $counts;
+    }
+
+    /**
+     * @return array{
+     *     cta_clicks: int,
+     *     leads: int,
+     *     cta_labels: list<array{label: string, clicks: int}>,
+     *     lead_labels: list<array{label: string, clicks: int}>
+     * }
+     */
+    private function ctaInteractions(Period $period): array
+    {
+        $counts = [
+            'cta_clicks' => 0,
+            'leads' => 0,
+            'cta_labels' => [],
+            'lead_labels' => [],
+        ];
+
+        try
+        {
+            foreach (Analytics::get($period, ['eventCount'], ['eventName'], 200) as $row)
+            {
+                $name = (string) ($row['eventName'] ?? '');
+                $count = (int) ($row['eventCount'] ?? 0);
+
+                if ($name === 'cta_click')
+                {
+                    $counts['cta_clicks'] += $count;
+                }
+
+                if ($name === 'generate_lead')
+                {
+                    $counts['leads'] += $count;
+                }
+            }
+        } catch (\Throwable $e)
+        {
+            \Log::warning('Dashboard GA CTA events failed: '.$e->getMessage());
+        }
+
+        $labels = $this->ctaLabels($period);
+        $counts['cta_labels'] = $labels['cta_labels'];
+        $counts['lead_labels'] = $labels['lead_labels'];
+
+        return $counts;
+    }
+
+    /**
+     * @return array{
+     *     cta_labels: list<array{label: string, clicks: int}>,
+     *     lead_labels: list<array{label: string, clicks: int}>
+     * }
+     */
+    private function ctaLabels(Period $period): array
+    {
+        $ctaLabels = [];
+        $leadLabels = [];
+
+        try
+        {
+            foreach (Analytics::get($period, ['eventCount'], ['eventName', 'customEvent:event_label'], 200) as $row)
+            {
+                $name = (string) ($row['eventName'] ?? '');
+                $label = trim((string) ($row['customEvent:event_label'] ?? ''));
+                $count = (int) ($row['eventCount'] ?? 0);
+
+                if ($label === '' || $label === '(not set)' || $count <= 0)
+                {
+                    continue;
+                }
+
+                if ($name === 'cta_click')
+                {
+                    $ctaLabels[$label] = ($ctaLabels[$label] ?? 0) + $count;
+                }
+
+                if ($name === 'generate_lead')
+                {
+                    $leadLabels[$label] = ($leadLabels[$label] ?? 0) + $count;
+                }
+            }
+        } catch (\Throwable $e)
+        {
+            \Log::warning('Dashboard GA CTA labels failed: '.$e->getMessage());
+        }
+
+        return [
+            'cta_labels' => $this->rankedLabels($ctaLabels),
+            'lead_labels' => $this->rankedLabels($leadLabels),
+        ];
+    }
+
+    /**
+     * @param  array<string, int>  $labels
+     * @return list<array{label: string, clicks: int}>
+     */
+    private function rankedLabels(array $labels): array
+    {
+        arsort($labels);
+
+        $ranked = [];
+        foreach ($labels as $label => $clicks)
+        {
+            $ranked[] = [
+                'label' => (string) $label,
+                'clicks' => (int) $clicks,
+            ];
+        }
+
+        return array_slice($ranked, 0, 8);
     }
 }

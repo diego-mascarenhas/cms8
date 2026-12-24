@@ -567,6 +567,7 @@ class DashboardWidgetsApiTest extends TestCase
                 'widgets' => ['income', 'analytics', 'drafts', 'sentiment', 'audience', 'intents'],
                 'follow_up' => ['enabled', 'counts'],
                 'performance_insight',
+                'agent_banner' => ['visible', 'interactions', 'hide_after'],
             ]);
 
         $this->assertSame([], $response->json('follow_up.due'));
