@@ -18,6 +18,7 @@ class GrowhitGameAccessMailTest extends TestCase
         $this->assertSame($link, $mail->viewData['link']);
         $this->assertSame('access', $mail->viewData['kind']);
         $this->assertStringContainsString('growhit-logo-white-hd.png', $mail->viewData['logoUrl']);
+        $this->assertStringStartsWith(rtrim((string) config('app.url'), '/').'/', $mail->viewData['logoUrl']);
         $this->assertSame('https://play.growhit.net', $mail->viewData['gameUrl']);
         $this->assertStringContainsString('pixel-office.png', $mail->viewData['sprites']['office']);
 
@@ -37,6 +38,20 @@ class GrowhitGameAccessMailTest extends TestCase
         $this->assertStringContainsString('logo-revision-alpha-red-white-email.png', $html);
         $this->assertStringContainsString('© '.date('Y').' Growhit Game', $html);
         $this->assertStringContainsString($link, $html);
+        $this->assertStringContainsString(rtrim((string) config('app.url'), '/').'/homes/growhit/img/growhit-logo-white-hd.png', $html);
+    }
+
+    public function test_production_mail_assets_use_the_app_url_domain(): void
+    {
+        config(['app.url' => 'https://admin.idoneo.dev']);
+        $mail = (new GrowhitGameAccess('https://play.growhit.net/?registro=abc123'))->toMail(new AnonymousNotifiable);
+
+        $this->assertSame('https://admin.idoneo.dev/homes/growhit/img/growhit-logo-white-hd.png', $mail->viewData['logoUrl']);
+        $this->assertSame('https://play.growhit.net', $mail->viewData['gameUrl']);
+        $html = view($mail->view, $mail->viewData)->render();
+        $this->assertStringContainsString('https://admin.idoneo.dev/homes/growhit/img/game/pixel-office.png', $html);
+        $this->assertStringNotContainsString('https://staging.idoneo.dev/', $html);
+        $this->assertStringNotContainsString('https://cms8.test/', $html);
     }
 
     public function test_referral_mail_names_the_inviter_and_mentions_credits(): void
