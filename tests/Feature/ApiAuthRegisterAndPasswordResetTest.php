@@ -68,7 +68,14 @@ class ApiAuthRegisterAndPasswordResetTest extends TestCase
         config(['registration.demo_team_ids' => [$demo->id]]);
         $profile = $this->gameProfile() + ['hash' => $this->captureGameLead()];
         $this->postJson('/api/auth/verify-game', ['hash' => $profile['hash']])->assertOk()
-            ->assertExactJson(['email' => 'player@example.com', 'existing' => false, 'referral' => false]);
+            ->assertExactJson([
+                'email' => 'player@example.com',
+                'existing' => false,
+                'referral' => false,
+                'teammate' => false,
+                'teamName' => null,
+                'positionName' => null,
+            ]);
         $response = $this->postJson('/api/auth/register-game', $profile + ['role' => 'admin', 'teamId' => 999]);
         $response->assertOk()->assertJsonPath('current_team.is_owner', true)->assertJsonStructure(['token']);
         $player = User::query()->where('email', 'player@example.com')->sole();

@@ -243,6 +243,18 @@ return [
         'welcome_message' => 'Hola, ¿reservamos una cita o te muestro el catálogo?',
         'paused_reply' => 'Recibimos tu mensaje. Un asesor del equipo te responde en breve.',
     ],
+    'vision_assistant' => [
+        'title' => 'Asistente de la sala de visión',
+        'intro' => 'Elegí el prompt de entrada y el embudo que usa Growhit cuando alguien habla en la sala de visión. Un contacto puede tener su propio prompt o embudo.',
+        'prompt_label' => 'Prompt de entrada',
+        'prompt_empty' => 'Instrucciones de la sala (sin prompt fijo)',
+        'prompt_help' => 'Si el contacto tiene un prompt asignado, ese gana. Si no, se usa el del paso del embudo o este prompt del equipo.',
+        'funnel_label' => 'Embudo de entrada',
+        'funnel_empty' => 'Sin embudo',
+        'funnel_help' => 'Activá el canal Visión en el embudo para que la conversación avance por sus pasos.',
+        'save' => 'Guardar asistente de visión',
+        'saved' => 'Asistente de visión actualizado.',
+    ],
     'list60_prompt' => [
         'updated' => 'Prompt de Lista 60 actualizado.',
         'instruction_required' => 'La instrucción para la IA es obligatoria.',

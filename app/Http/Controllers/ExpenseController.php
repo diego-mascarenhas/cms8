@@ -24,6 +24,7 @@ use App\Services\ExpenseDocumentDetectionService;
 use App\Services\ExpenseDuplicateDocumentService;
 use App\Services\ExpenseSupplierService;
 use App\Services\Finance\BankStatementReconcileService;
+use App\Services\Finance\FinanceDailyTotalService;
 use App\Services\Finance\InvoiceAnalyticsService;
 use App\Services\Finance\ManualInvoiceDocumentService;
 use App\Services\Finance\PaymentAccountCompatibilityService;
@@ -52,11 +53,17 @@ class ExpenseController extends Controller
         private readonly VatHaciendaCsvExportService $vatHaciendaCsvExportService,
         private readonly InvoiceAnalyticsService $invoiceAnalyticsService,
         private readonly BankStatementReconcileService $bankStatementReconcileService,
+        private readonly FinanceDailyTotalService $financeDailyTotalService,
     ) {}
 
     public function index(Request $request, ExpenseDataTable $dataTable)
     {
         $this->authorize('viewAny', Payment::class);
+
+        if ($request->ajax() && $request->wantsJson())
+        {
+            return $dataTable->ajax();
+        }
 
         $accounts = $this->paymentReportingCurrencyService->accountBalancesForDisplay();
         $reportingCurrency = $this->paymentReportingCurrencyService->reportingCurrencyForCurrentTeam();
@@ -69,22 +76,20 @@ class ExpenseController extends Controller
         $periodRange = $vatSelection['range'];
         $previousPeriodRange = $this->vatReportingService->previousComparableRange($vatSelection);
 
-        $teamId = (int) auth()->user()->currentTeam->id;
-        $periodBooks = $this->vatHaciendaCsvExportService->bookSummary(
-            $teamId,
+        $team = auth()->user()->currentTeam;
+        $teamId = (int) $team->id;
+        $periodExpense = $this->financeDailyTotalService->rangeTotals(
+            $team,
             $periodRange['from'],
             $periodRange['to'],
             $reportingCurrency,
-        );
-        $periodExpense = $periodBooks['purchases'];
-
-        $previousPeriodBooks = $this->vatHaciendaCsvExportService->bookSummary(
-            $teamId,
+        )['expense'];
+        $previousPeriodExpense = $this->financeDailyTotalService->rangeTotals(
+            $team,
             $previousPeriodRange['from'],
             $previousPeriodRange['to'],
             $reportingCurrency,
-        );
-        $previousPeriodExpense = $previousPeriodBooks['purchases'];
+        )['expense'];
 
         $percentageChange = $previousPeriodExpense > 0
             ? (($periodExpense - $previousPeriodExpense) / $previousPeriodExpense) * 100
@@ -95,30 +100,32 @@ class ExpenseController extends Controller
             ? now()->endOfDay()
             : Carbon::create($vatSelection['year'], 12, 31)->endOfDay();
 
-        $yearBooks = $this->vatHaciendaCsvExportService->bookSummary(
-            $teamId,
+        $yearExpense = $this->financeDailyTotalService->rangeTotals(
+            $team,
             $yearFrom,
             $yearTo,
             $reportingCurrency,
-        );
-        $yearExpense = $yearBooks['purchases'];
+        )['expense'];
 
         $previousYearFrom = $yearFrom->copy()->subYear();
         $previousYearTo = $yearTo->copy()->subYear();
-
-        $previousYearBooks = $this->vatHaciendaCsvExportService->bookSummary(
-            $teamId,
+        $previousYearExpense = $this->financeDailyTotalService->rangeTotals(
+            $team,
             $previousYearFrom,
             $previousYearTo,
             $reportingCurrency,
-        );
-        $previousYearExpense = $previousYearBooks['purchases'];
+        )['expense'];
 
         $yearPercentageChange = $previousYearExpense > 0
             ? (($yearExpense - $previousYearExpense) / $previousYearExpense) * 100
             : 0;
 
-        $selectedVat = $periodBooks['input_vat'];
+        $selectedVat = $this->vatHaciendaCsvExportService->bookSummary(
+            $teamId,
+            $periodRange['from'],
+            $periodRange['to'],
+            $reportingCurrency,
+        )['input_vat'];
 
         $previousYearPeriodFrom = $periodRange['from']->copy()->subYear();
         $previousYearPeriodTo = $periodRange['to']->copy()->subYear();

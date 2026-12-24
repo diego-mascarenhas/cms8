@@ -8,10 +8,12 @@ use App\Models\Invoice;
 use App\Models\Team;
 use App\Services\DocumentIngestionService;
 use App\Services\DocumentOcrService;
+use Database\Seeders\CurrencySeeder;
 use Database\Seeders\EnterpriseStatusSeeder;
 use Database\Seeders\EnterpriseTypeSeeder;
 use Database\Seeders\InvoiceTypeSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -223,6 +225,81 @@ class DocumentIngestionServiceTest extends TestCase
         $this->assertSame('buy', $invoice->operation);
         $this->assertSame('YC260001189727', $invoice->number);
         $this->assertSame('16.00', number_format((float) $invoice->total_amount, 2, '.', ''));
+    }
+
+    /**
+     * @test
+     */
+    public function it_creates_a_sale_in_ars_when_the_team_issued_the_invoice(): void
+    {
+        $this->seed(CurrencySeeder::class);
+
+        $ocrMock = $this->mock(DocumentOcrService::class);
+        $ocrMock->shouldReceive('extractTextFromLocalFile')
+            ->andReturn(implode("\n", [
+                'Factura',
+                'Número de factura       0005-0626',
+                'Fecha de emisión        23 de marzo de 2026',
+                'Fecha de vencimiento    23 de marzo de 2026',
+                'REVISION ALPHA S.L.     NIF: B16704934',
+                'REVISION ALPHA S.L.                                 Facturar a',
+                'González Besada 39                                  Toro Logística S.R.L.',
+                'Piso 4º B                                           Argentina',
+                '$80,000.00 con fecha de vencimiento del 23 de marzo de 2026',
+                'Descripción                                                                            Cant.       Precio unitario             Importe',
+                'Registro y Renovación de Dominios (.COM)                                                  2        $40,000.00            $80,000.00',
+                '                                                                 Total                                                   $80,000.00',
+                'CBU: 0000003100042016955017',
+                'Alias: revision.alpha.arg',
+                'AR CUIT 30-7140833-72',
+            ]));
+
+        $team = Team::factory()->create(['name' => 'REVISION ALPHA']);
+        $team->setSetting('documents_ocr_mode', 'local', ['group' => 'documents']);
+        Storage::disk('public')->put('temp/chat-attachments/issued-invoice.jpg', 'fake-image-bytes');
+
+        $conversation = Conversation::create([
+            'message_sid' => 'wa-msg-issued-invoice-1',
+            'channel' => 'whatsapp',
+            'from' => '34600000000',
+            'to' => '34600000001',
+            'body' => 'factura emitida',
+            'status' => 'received',
+            'direction' => 'inbound',
+            'media' => [
+                [
+                    'url' => '/storage/temp/chat-attachments/issued-invoice.jpg',
+                    'content_type' => 'image/jpeg',
+                ],
+            ],
+        ]);
+
+        app(DocumentIngestionService::class)->ingestFromConversationMedia(
+            $conversation,
+            'WhatsApp',
+            'wa-msg-issued-invoice-1',
+            $team->id,
+        );
+
+        $ingestion = DocumentIngestion::query()
+            ->where('conversation_id', $conversation->id)
+            ->latest('id')
+            ->first();
+        $this->assertNotNull($ingestion);
+        $this->assertSame('ARS', $ingestion->extracted_data['invoice']['currency_code'] ?? null);
+        $this->assertSame('2026-03-23', $ingestion->extracted_data['invoice']['date'] ?? null);
+
+        $invoice = Invoice::withoutGlobalScopes()->find($ingestion->entity_id);
+        $this->assertNotNull($invoice);
+        $this->assertSame('sell', $invoice->operation);
+        $this->assertSame('0005-0626', $invoice->number);
+        $this->assertSame('2026-03-23', Carbon::parse($invoice->date)->toDateString());
+        $this->assertSame('80000.00', number_format((float) $invoice->total_amount, 2, '.', ''));
+        $this->assertSame('ARS', $invoice->currency_code);
+        $this->assertSame(
+            'Toro Logística S.R.L.',
+            \App\Models\Enterprise::withoutGlobalScopes()->whereKey($invoice->enterprise_id)->value('name'),
+        );
     }
 
     /**

@@ -236,6 +236,23 @@ Route::prefix('client')->group(function ()
     });
 });
 
+Route::post('growhit-game/agents/vision-demo-turn', \App\Http\Controllers\Api\GrowhitVisionDemoAgentController::class)
+    ->middleware('throttle:12,1')->name('api.growhit-game.agents.vision-demo-turn');
+Route::post('growhit-game/agents/vision-demo-session', \App\Http\Controllers\Api\GrowhitVisionDemoSessionController::class)
+    ->middleware('throttle:12,1')->name('api.growhit-game.agents.vision-demo-session');
+Route::post('growhit-game/agents/vision-usage', \App\Http\Controllers\Api\GrowhitVisionUsageController::class)
+    ->middleware('throttle:60,1')->name('api.growhit-game.agents.vision-usage');
+Route::post('growhit-game/agents/vision-context', \App\Http\Controllers\Api\GrowhitVisionContextController::class)
+    ->middleware('throttle:60,1')->name('api.growhit-game.agents.vision-context');
+Route::post('growhit-game/agents/vision-identify', \App\Http\Controllers\Api\GrowhitVisionIdentifyController::class)
+    ->middleware('throttle:30,1')->name('api.growhit-game.agents.vision-identify');
+Route::post('growhit-game/agents/vision-state', \App\Http\Controllers\Api\GrowhitVisionStateController::class)
+    ->middleware('throttle:60,1')->name('api.growhit-game.agents.vision-state');
+Route::post('growhit-game/agents/vision-guest', \App\Http\Controllers\Api\GrowhitVisionGuestController::class)
+    ->middleware('throttle:30,1')->name('api.growhit-game.agents.vision-guest');
+Route::post('growhit-game/agents/vision-complete', \App\Http\Controllers\Api\GrowhitVisionCompleteController::class)
+    ->middleware('throttle:30,1')->name('api.growhit-game.agents.vision-complete');
+
 Route::group(['prefix' => 'auth'], function ()
 {
     Route::post('login', [AuthController::class, 'login']);
@@ -920,6 +937,10 @@ Route::middleware('auth.api')->group(function ()
         ->name('api.growhit-game.agents');
     Route::post('growhit-game/agents', \App\Http\Controllers\Api\GrowhitAgentController::class)
         ->middleware('throttle:12,1')->name('api.growhit-game.agents.update');
+    Route::post('growhit-game/agents/vision-turn', \App\Http\Controllers\Api\GrowhitVisionAgentController::class)
+        ->middleware('throttle:30,1')->name('api.growhit-game.agents.vision-turn');
+    Route::post('growhit-game/agents/vision-session', \App\Http\Controllers\Api\GrowhitVisionSessionController::class)
+        ->middleware('throttle:12,1')->name('api.growhit-game.agents.vision-session');
     Route::match(['get', 'patch'], 'growhit-game/presence', \App\Http\Controllers\Api\GrowhitPresenceController::class)
         ->middleware('throttle:30,1')->name('api.growhit-game.presence');
     Route::match(['get', 'post'], 'growhit-game/cafe', \App\Http\Controllers\Api\GrowhitCafeController::class)

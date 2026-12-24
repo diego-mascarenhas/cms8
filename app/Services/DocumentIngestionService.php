@@ -1060,10 +1060,25 @@ class DocumentIngestionService
             return;
         }
 
+        $ocrText = (string) ($ingestion->ocr_text ?? '');
+        $team = Team::query()->find($teamId);
+        $issuedByTeam = $team instanceof Team
+            && $this->invoiceIssuedByTeam($team, $ocrText, (string) ($invoiceData['supplier_name'] ?? ''));
+        $operation = $issuedByTeam ? 'sell' : 'buy';
+        $counterpartyName = $issuedByTeam
+            ? (string) ($this->extractCustomerName($ocrText) ?? '')
+            : (string) ($invoiceData['supplier_name'] ?? '');
+
+        if ($issuedByTeam && trim($counterpartyName) === '')
+        {
+            return;
+        }
+
         $enterprise = $this->resolveOrCreateSupplierEnterprise(
             $teamId,
-            (string) ($invoiceData['supplier_name'] ?? ''),
-            (string) ($extractedData['company'] ?? ''),
+            $counterpartyName,
+            $issuedByTeam ? '' : (string) ($extractedData['company'] ?? ''),
+            $issuedByTeam,
         );
         if (! $enterprise instanceof Enterprise)
         {
@@ -1096,7 +1111,7 @@ class DocumentIngestionService
             'enterprise_id' => $enterprise->id,
             'billing_id' => null,
             'type_id' => $invoiceTypeId,
-            'operation' => 'buy',
+            'operation' => $operation,
             'number' => Str::limit($documentNumber, 255, ''),
             'date' => $invoiceDate,
             'due_date' => $dueDate,
@@ -1133,12 +1148,15 @@ class DocumentIngestionService
     {
         $invoiceDate = $this->extractDateByLabels($text, [
             'fecha factura',
+            'fecha de emision',
+            'fecha de emisión',
             'fecha emision',
             'fecha emisión',
             'invoice date',
             'fecha',
         ]);
         $dueDate = $this->extractDateByLabels($text, [
+            'fecha de vencimiento',
             'fecha vencimiento',
             'vencimiento',
             'due date',
@@ -1229,9 +1247,92 @@ class DocumentIngestionService
             return 'EUR';
         }
 
-        if (str_contains($text, '$'))
+        if (preg_match('/\bUS\$/i', $text) === 1)
         {
             return 'USD';
+        }
+
+        if (str_contains($text, '$'))
+        {
+            return $this->looksLikeArgentinePesoDocument($text) ? 'ARS' : 'USD';
+        }
+
+        return null;
+    }
+
+    private function looksLikeArgentinePesoDocument(string $text): bool
+    {
+        $normalized = Str::lower(Str::ascii($text));
+
+        return str_contains($normalized, 'argentina')
+            || str_contains($normalized, 'peso argentino')
+            || str_contains($normalized, ' cbu')
+            || str_contains($normalized, 'cbu:')
+            || str_contains($normalized, 'cuit')
+            || str_contains($normalized, '.arg');
+    }
+
+    private function invoiceIssuedByTeam(Team $team, string $text, string $supplierName): bool
+    {
+        $teamNames = array_filter([
+            $this->normalizeText((string) $team->name),
+            $this->normalizeText((string) (($team->getDecodedBusinessConfig()['business_name'] ?? ''))),
+        ]);
+        $normalizedSupplier = $this->normalizeText($supplierName);
+        $normalizedCustomer = $this->normalizeText((string) ($this->extractCustomerName($text) ?? ''));
+
+        foreach ($teamNames as $teamName)
+        {
+            if ($teamName === '')
+            {
+                continue;
+            }
+
+            if ($normalizedCustomer !== '' && str_contains($normalizedCustomer, $teamName))
+            {
+                return false;
+            }
+
+            if ($normalizedSupplier !== '' && str_contains($normalizedSupplier, $teamName))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function extractCustomerName(string $text): ?string
+    {
+        if (preg_match('/facturar a\s*[:\-]?\s*(.*)$/imu', $text, $matches) !== 1)
+        {
+            return null;
+        }
+
+        $sameLine = trim((string) ($matches[1] ?? ''));
+        if ($sameLine !== '' && preg_match('/\d/', $sameLine) !== 1)
+        {
+            return Str::limit($sameLine, 255, '');
+        }
+
+        $lines = preg_split('/\R+/', $text) ?: [];
+        $seenBillTo = false;
+        foreach ($lines as $line)
+        {
+            if (! $seenBillTo)
+            {
+                if (preg_match('/facturar a/iu', $line) === 1)
+                {
+                    $seenBillTo = true;
+                }
+
+                continue;
+            }
+
+            if (preg_match('/((?:[A-ZÁÉÍÓÚÑ][\wÁÉÍÓÚÑáéíóúñ\.]+\s+)+(?:S\.?R\.?L\.?|S\.?L\.?|S\.?A\.?))\s*$/u', $line, $company) === 1)
+            {
+                return Str::limit(trim($company[1]), 255, '');
+            }
         }
 
         return null;
@@ -1291,7 +1392,7 @@ class DocumentIngestionService
     {
         foreach ($labels as $label)
         {
-            $pattern = '/'.preg_quote($label, '/').'\s*[:\-]?\s*([0-9]{1,4}[\/\.\-][0-9]{1,2}[\/\.\-][0-9]{1,4})/iu';
+            $pattern = '/'.preg_quote($label, '/').'\s*[:\-]?\s*([0-9]{1,4}[\/\.\-][0-9]{1,2}[\/\.\-][0-9]{1,4}|[0-9]{1,2}\s+de\s+[[:alpha:]]+\s+de\s+[0-9]{4})/iu';
             if (preg_match($pattern, $text, $matches) === 1)
             {
                 return $this->normalizeDateString((string) ($matches[1] ?? null));
@@ -1307,6 +1408,12 @@ class DocumentIngestionService
         if ($dateValue === '')
         {
             return null;
+        }
+
+        $spanishDate = $this->parseSpanishLongDate($dateValue);
+        if ($spanishDate !== null)
+        {
+            return $spanishDate;
         }
 
         $normalized = str_replace(['.', '/'], '-', $dateValue);
@@ -1362,6 +1469,38 @@ class DocumentIngestionService
         return (float) $amount;
     }
 
+    private function parseSpanishLongDate(string $value): ?string
+    {
+        if (preg_match('/^(\d{1,2})\s+de\s+([[:alpha:]]+)\s+de\s+(\d{4})$/iu', trim($value), $matches) !== 1)
+        {
+            return null;
+        }
+
+        $months = [
+            'enero' => 1,
+            'febrero' => 2,
+            'marzo' => 3,
+            'abril' => 4,
+            'mayo' => 5,
+            'junio' => 6,
+            'julio' => 7,
+            'agosto' => 8,
+            'septiembre' => 9,
+            'setiembre' => 9,
+            'octubre' => 10,
+            'noviembre' => 11,
+            'diciembre' => 12,
+        ];
+        $monthName = Str::lower(Str::ascii((string) $matches[2]));
+        $month = $months[$monthName] ?? null;
+        if ($month === null)
+        {
+            return null;
+        }
+
+        return Carbon::create((int) $matches[3], $month, (int) $matches[1])->format('Y-m-d');
+    }
+
     private function resolveCurrencyIdByCode(?string $code): ?int
     {
         $normalizedCode = strtoupper(trim((string) $code));
@@ -1384,7 +1523,7 @@ class DocumentIngestionService
         return $id !== null ? (int) $id : null;
     }
 
-    private function resolveOrCreateSupplierEnterprise(int $teamId, string $supplierName, string $fallbackCompany): ?Enterprise
+    private function resolveOrCreateSupplierEnterprise(int $teamId, string $supplierName, string $fallbackCompany, bool $asCustomer = false): ?Enterprise
     {
         $candidateName = trim($supplierName) !== '' ? trim($supplierName) : trim($fallbackCompany);
         if ($candidateName === '')
@@ -1436,17 +1575,18 @@ class DocumentIngestionService
             }
         }
 
-        $supplierTypeId = EnterpriseType::query()
-            ->whereRaw('LOWER(name) in (?, ?)', ['supplier', 'proveedor'])
+        $typeNames = $asCustomer ? ['customer', 'cliente'] : ['supplier', 'proveedor'];
+        $enterpriseTypeId = EnterpriseType::query()
+            ->whereRaw('LOWER(name) in (?, ?)', $typeNames)
             ->value('id');
-        if ($supplierTypeId === null)
+        if ($enterpriseTypeId === null)
         {
-            $supplierTypeId = 2;
+            $enterpriseTypeId = $asCustomer ? 1 : 2;
         }
 
         return Enterprise::withoutGlobalScopes()->create([
             'team_id' => $teamId,
-            'type_id' => (int) $supplierTypeId,
+            'type_id' => (int) $enterpriseTypeId,
             'status_id' => 1,
             'name' => Str::limit($candidateName, 255, ''),
         ]);

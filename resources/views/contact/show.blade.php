@@ -692,6 +692,18 @@
             document.getElementById('totalTime').textContent = formattedTime;
         }, 1000);
 
+        $('#contact_vision_prompt_key, #contact_vision_funnel_id').each(function () {
+            var $el = $(this);
+            if (! $el.length || ! $.fn.select2 || $el.hasClass('select2-hidden-accessible')) {
+                return;
+            }
+            $el.wrap('<div class="position-relative"></div>').select2({
+                width: '100%',
+                dropdownParent: $el.parent(),
+                minimumResultsForSearch: 10,
+            });
+        });
+
         var $currentEnterprise = $('#current-enterprise-selector');
         if ($currentEnterprise.length && $.fn.select2) {
             $currentEnterprise.wrap('<div class="position-relative d-inline-block"></div>');

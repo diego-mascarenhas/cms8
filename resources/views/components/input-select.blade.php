@@ -1,4 +1,4 @@
-@props(['id', 'label' => null, 'options', 'value', 'placeholder' => null, 'required' => false, 'helpText' => null, 'disabled' => false, 'allowClear' => null, 'relative' => false])
+@props(['id', 'label' => null, 'ariaLabel' => null, 'options', 'value', 'placeholder' => null, 'required' => false, 'helpText' => null, 'disabled' => false, 'allowClear' => null, 'relative' => false, 'search' => true])
 
 @php
     $allowClearResolved = $allowClear !== null ? (bool) $allowClear : ! $required;
@@ -15,6 +15,7 @@
     @endif
     <select id="{{ $id }}" class="form-control select2 @error($id) is-invalid @enderror"
         @if(! $disabled) name="{{ $id }}" @endif
+        @if($ariaLabel || $label) aria-label="{{ $ariaLabel ?? $label }}" @endif
         data-placeholder="{{ $placeholder ?? 'Seleccionar' }}"
         @if($required && ! $disabled) required @endif
         @if($disabled) disabled @endif>
@@ -72,6 +73,9 @@
             allowClear: {{ $allowClearResolved ? 'true' : 'false' }},
             width: '100%',
             dropdownParent: dropdownParent,
+            @if(! $search)
+            minimumResultsForSearch: Infinity,
+            @endif
         };
         if ($el.find('option[data-flag]').length) {
             var formatFlagOption = function (data) {

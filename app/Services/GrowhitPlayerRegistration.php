@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Notifications\GrowhitGameAccess;
 use App\Services\Billing\AiWallet;
 use App\Support\DemoTeam;
+use App\Support\GrowhitGameMail;
 use App\Support\JetstreamTeamRoleSynchronizer;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
@@ -136,7 +137,7 @@ class GrowhitPlayerRegistration
     /** Build an email-safe invite URL that opens the same game origin that requested the link. */
     private function accessLink(string $hash, ?string $gameUrl = null): string
     {
-        $fallback = rtrim((string) config('growhit.game_url', 'https://play.growhit.net'), '/');
+        $fallback = GrowhitGameMail::gameUrl();
         $candidate = rtrim((string) ($gameUrl ?: $fallback), '/');
         $allowed = collect(config('frontend_apps.brands.growhit.urls', []))
             ->filter(fn ($url) => is_string($url) && $url !== '')
@@ -145,13 +146,15 @@ class GrowhitPlayerRegistration
             ->unique();
 
         $origin = $allowed->contains($candidate) ? $candidate : $fallback;
-        if (! $allowed->contains($candidate) && app()->environment('local', 'testing'))
+        $host = strtolower((string) (parse_url($candidate, PHP_URL_HOST) ?: ''));
+        $localHost = str_ends_with($host, '.test') || in_array($host, ['localhost', '127.0.0.1'], true);
+
+        if ($localHost && ! GrowhitGameMail::allowsLocalGameOrigin())
         {
-            $host = parse_url($candidate, PHP_URL_HOST) ?: '';
-            if (str_ends_with($host, '.test') || in_array($host, ['localhost', '127.0.0.1'], true))
-            {
-                $origin = $candidate;
-            }
+            $origin = $fallback;
+        } elseif (! $allowed->contains($candidate) && GrowhitGameMail::allowsLocalGameOrigin() && $localHost)
+        {
+            $origin = $candidate;
         }
 
         return $origin.'/?registro='.$hash;

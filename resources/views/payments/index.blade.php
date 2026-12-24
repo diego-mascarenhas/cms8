@@ -45,6 +45,7 @@
             :options="$statusFilterOptions"
             value="all"
             :allow-clear="false"
+            :search="false"
         />
     </div>
 </div>

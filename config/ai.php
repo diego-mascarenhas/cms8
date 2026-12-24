@@ -62,7 +62,10 @@ return [
             'provider' => env('AI_SHOP_PROVIDER', 'deepseek'),
         ],
         'template' => [],
-        'vision' => [],
+        'vision' => [
+            'provider' => env('AI_VISION_PROVIDER') ?: (filled(env('GEMINI_API_KEY')) ? 'gemini' : 'openai'),
+            'model' => env('AI_VISION_MODEL'),
+        ],
         'ocr' => [
             'provider' => env('AI_OCR_PROVIDER', 'openai'),
         ],

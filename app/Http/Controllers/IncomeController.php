@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\DataTables\IncomeDataTable;
 use App\Models\Payment;
+use App\Services\Finance\FinanceDailyTotalService;
 use App\Services\Finance\PaymentReportingCurrencyService;
 use App\Services\Finance\VatHaciendaCsvExportService;
 use App\Services\Finance\VatReportingService;
@@ -18,11 +19,17 @@ class IncomeController extends Controller
         private readonly PaymentReportingCurrencyService $paymentReportingCurrencyService,
         private readonly VatReportingService $vatReportingService,
         private readonly VatHaciendaCsvExportService $vatHaciendaCsvExportService,
+        private readonly FinanceDailyTotalService $financeDailyTotalService,
     ) {}
 
     public function index(Request $request, IncomeDataTable $dataTable)
     {
         $this->authorize('viewAny', Payment::class);
+
+        if ($request->ajax() && $request->wantsJson())
+        {
+            return $dataTable->ajax();
+        }
 
         $accounts = $this->paymentReportingCurrencyService->accountBalancesForDisplay();
         $reportingCurrency = $this->paymentReportingCurrencyService->reportingCurrencyForCurrentTeam();
@@ -35,22 +42,20 @@ class IncomeController extends Controller
         $periodRange = $vatSelection['range'];
         $previousPeriodRange = $this->vatReportingService->previousComparableRange($vatSelection);
 
-        $teamId = (int) auth()->user()->currentTeam->id;
-        $periodBooks = $this->vatHaciendaCsvExportService->bookSummary(
-            $teamId,
+        $team = auth()->user()->currentTeam;
+        $teamId = (int) $team->id;
+        $periodIncome = $this->financeDailyTotalService->rangeTotals(
+            $team,
             $periodRange['from'],
             $periodRange['to'],
             $reportingCurrency,
-        );
-        $periodIncome = $periodBooks['sales'];
-
-        $previousPeriodBooks = $this->vatHaciendaCsvExportService->bookSummary(
-            $teamId,
+        )['income'];
+        $previousPeriodIncome = $this->financeDailyTotalService->rangeTotals(
+            $team,
             $previousPeriodRange['from'],
             $previousPeriodRange['to'],
             $reportingCurrency,
-        );
-        $previousPeriodIncome = $previousPeriodBooks['sales'];
+        )['income'];
 
         $percentageChange = $previousPeriodIncome > 0
             ? (($periodIncome - $previousPeriodIncome) / $previousPeriodIncome) * 100
@@ -61,30 +66,32 @@ class IncomeController extends Controller
             ? now()->endOfDay()
             : Carbon::create($vatSelection['year'], 12, 31)->endOfDay();
 
-        $yearBooks = $this->vatHaciendaCsvExportService->bookSummary(
-            $teamId,
+        $yearIncome = $this->financeDailyTotalService->rangeTotals(
+            $team,
             $yearFrom,
             $yearTo,
             $reportingCurrency,
-        );
-        $yearIncome = $yearBooks['sales'];
+        )['income'];
 
         $previousYearFrom = $yearFrom->copy()->subYear();
         $previousYearTo = $yearTo->copy()->subYear();
-
-        $previousYearBooks = $this->vatHaciendaCsvExportService->bookSummary(
-            $teamId,
+        $previousYearIncome = $this->financeDailyTotalService->rangeTotals(
+            $team,
             $previousYearFrom,
             $previousYearTo,
             $reportingCurrency,
-        );
-        $previousYearIncome = $previousYearBooks['sales'];
+        )['income'];
 
         $yearPercentageChange = $previousYearIncome > 0
             ? (($yearIncome - $previousYearIncome) / $previousYearIncome) * 100
             : 0;
 
-        $selectedVat = $periodBooks['output_vat'];
+        $selectedVat = $this->vatHaciendaCsvExportService->bookSummary(
+            $teamId,
+            $periodRange['from'],
+            $periodRange['to'],
+            $reportingCurrency,
+        )['output_vat'];
 
         $previousYearPeriodFrom = $periodRange['from']->copy()->subYear();
         $previousYearPeriodTo = $periodRange['to']->copy()->subYear();

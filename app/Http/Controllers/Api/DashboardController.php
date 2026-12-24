@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Enums\AdPlatform;
 use App\Http\Controllers\Controller;
+use App\Models\AgentConversationMessage;
 use App\Models\CalendarEvent;
 use App\Models\Contact;
 use App\Models\ContactIntent;
@@ -25,6 +26,7 @@ use App\Models\TeamUsageInvoice;
 use App\Models\Time;
 use App\Models\User;
 use App\Models\UserDailyPerformanceInsight;
+use App\Services\AgentConversationContextService;
 use App\Services\ContactDailySentimentService;
 use App\Services\DashboardAnalyticsService;
 use App\Services\Finance\PaymentReportingCurrencyService;
@@ -44,6 +46,8 @@ use Illuminate\Support\Facades\Cache;
 
 class DashboardController extends Controller
 {
+    private const AGENT_BANNER_HIDE_AFTER = 5;
+
     public function __construct(
         private MailInboxService $mailInbox,
         private CampaignMessageApiService $campaignMessages,
@@ -104,6 +108,34 @@ class DashboardController extends Controller
             'widgets' => $this->crmWidgets($user, $team),
             'follow_up' => $this->followUpCountsPayload($user, $team, $today),
             'performance_insight' => $this->performanceInsightPayload($user, $team),
+            'agent_banner' => $this->agentBannerPayload($user, $team),
+        ];
+    }
+
+    /**
+     * @return array{visible: bool, interactions: int, hide_after: int}
+     */
+    private function agentBannerPayload(User $user, Team $team): array
+    {
+        $interactions = AgentConversationMessage::query()
+            ->where('user_id', $user->id)
+            ->where('agent', AgentConversationContextService::AGENT_NAME)
+            ->where('role', 'user')
+            ->whereHas('conversation', function (Builder $query) use ($user, $team): void
+            {
+                $query->where('user_id', $user->id)
+                    ->where(function (Builder $scope) use ($team): void
+                    {
+                        $scope->where('team_id', $team->id)
+                            ->orWhereNull('team_id');
+                    });
+            })
+            ->count();
+
+        return [
+            'visible' => $interactions < self::AGENT_BANNER_HIDE_AFTER,
+            'interactions' => $interactions,
+            'hide_after' => self::AGENT_BANNER_HIDE_AFTER,
         ];
     }
 

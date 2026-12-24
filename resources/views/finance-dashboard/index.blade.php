@@ -28,12 +28,12 @@
             @endif
         </p>
     </div>
-    <div class="mt-3 mt-md-0 d-flex flex-wrap justify-content-end gap-2 ms-md-auto">
-        <form method="GET" action="{{ route('finance-dashboard.index') }}" class="d-flex align-items-end gap-2" id="finance-dashboard-filters">
+    <div class="mt-3 mt-md-0 d-flex flex-wrap flex-md-nowrap justify-content-end align-items-center gap-2 ms-md-auto">
+        <form method="GET" action="{{ route('finance-dashboard.index') }}" class="d-flex align-items-center gap-2" id="finance-dashboard-filters">
             <div class="w-px-100 text-start">
                 <x-input-select
                     id="year"
-                    :label="__('Year')"
+                    :aria-label="__('Year')"
                     :options="collect($availableYears)->mapWithKeys(fn ($year) => [$year => (string) $year])->all()"
                     :value="$selectedYear"
                     :allow-clear="false"
@@ -42,7 +42,7 @@
             <div class="w-px-150 text-start">
                 <x-input-select
                     id="grain"
-                    :label="__('Period')"
+                    :aria-label="__('Period')"
                     :options="[
                         'day' => __('Day'),
                         'week' => __('Week'),
@@ -50,6 +50,7 @@
                     ]"
                     :value="$selectedGrain"
                     :allow-clear="false"
+                    :search="false"
                 />
             </div>
         </form>

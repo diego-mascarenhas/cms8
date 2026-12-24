@@ -42,7 +42,8 @@ class AutomationCrudTest extends TestCase
             ->get(route('automation.create'))
             ->assertOk()
             ->assertSee('for="channel_humano">Idoneo</label>', false)
-            ->assertDontSee('for="channel_humano">Humano</label>', false);
+            ->assertDontSee('for="channel_humano">Humano</label>', false)
+            ->assertSee('for="channel_vision">Visión</label>', false);
     }
 
     public function test_admin_can_create_automation(): void

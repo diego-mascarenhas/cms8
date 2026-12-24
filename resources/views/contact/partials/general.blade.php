@@ -197,6 +197,42 @@
 
     <!-- Notes -->
     <div class="col-lg-4">
+        @can('update', $data)
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="card-title mb-0">Asistente de visión</h5>
+            </div>
+            <div class="card-body">
+                <p class="text-muted small">El prompt o el embudo de entrada se usan cuando esta persona habla en la sala de visión, igual que el asistente del chat.</p>
+                <form method="post" action="{{ route('contact.vision-assistant', $data->id) }}">
+                    @csrf
+                    <div class="mb-3">
+                        <label class="form-label" for="contact_vision_prompt_key">Prompt de entrada</label>
+                        <select name="prompt_key" id="contact_vision_prompt_key" class="form-select select2">
+                            <option value="">Usar el del equipo</option>
+                            @foreach($visionAssistantPromptOptions ?? [] as $option)
+                                <option value="{{ $option['key'] }}" @selected($data->visionAssistantPromptKey() === $option['key'])>
+                                    {{ $option['label'] }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="contact_vision_funnel_id">Embudo</label>
+                        <select name="funnel_id" id="contact_vision_funnel_id" class="form-select select2">
+                            <option value="">Usar el del equipo</option>
+                            @foreach($visionAssistantFunnelOptions ?? [] as $funnel)
+                                <option value="{{ $funnel['id'] }}" @selected((int) $data->visionFunnelId() === (int) $funnel['id'])>
+                                    {{ $funnel['name'] }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Guardar asistente</button>
+                </form>
+            </div>
+        </div>
+        @endcan
         <div class="card h-100">
             <div class="card-header d-flex justify-content-between align-items-center">
                 <h5 class="card-title mb-0">Notas</h5>

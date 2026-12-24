@@ -338,7 +338,6 @@ class MercadoPagoPaymentSearchTest extends TestCase
                 $column('id', false),
                 $column('transaction_indicator', false, false),
                 $column('date'),
-                $column('invoice_id'),
                 $column('enterprise_id', true, false),
                 $column('account_id'),
                 $column('source_reference_id', true, false),

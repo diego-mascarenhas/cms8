@@ -6,6 +6,7 @@ use App\Helpers\AvatarHelper;
 use App\Jobs\FetchWhatsAppProfilePhotoJob;
 use App\Models\Contact;
 use App\Models\User;
+use App\Services\Contacts\ContactPhotoStore;
 use App\Services\WhatsApp\LocalWhatsAppGateway;
 use App\Services\WhatsApp\WhatsAppProfilePhotoStore;
 use Illuminate\Support\Facades\Bus;
@@ -143,6 +144,35 @@ class ContactAvatarUrlTest extends TestCase
         $this->travel(1)->hour();
         $this->assertSame($phone, $contact->whatsAppAvatarPhoneToFetch());
         $this->assertSame(AvatarHelper::generate('Jose Maria', 100), $contact->avatarUrl());
+    }
+
+    public function test_prefers_the_captured_contact_photo_over_whatsapp(): void
+    {
+        Storage::fake('public');
+
+        $contact = new Contact;
+        $contact->id = 21;
+        $contact->team_id = 3;
+        $contact->phone = 5491100000001;
+        $contact->name = 'Prueba Categoria';
+
+        $png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+        app(WhatsAppProfilePhotoStore::class)->storeFromBase64(3, '5491100000001', $png, 'image/png');
+
+        $image = imagecreatetruecolor(12, 12);
+        $color = imagecolorallocate($image, 40, 40, 40);
+        imagefilledrectangle($image, 0, 0, 11, 11, $color);
+        ob_start();
+        imagejpeg($image, null, 70);
+        $jpeg = base64_encode((string) ob_get_clean());
+        imagedestroy($image);
+        app(ContactPhotoStore::class)->storeFromBase64($contact, $jpeg);
+
+        $url = $contact->avatarUrl();
+
+        $this->assertStringContainsString('contacts/photos/3/21.jpg', $url);
+        $this->assertStringNotContainsString('whatsapp/avatars/3/5491100000001.jpg', $url);
+        $this->assertStringNotContainsString('data:image/svg+xml', $url);
     }
 
     public function test_uses_stored_whatsapp_profile_photo_when_present(): void

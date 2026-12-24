@@ -66,6 +66,13 @@ class FinanceDashboardDailyTotalsTest extends TestCase
             ->assertSee(__('Monthly Expenses'), false)
             ->assertSee(__('Monthly Profit'), false)
             ->assertSee('id="grain"', false)
+            ->assertSee('aria-label="'.__('Year').'"', false)
+            ->assertSee('aria-label="'.__('Period').'"', false)
+            ->assertDontSee('for="year"', false)
+            ->assertDontSee('for="grain"', false)
+            ->assertSee('minimumResultsForSearch: Infinity', false)
+            ->assertSee(__('Selected year').': 2026 · '.__('Month'), false)
+            ->assertDontSee('Selected year:', false)
             ->assertSee('1.000', false)
             ->assertSee('1.100', false)
             ->assertSee('50', false);
