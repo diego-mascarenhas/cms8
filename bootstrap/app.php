@@ -9,6 +9,7 @@ use App\Http\Middleware\LocaleMiddleware;
 use App\Http\Middleware\ModifyMenuBasedOnRole;
 use App\Http\Middleware\PrepareDemoPresentation;
 use App\Http\Middleware\PreventRequestsDuringMaintenance;
+use App\Http\Middleware\RecordUserProductPresence;
 use App\Http\Middleware\RedirectIfAuthenticated;
 use App\Http\Middleware\RoleMiddleware;
 use App\Http\Middleware\TeamTokenAuth;
@@ -50,9 +51,11 @@ return Application::configure(basePath: dirname(__DIR__))
             EnsureRegistrationBillingComplete::class,
             PrepareDemoPresentation::class,
             \App\Http\Middleware\RestrictDemoVisitor::class,
+            RecordUserProductPresence::class,
         ]);
         $middleware->api(append: [
             \App\Http\Middleware\RestrictDemoVisitor::class,
+            RecordUserProductPresence::class,
         ]);
 
         // API middleware group. throttle:api counts requests per client IP.

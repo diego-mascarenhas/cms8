@@ -256,6 +256,7 @@ Route::post('growhit-game/agents/vision-complete', \App\Http\Controllers\Api\Gro
 Route::group(['prefix' => 'auth'], function ()
 {
     Route::post('login', [AuthController::class, 'login']);
+    Route::post('demo', [AuthController::class, 'demoApiLogin'])->middleware('throttle:6,1');
     Route::post('google', [AuthController::class, 'loginWithGoogle'])->middleware('throttle:10,1');
     Route::post('register', [AuthController::class, 'register'])->middleware('throttle:auth-register');
     Route::post('game-lead', [AuthController::class, 'gameLead'])->middleware('throttle:6,1');

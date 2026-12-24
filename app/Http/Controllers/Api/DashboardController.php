@@ -14,6 +14,7 @@ use App\Models\Enterprise;
 use App\Models\List60;
 use App\Models\List60Status;
 use App\Models\Notification;
+use App\Models\Opportunity;
 use App\Models\PaidAdMetricSnapshot;
 use App\Models\PaymentSync;
 use App\Models\Project;
@@ -34,6 +35,7 @@ use App\Services\Finance\VatHaciendaCsvExportService;
 use App\Services\Mail\CampaignMessageApiService;
 use App\Services\Mail\MailInboxService;
 use App\Services\UserDailyPerformanceInsightService;
+use App\Services\UserProductPresenceService;
 use App\Services\WhatsApp\WhatsAppInboundUnreadCount;
 use App\Support\ApplicationDateTime;
 use App\Support\DemoTeam;
@@ -73,12 +75,17 @@ class DashboardController extends Controller
         {
             $viewerScope = $user->actsAsClientOnTeam($team) ? 'client' : 'staff';
             $cacheKey = sprintf('api.dashboard.crm.%d.%d.%s', $team->id, $user->id, $viewerScope);
+            $presence = app(UserProductPresenceService::class);
+            $presence->touch($user, $request);
 
-            return response()->json(Cache::remember(
+            $payload = Cache::remember(
                 $cacheKey,
                 now()->addSeconds(90),
                 fn (): array => $this->crmDashboardPayload($user, $team, $today),
-            ));
+            );
+            $payload['online_users'] = $presence->forViewer($user, $team);
+
+            return response()->json($payload);
         }
 
         if ($scope === 'mobile')
@@ -389,7 +396,26 @@ class DashboardController extends Controller
             'sentiment' => $this->sentimentWidget($team),
             'audience' => $this->audienceWidgets($user, $team),
             'intents' => $this->intentWidgets($user, $team),
+            'opportunities' => $this->openOpportunityCount($user, $team),
         ];
+    }
+
+    private function openOpportunityCount(User $user, Team $team): int
+    {
+        if (! $user->can('viewAny', Opportunity::class))
+        {
+            return 0;
+        }
+
+        return Opportunity::query()
+            ->where('team_id', $team->id)
+            ->whereNull('closed_at')
+            ->whereNull('won_project_id')
+            ->whereDoesntHave('stage', function ($query)
+            {
+                $query->whereIn('slug', ['won', 'lost']);
+            })
+            ->count();
     }
 
     /**
@@ -1284,8 +1310,33 @@ class DashboardController extends Controller
             ->where('status', TeamUsageInvoice::STATUS_OPEN)
             ->whereHas('team', $billableTeams)
             ->count();
+        $overdue = $this->overdueUsageInvoicesQuery($billableTeams);
+        $overdueCurrency = strtolower((string) ($overdue->clone()->value('currency') ?: $currency));
+
+        $items = $drafts->clone()->limit(6)->get();
+        $overdueItems = $overdue->clone()->limit(6)->get();
+        $enterpriseIds = $this->draftEnterpriseIds($user, $items->concat($overdueItems));
+
+        return [
+            'draft_count' => $drafts->clone()->count(),
+            'open_count' => $openCount,
+            'overdue_count' => $overdue->clone()->count(),
+            'total_label' => $this->moneyLabel((int) $drafts->clone()->sum('billed_cents'), $currency),
+            'overdue_total_label' => $this->moneyLabel((int) $overdue->clone()->sum('billed_cents'), $overdueCurrency),
+            'items' => $this->usageInvoiceWidgetItems($items, $enterpriseIds, 'Borrador'),
+            'overdue_items' => $this->usageInvoiceWidgetItems($overdueItems, $enterpriseIds, 'Vencida'),
+        ];
+    }
+
+    /**
+     * @param  callable(Builder): mixed  $billableTeams
+     */
+    private function overdueUsageInvoicesQuery(callable $billableTeams): Builder
+    {
         $overdueCutoff = now()->subDays(7);
-        $overdueCount = TeamUsageInvoice::query()
+
+        return TeamUsageInvoice::query()
+            ->with(['team:id,name'])
             ->where('status', TeamUsageInvoice::STATUS_OPEN)
             ->whereHas('team', $billableTeams)
             ->where(function ($query) use ($overdueCutoff)
@@ -1300,27 +1351,28 @@ class DashboardController extends Controller
                         ->where('period_to', '<', $overdueCutoff);
                 });
             })
-            ->count();
+            ->orderBy('issued_at')
+            ->orderBy('period_to')
+            ->orderBy('id');
+    }
 
-        $items = $drafts->clone()->limit(6)->get();
-        $enterpriseIds = $this->draftEnterpriseIds($user, $items);
-
-        return [
-            'draft_count' => $drafts->clone()->count(),
-            'open_count' => $openCount,
-            'overdue_count' => $overdueCount,
-            'total_label' => $this->moneyLabel((int) $drafts->clone()->sum('billed_cents'), $currency),
-            'items' => $items->map(function (TeamUsageInvoice $invoice) use ($enterpriseIds): array
-            {
-                return [
-                    'id' => $invoice->id,
-                    'team_name' => $invoice->team?->name ?? ('Team #'.$invoice->team_id),
-                    'enterprise_id' => $enterpriseIds[(int) $invoice->team_id] ?? null,
-                    'amount' => $this->moneyLabel((int) $invoice->billed_cents, (string) ($invoice->currency ?: 'eur')),
-                    'status' => 'Borrador',
-                ];
-            })->values()->all(),
-        ];
+    /**
+     * @param  Collection<int, TeamUsageInvoice>  $items
+     * @param  array<int, int>  $enterpriseIds
+     * @return list<array{id: int, team_name: string, enterprise_id: int|null, amount: string, status: string}>
+     */
+    private function usageInvoiceWidgetItems(Collection $items, array $enterpriseIds, string $status): array
+    {
+        return $items->map(function (TeamUsageInvoice $invoice) use ($enterpriseIds, $status): array
+        {
+            return [
+                'id' => $invoice->id,
+                'team_name' => $invoice->team?->name ?? ('Team #'.$invoice->team_id),
+                'enterprise_id' => $enterpriseIds[(int) $invoice->team_id] ?? null,
+                'amount' => $this->moneyLabel((int) $invoice->billed_cents, (string) ($invoice->currency ?: 'eur')),
+                'status' => $status,
+            ];
+        })->values()->all();
     }
 
     /**
