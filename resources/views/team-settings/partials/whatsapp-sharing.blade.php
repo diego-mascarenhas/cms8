@@ -14,9 +14,6 @@
                           data-line-status="{{ route('chat.shared.status', [$team, $source, $source->pivot->line_number]) }}">
                         {{ __('Consultando estado…') }}
                     </span>
-                    <a class="btn btn-label-primary btn-sm" href="{{ route('chat.shared.show', [$team, $source, $source->pivot->line_number]) }}">
-                        {{ __('Ver mensajes') }}
-                    </a>
                 </div>
             @empty
                 <p class="text-muted mb-0">{{ __('Ningún otro equipo comparte su WhatsApp con este equipo.') }}</p>
@@ -48,7 +45,9 @@
                 <div class="d-flex flex-wrap align-items-center justify-content-between border-top pt-3 mt-3 gap-2">
                     <span>{{ $target->name }}</span>
                     @if ($grant)
-                        <span class="badge {{ $active ? 'bg-label-success' : 'bg-label-secondary' }}">{{ $active ? __('Compartido') : __('Permiso inactivo') }}</span>
+                        @unless ($active)
+                            <span class="badge bg-label-secondary">{{ __('Permiso inactivo') }}</span>
+                        @endunless
                         <form method="POST" action="{{ route('team-settings.chat.whatsapp-revoke', [$team, $target]) }}">
                             @csrf
                             @method('DELETE')

@@ -1230,7 +1230,17 @@ class ChatController extends Controller
                 ?? $store->publicUrl($sharedThread['workspace'], $selectedPhone);
         }
 
-        return view('chat.index', compact('sharedThread', 'contacts', 'chatListHasMore', 'messages', 'selectedPhone', 'selectedUser', 'hasContact', 'selectedContact', 'users', 'viewAssistant', 'assistantMessages', 'assistantClients', 'selectedAssistantUser', 'clientRecipientPhone', 'assistantClientPhoneDisplay', 'assistantContactId', 'userChatAiToggleDefault', 'contactChatAiToggleDefault', 'whatsappDriver', 'whatsappStatus', 'teamWhatsAppNumber', 'teamWhatsAppNumberFormatted', 'teamWhatsAppIsConnected', 'qrImageUrl', 'assistantAutoRespond', 'assistantAutoRespondAdminsWhenOff', 'assistantChatStub', 'assistantKeywordIntentRouting', 'showAssistantConversations', 'showWhatsAppConversations', 'canManageChatTeamSidebarSettings', 'siteAssistantSelectedKey', 'siteAssistantPromptOptions', 'siteAssistantCatalog', 'assistantFlowPrompts', 'contactStatuses', 'leadContactStatusId', 'chatMessageAvatars', 'whatsappSession'));
+        $threadAssistant = $sharedThread['assistant'] ?? null;
+        if (! $sharedThread && ! $viewAssistant && $selectedPhone && $currentTeam)
+        {
+            $contact = $this->findContactForTeamByChatPhone((int) $currentTeam->id, $selectedPhone);
+            if ($contact && auth()->user()->can('update', $contact))
+            {
+                $threadAssistant = $this->whatsAppThreadAssistantMetaForDigits($currentTeam, $selectedPhone, $contact);
+            }
+        }
+
+        return view('chat.index', compact('threadAssistant', 'sharedThread', 'contacts', 'chatListHasMore', 'messages', 'selectedPhone', 'selectedUser', 'hasContact', 'selectedContact', 'users', 'viewAssistant', 'assistantMessages', 'assistantClients', 'selectedAssistantUser', 'clientRecipientPhone', 'assistantClientPhoneDisplay', 'assistantContactId', 'userChatAiToggleDefault', 'contactChatAiToggleDefault', 'whatsappDriver', 'whatsappStatus', 'teamWhatsAppNumber', 'teamWhatsAppNumberFormatted', 'teamWhatsAppIsConnected', 'qrImageUrl', 'assistantAutoRespond', 'assistantAutoRespondAdminsWhenOff', 'assistantChatStub', 'assistantKeywordIntentRouting', 'showAssistantConversations', 'showWhatsAppConversations', 'canManageChatTeamSidebarSettings', 'siteAssistantSelectedKey', 'siteAssistantPromptOptions', 'siteAssistantCatalog', 'assistantFlowPrompts', 'contactStatuses', 'leadContactStatusId', 'chatMessageAvatars', 'whatsappSession'));
     }
 
     /**
@@ -1702,7 +1712,7 @@ class ChatController extends Controller
 
         return response()->json([
             'messages' => $mapped,
-            'thread_assistant' => $this->whatsAppThreadAssistantMetaForDigits($normPhone, $crm),
+            'thread_assistant' => $this->whatsAppThreadAssistantMetaForDigits($team, $normPhone, $crm),
             'thread_categories' => app(WhatsAppThreadCategoryService::class)->present($team, $crm),
             'thread_contact' => app(WhatsAppThreadCategoryService::class)->contactMeta($team, $crm, $normPhone),
             'thread_clock' => $this->whatsAppThreadClock($team, $normPhone),
@@ -1823,6 +1833,11 @@ class ChatController extends Controller
 
         $this->authorize('update', $contact);
 
+        return $this->saveWhatsAppAssistantPreference($request, $team, $digits, $contact, allowCatalog: true);
+    }
+
+    public function saveWhatsAppAssistantPreference(UpdateWhatsAppContactAssistantRequest $request, Team $team, string $digits, Contact $contact, bool $allowCatalog = false): \Illuminate\Http\JsonResponse
+    {
         $inboundPolicy = app(TeamInboundAssistantPolicy::class);
         $siteAssistant = app(TeamSiteAssistantPromptService::class);
         $hasPromptKey = $request->exists('prompt_key');
@@ -1835,15 +1850,21 @@ class ChatController extends Controller
 
         if ($hasPromptKey && $promptKey !== '')
         {
-            try
+            if (! $allowCatalog)
             {
-                $promptKey = app(AssistantPromptCatalog::class)->ensureOnTeam($team, $promptKey);
-            } catch (InvalidArgumentException $exception)
+                abort_unless(in_array($promptKey, array_column($siteAssistant->promptOptions($team), 'key'), true), 422, __('team_settings.site_assistant.invalid_prompt'));
+            } else
             {
-                return response()->json([
-                    'success' => false,
-                    'message' => $exception->getMessage(),
-                ], 422);
+                try
+                {
+                    $promptKey = app(AssistantPromptCatalog::class)->ensureOnTeam($team, $promptKey);
+                } catch (InvalidArgumentException $exception)
+                {
+                    return response()->json([
+                        'success' => false,
+                        'message' => $exception->getMessage(),
+                    ], 422);
+                }
             }
 
             $prompt = Prompt::findByRoutingKey($promptKey, (int) $team->id);
@@ -2055,9 +2076,8 @@ class ChatController extends Controller
     /**
      * @return array{contact_id: int|null, assistant_contact_enabled: bool, assistant_inbound_enabled: bool, assistant_toggle_available: bool, assistant_plan_active: bool, assistant_locked_reason: string|null, prompt_key: string|null, default_prompt_key: string|null, prompts: list<array{key: string, label: string, section_label: string}>}
      */
-    private function whatsAppThreadAssistantMetaForDigits(string $digits, ?Contact $crm = null): array
+    public function whatsAppThreadAssistantMetaForDigits(?Team $team, string $digits, ?Contact $crm = null): array
     {
-        $team = auth()->user()?->currentTeam;
         $inboundPolicy = app(TeamInboundAssistantPolicy::class);
         if (! $team || $digits === '')
         {
@@ -2276,11 +2296,11 @@ class ChatController extends Controller
                 } else
                 {
                     $item['shared_line'] = $team->id.'-'.$c->source_id.'-'.$c->shared_number;
-                    $item['shared_team_name'] = $c->shared_team_name;
                     $item['assistant_toggle_available'] = false;
                     $item['is_archived'] = false;
                 }
                 $item['shared_number'] = $c->shared_number;
+                $item['shared_team_name'] = $c->shared_team_name;
             } elseif ($contactId > 0 && isset($webByContact[$contactId]))
             {
                 $web = $webByContact[$contactId];

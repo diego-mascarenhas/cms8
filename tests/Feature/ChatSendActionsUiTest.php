@@ -15,7 +15,7 @@ class ChatSendActionsUiTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_whatsapp_chat_shows_split_send_actions_and_header_assistant_toggle(): void
+    public function test_whatsapp_chat_shows_split_send_actions_and_header_prompt_picker(): void
     {
         $this->seed([CountrySeeder::class, LanguageSeeder::class, ContactStatusSeeder::class]);
 
@@ -24,7 +24,7 @@ class ChatSendActionsUiTest extends TestCase
         $user->teams()->attach($team->id, ['role' => 'admin']);
         $user->forceFill(['current_team_id' => $team->id])->save();
 
-        Contact::factory()->create([
+        $contact = Contact::factory()->create([
             'team_id' => $team->id,
             'user_id' => null,
             'phone' => '722372858',
@@ -42,7 +42,14 @@ class ChatSendActionsUiTest extends TestCase
         $this->assertStringContainsString('chatSendActionsCanSubmit', $html);
         $this->assertStringContainsString('name="send_intent" value="suggest"', $html);
         $this->assertStringContainsString('id="chatScheduleModal"', $html);
-        $this->assertStringContainsString('id="use-ai-toggle"', $html);
+        $this->assertStringContainsString('id="chat-contact-prompt"', $html);
+        $this->assertStringContainsString('data-prompt-url="'.route('chat.whatsapp-contact-assistant').'"', $html);
+        $this->assertStringContainsString('Router automático', $html);
+        $this->assertStringContainsString('Sin asistente', $html);
+        $this->patchJson(route('chat.whatsapp-contact-assistant'), ['phone' => '722372858', 'on' => false, 'prompt_key' => ''])->assertOk();
+        $this->assertFalse($contact->refresh()->allowsInboundChatAssistant());
+        $this->patchJson(route('chat.whatsapp-contact-assistant'), ['phone' => '722372858', 'on' => true, 'prompt_key' => ''])->assertOk();
+        $this->assertTrue($contact->refresh()->allowsInboundChatAssistant());
         $this->assertStringContainsString('useAiToggle && useAiToggle.checked', $html);
         $this->assertStringContainsString('dropdown-toggle-split', $html);
         $this->assertStringContainsString('data-bs-target="#chatScheduleModal"', $html);

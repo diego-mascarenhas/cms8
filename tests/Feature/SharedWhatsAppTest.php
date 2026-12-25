@@ -2,9 +2,17 @@
 
 namespace Tests\Feature;
 
+use App\Models\Contact;
+use App\Models\ContactStatus;
 use App\Models\Conversation;
+use App\Models\Module;
+use App\Models\Prompt;
 use App\Models\Team;
 use App\Models\User;
+use Database\Seeders\ContactStatusSeeder;
+use Database\Seeders\CountrySeeder;
+use Database\Seeders\LanguageSeeder;
+use Database\Seeders\ModuleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -69,7 +77,8 @@ class SharedWhatsAppTest extends TestCase
         $this->actingAs($this->staff)->get($settings)->assertOk()
             ->assertSee('Compartidos conmigo')->assertSee($this->source->name)
             ->assertSee($this->owner->name)->assertSee('+'.$this->number)
-            ->assertSee(route('chat.shared.show', $args), false)->assertSee($status, false);
+            ->assertDontSee('href="'.route('chat.shared.show', $args).'"', false)->assertSee($status, false)
+            ->assertDontSee('<span class="badge bg-label-secondary">'.e($this->workspace->name).'</span>', false);
         Http::fake(['personal.test/status*' => Http::sequence()
             ->push(['status' => 'connected', 'number' => $this->number])
             ->push(['status' => 'connected', 'number' => '34600555666'])
@@ -106,7 +115,8 @@ class SharedWhatsAppTest extends TestCase
         $reply = route('chat.shared.reply', $args);
         $this->actingAs($this->staff)->get($show)->assertNotFound();
         $this->share();
-        $this->get(route('team-settings.edit', [$this->source, 'chat']))->assertOk()->assertSee('Dejar de compartir');
+        $this->get(route('team-settings.edit', [$this->source, 'chat']))->assertOk()
+            ->assertSee('Dejar de compartir')->assertDontSee('>Compartido</span>', false);
         $this->actingAs($this->staff)->get(route('chat.index'))->assertOk()
             ->assertSee(route('chat.shared.show', array_slice($args, 0, 3)), false)->assertDontSee('WhatsApp compartidos');
         $this->get($show)->assertOk()->assertSee('id="chat-list-whatsapp"', false)
@@ -130,6 +140,61 @@ class SharedWhatsAppTest extends TestCase
         $this->staff->switchTeam($this->workspace);
         $this->actingAs($this->staff)->get($show)->assertNotFound();
         $this->post($reply, ['message' => 'Blocked'])->assertNotFound();
+    }
+
+    public function test_shared_selector_reads_and_changes_only_the_source_team_contact_as_a_manager(): void
+    {
+        $this->seed([CountrySeeder::class, LanguageSeeder::class, ContactStatusSeeder::class, ModuleSeeder::class]);
+        $contacts = [];
+        foreach (['source' => $this->source, 'workspace' => $this->workspace] as $key => $team)
+        {
+            $contacts[$key] = Contact::factory()->create([
+                'team_id' => $team->id, 'phone' => $this->peer,
+                'status_id' => ContactStatus::where('name', 'Lead')->firstOrFail()->id,
+                'creator_id' => $this->owner->id, 'responsible_id' => $this->owner->id,
+            ]);
+            Prompt::withoutGlobalScope('team')->create([
+                'team_id' => $team->id, 'module_id' => Module::where('key', 'chat')->firstOrFail()->id,
+                'section_key' => $key, 'section_label' => $key, 'prompt_instruction' => 'Hello',
+                'is_active' => true, 'order' => 0,
+            ]);
+        }
+        $this->share();
+        $this->owner->switchTeam($this->workspace);
+        $args = [$this->workspace, $this->source, $this->number, $this->peer];
+        $show = route('api.chat.shared.show', $args);
+        $update = route('api.chat.shared.assistant', $args);
+        $payload = ['phone' => $this->peer, 'prompt_key' => 'chat:source', 'on' => true];
+        $webShow = route('chat.shared.show', $args);
+        $webUpdate = route('chat.shared.assistant', $args);
+        $this->actingAs($this->staff)->get($webShow)->assertOk()->assertDontSee('id="chat-contact-prompt"', false);
+        $this->patchJson($webUpdate, $payload)->assertForbidden();
+        $html = $this->actingAs($this->owner)->get($webShow)->assertOk()
+            ->assertSee('data-prompt-url="'.$webUpdate.'"', false)->getContent();
+        $this->assertSame(1, preg_match('/<select id="chat-contact-prompt".*?<\/select>/s', $html, $picker));
+        $this->assertStringContainsString('value="chat:source"', $picker[0]);
+        $this->assertStringNotContainsString('value="chat:workspace"', $picker[0]);
+        $this->patchJson($webUpdate, ['prompt_key' => 'chat:workspace'] + $payload)->assertUnprocessable();
+        $this->patchJson($webUpdate, $payload)->assertOk();
+        $this->assertMatchesRegularExpression('/value="chat:source"\s+selected/', $this->get($webShow)->assertOk()->getContent());
+        $this->assertNull($contacts['workspace']->refresh()->inboundChatAssistantPromptKey());
+        $this->patchJson($webUpdate, ['prompt_key' => ''] + $payload)->assertOk();
+        $this->assertNull($contacts['source']->refresh()->inboundChatAssistantPromptKey());
+        \Laravel\Sanctum\Sanctum::actingAs($this->staff);
+        $this->getJson($show)->assertOk()->assertJsonPath('thread_assistant', null);
+        $this->patchJson($update, $payload)->assertForbidden();
+        \Laravel\Sanctum\Sanctum::actingAs($this->owner);
+        $this->getJson($show)->assertOk()->assertJsonPath('thread_assistant.assistant_toggle_available', true)
+            ->assertJsonFragment(['key' => 'chat:source'])->assertJsonMissing(['key' => 'chat:workspace']);
+        $this->patchJson($update, ['prompt_key' => 'chat:workspace'] + $payload)->assertUnprocessable();
+        $this->patchJson($update, $payload)->assertOk();
+        $this->getJson($show)->assertJsonPath('thread_assistant.prompt_key', 'chat:source');
+        $this->assertSame('chat:source', $contacts['source']->refresh()->inboundChatAssistantPromptKey());
+        $this->assertNull($contacts['workspace']->refresh()->inboundChatAssistantPromptKey());
+        $this->patchJson($update, ['phone' => $this->peer, 'on' => false, 'prompt_key' => ''])->assertOk();
+        $this->assertFalse($contacts['source']->refresh()->allowsInboundChatAssistant());
+        $this->source->whatsappTargets()->detach($this->workspace);
+        $this->patchJson($update, $payload)->assertNotFound();
     }
 
     public function test_assistant_lists_shared_threads_and_replies_only_from_the_granted_number(): void

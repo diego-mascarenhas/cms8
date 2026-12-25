@@ -426,6 +426,42 @@
 
         updateChatSendButtonsState();
 
+        const promptPicker = $('#chat-contact-prompt');
+        if (promptPicker.length) {
+            const target = promptPicker.closest('[data-prompt-url]')[0].dataset;
+            let saved = promptPicker.val();
+            promptPicker.on('change', async function () {
+                const next = this.value;
+                if (this.disabled || next === saved) return;
+                this.disabled = true;
+                hideChatSendErrorBar();
+                const failure = @json(__('No se pudo actualizar el asistente.'));
+                try {
+                    const response = await fetch(target.promptUrl, {
+                        method: 'PATCH',
+                        headers: {
+                            'Accept': 'application/json',
+                            'Content-Type': 'application/json',
+                            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content
+                        },
+                        body: JSON.stringify({
+                            phone: target.phone,
+                            on: next !== '__off__',
+                            prompt_key: ['__auto__', '__off__'].includes(next) ? '' : next
+                        })
+                    });
+                    const data = await response.json().catch(() => null);
+                    if (!response.ok || !data?.success) throw new Error(data?.message || failure);
+                    saved = next;
+                } catch (error) {
+                    promptPicker.val(saved).trigger('change.select2');
+                    showChatSendErrorBar(error.message || failure);
+                } finally {
+                    this.disabled = false;
+                }
+            });
+        }
+
         (function persistAiTogglePreference() {
             var toggleDefault = {{ json_encode($contactChatAiToggleDefault ?? $userChatAiToggleDefault ?? true) }};
             if (!useAiToggle) {
@@ -1993,10 +2029,10 @@
                     ? '<img src="' + escapeHtml(c.user_photo) + '" alt="' + name + '" class="rounded-circle">'
                     : '<span class="avatar-initial rounded-circle bg-label-success">' + escapeHtml(fromSuffix) + '</span>';
                 var href = c.shared_url || buildChatIndexHrefWithPhone(c.from);
-                if (c.shared_number) {
-                    name += ' <small class="text-muted">· +' + escapeHtml(c.shared_number) + '</small>';
-                }
-                var rightCol = '<div class="d-flex flex-column align-items-end flex-shrink-0 gap-1"><small class="text-muted">' + time + '</small>' + (badge ? badge : '') + '</div>';
+                var teamBadge = c.shared_team_name
+                    ? '<span class="badge bg-label-secondary text-truncate">' + escapeHtml(limit(c.shared_team_name.replace(/['’]s Team$/i, ''), 16)) + '</span>'
+                    : '';
+                var rightCol = '<div class="d-flex flex-column align-items-end flex-shrink-0 gap-1"><small class="text-muted">' + time + '</small><div class="d-flex align-items-center gap-1">' + teamBadge + badge + '</div></div>';
                 return '<li class="chat-contact-list-item' + active + '" data-phone="' + escapeHtml(c.from) + '"><a href="' + escapeHtml(href) + '" class="d-flex align-items-center"><div class="flex-shrink-0 avatar">' + avatar + '</div><div class="chat-contact-info flex-grow-1 ms-2 min-w-0"><h6 class="chat-contact-name text-truncate m-0">' + name + '</h6><p class="chat-contact-status text-muted text-truncate mb-0">' + lastMsg + '</p></div>' + rightCol + '</a></li>';
             }
             function renderChatList(contacts, selectedPhone, append) {
@@ -2984,9 +3020,6 @@
                                         <div class="chat-contact-info flex-grow-1 ms-2 min-w-0">
                                             <h6 class="chat-contact-name text-truncate m-0">
                                                 {{ $contact->user_name ?? $contact->from }}
-                                                @isset($contact->shared_number)
-                                                    <small class="text-muted">· +{{ $contact->shared_number }}</small>
-                                                @endisset
                                             </h6>
                                             <p class="chat-contact-status text-muted text-truncate mb-0">
                                                 {{ Str::limit($contact->last_message, 30) }}
@@ -2994,9 +3027,14 @@
                                         </div>
                                         <div class="d-flex flex-column align-items-end flex-shrink-0 gap-1">
                                             <small class="text-muted">{{ $contact->last_message_time }}</small>
-                                            @if (($contact->unread_count ?? 0) > 0)
-                                                <span class="badge bg-success rounded-pill text-white" style="font-size: 0.7rem; min-width: 1.25rem;">{{ $contact->unread_count > 99 ? '99+' : $contact->unread_count }}</span>
-                                            @endif
+                                            <div class="d-flex align-items-center gap-1">
+                                                @isset($contact->shared_team_name)
+                                                    <span class="badge bg-label-secondary text-truncate">{{ Str::limit(preg_replace("/['’]s Team$/i", '', $contact->shared_team_name), 16) }}</span>
+                                                @endisset
+                                                @if (($contact->unread_count ?? 0) > 0)
+                                                    <span class="badge bg-success rounded-pill text-white" style="font-size: 0.7rem; min-width: 1.25rem;">{{ $contact->unread_count > 99 ? '99+' : $contact->unread_count }}</span>
+                                                @endif
+                                            </div>
                                         </div>
                                     </a>
                                 </li>
@@ -3198,28 +3236,28 @@
                                         <span class="avatar-initial rounded-circle bg-label-success">{{ substr($selectedPhone ?? '?', -2) }}</span>
                                     @endif
                                 </div>
-                                <div class="chat-contact-info flex-grow-1 ms-2">
-                                    <h6 class="m-0">{{ $selectedUser->name ?? $selectedContact->name ?? 'Cliente' }}</h6>
-                                    <small class="user-status text-muted">{{ $selectedPhone }}
+                                <div class="chat-contact-info flex-grow-1 ms-2 min-w-0">
+                                    <h6 class="m-0 text-truncate">{{ $selectedUser->name ?? $selectedContact->name ?? 'Cliente' }}</h6>
+                                    <small class="user-status text-muted d-block text-truncate">{{ $selectedPhone }}
                                         @isset($sharedThread)
-                                            · {{ __('Responder desde +:number', ['number' => $sharedThread['number']]) }}
+                                            <span class="badge bg-label-secondary" title="+{{ $sharedThread['number'] }}">{{ preg_replace("/['’]s Team$/i", '', $sharedThread['teamName']) }}</span>
                                         @endisset
                                     </small>
                                 </div>
                             </div>
-                            <div class="d-flex align-items-center">
-                                @if(isset($selectedContact) && $selectedContact->id)
+                            <div @class(['d-flex align-items-center flex-shrink-0 ms-2', 'w-50' => !empty($threadAssistant['assistant_toggle_available'])])>
+                                @if(empty($sharedThread) && isset($selectedContact) && $selectedContact->id)
                                     <a href="{{ route('contact.show', $selectedContact->id) }}" class="me-2">
                                         <i class="ti ti-eye"></i>
                                     </a>
-                                @elseif(isset($selectedUser) && $selectedUser->id)
+                                @elseif(empty($sharedThread) && isset($selectedUser) && $selectedUser->id)
                                     <a href="{{ route('contact.create') }}?link_user={{ $selectedUser->id }}" class="btn btn-sm btn-outline-primary me-2" title="Crear contacto">
                                         <i class="ti ti-users ti-xs me-1"></i>Vincular con contacto
                                     </a>
                                 @endif
-                                @empty($sharedThread)
-                                    @include('chat.partials.header-assistant-toggle')
-                                @endempty
+                                @if(!empty($threadAssistant['assistant_toggle_available']))
+                                    @include('chat.partials.header-contact-prompt')
+                                @endif
                             </div>
                         </div>
                         @else

@@ -744,6 +744,7 @@ Route::middleware(['auth'])->group(function ()
         Route::get('{source}/{number}/status', 'status')->whereNumber(['source', 'number'])->name('status');
         Route::get('{source}/{number}/{phone?}', 'show')->whereNumber(['source', 'number', 'phone'])->name('show');
         Route::post('{source}/{number}/{phone}', 'reply')->whereNumber(['source', 'number', 'phone'])->name('reply');
+        Route::patch('{source}/{number}/{phone}/assistant', 'updateAssistant')->whereNumber(['workspace', 'source', 'number', 'phone'])->name('assistant');
     });
     Route::get('/chat/whatsapp-status', [ChatController::class, 'whatsappStatus'])->name('chat.whatsapp-status');
     Route::post('/chat/schedule-message', [ChatController::class, 'scheduleMessage'])->name('chat.schedule-message');
@@ -755,6 +756,7 @@ Route::middleware(['auth'])->group(function ()
     Route::post('/chat/whatsapp-disconnect', [ChatController::class, 'whatsappDisconnect'])->name('chat.whatsapp-disconnect');
     Route::post('/chat/link-current-number', [ChatController::class, 'linkCurrentNumberFromService'])->name('chat.link-current-number');
     Route::get('/chat/messages/{phone}', [ChatController::class, 'getMessages'])->name('chat.messages');
+    Route::patch('/chat/whatsapp-contact-assistant', [ChatController::class, 'updateWhatsAppContactAssistant'])->name('chat.whatsapp-contact-assistant');
     Route::get('/chat/list', [ChatController::class, 'getChatList'])->name('chat.list');
     Route::post('/chat/send', [ChatController::class, 'sendMessage'])->name('chat.send');
     Route::get('/chat/assistant-history', [ChatController::class, 'assistantHistory'])->name('chat.assistant-history');

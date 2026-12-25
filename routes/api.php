@@ -883,6 +883,7 @@ Route::middleware('auth.api')->group(function ()
         {
             Route::get('/', 'show')->whereNumber(['workspace', 'source', 'number', 'phone'])->name('api.chat.shared.show');
             Route::post('/', 'reply')->whereNumber(['workspace', 'source', 'number', 'phone'])->name('api.chat.shared.reply');
+            Route::patch('/assistant', 'updateAssistant')->whereNumber(['workspace', 'source', 'number', 'phone'])->name('api.chat.shared.assistant');
         });
     Route::get('chat/whatsapp-unread', [ChatController::class, 'whatsAppUnread'])->name('api.chat.whatsapp-unread');
     Route::get('chat/whatsapp-messages/{phone}', [ChatController::class, 'getMessages'])

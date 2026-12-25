@@ -4,8 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Exceptions\WhatsAppSessionWindowClosedException;
 use App\Http\Requests\SharedWhatsAppReplyRequest;
+use App\Http\Requests\UpdateWhatsAppContactAssistantRequest;
 use App\Models\Conversation;
 use App\Models\Team;
+use App\Services\UserResolverService;
 use App\Services\WhatsApp\LocalWhatsAppGateway;
 use App\Services\WhatsApp\WhatsAppCustomerServiceWindow;
 use Illuminate\Database\Eloquent\Builder;
@@ -97,9 +99,17 @@ class SharedWhatsAppController extends Controller
             \Illuminate\Support\Facades\Cache::forget('inbound_received_count_team_'.$source);
         }
         $session = ['open' => app(WhatsAppCustomerServiceWindow::class)->isOpen($phone, $number), 'allow_override' => false];
+        $assistant = null;
+        if ((! request()->expectsJson() || request()->routeIs('api.chat.shared.show')) && auth()->user()->canManageTeam($line))
+        {
+            $line->load('settings');
+            $assistant = app(ChatController::class)->whatsAppThreadAssistantMetaForDigits($line, $phone);
+        }
+
         if (request()->expectsJson() || request()->routeIs('api.chat.shared.show'))
         {
             return response()->json([
+                'thread_assistant' => $assistant,
                 'messages' => $messages->map(fn (Conversation $message): array => [
                     ...$message->only(['id', 'from', 'to', 'direction', 'created_at', 'status', 'user_id', 'channel']),
                     'body' => $message->inboxPreview(),
@@ -110,7 +120,9 @@ class SharedWhatsAppController extends Controller
             ])->header('Cache-Control', 'no-store');
         }
 
-        return app(ChatController::class)->index(compact('workspace', 'source', 'number', 'phone', 'messages', 'session'));
+        $teamName = $line->name;
+
+        return app(ChatController::class)->index(compact('workspace', 'source', 'number', 'phone', 'messages', 'session', 'assistant', 'teamName'));
     }
 
     private function gateway(Team $line): LocalWhatsAppGateway
@@ -136,6 +148,19 @@ class SharedWhatsAppController extends Controller
 
         return response()->json(['connected' => $this->connected($this->gateway($line), $number)])
             ->header('Cache-Control', 'no-store');
+    }
+
+    public function updateAssistant(UpdateWhatsAppContactAssistantRequest $request, int $workspace, int $source, string $number, string $phone): JsonResponse
+    {
+        $line = $this->line($this->workspace($workspace), $source, $number);
+        abort_unless($request->user()->canManageTeam($line), 403);
+        abort_unless($request->validated('phone') === $phone, 422);
+        abort_unless($this->messages($number, $phone)->exists(), 404);
+        $contact = app(UserResolverService::class)->findContactInTeamByPhone($source, $phone);
+        abort_unless($contact, 404);
+        $line->load('settings');
+
+        return app(ChatController::class)->saveWhatsAppAssistantPreference($request, $line, $phone, $contact);
     }
 
     private function replyError(string $message): RedirectResponse|JsonResponse
