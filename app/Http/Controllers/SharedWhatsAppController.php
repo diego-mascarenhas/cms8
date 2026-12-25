@@ -10,6 +10,7 @@ use App\Models\Team;
 use App\Services\UserResolverService;
 use App\Services\WhatsApp\LocalWhatsAppGateway;
 use App\Services\WhatsApp\WhatsAppCustomerServiceWindow;
+use App\Services\WhatsApp\WhatsAppInboxTextSender;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -113,6 +114,7 @@ class SharedWhatsAppController extends Controller
                 'messages' => $messages->map(fn (Conversation $message): array => [
                     ...$message->only(['id', 'from', 'to', 'direction', 'created_at', 'status', 'user_id', 'channel']),
                     'body' => $message->inboxPreview(),
+                    'client_message_id' => $message->metadata['client_message_id'] ?? null,
                     'media' => $message->isDeleted() ? [] : ($message->media ?? []),
                 ]),
                 'whatsapp_session' => $session,
@@ -193,8 +195,17 @@ class SharedWhatsAppController extends Controller
             {
                 throw new WhatsAppSessionWindowClosedException;
             }
-            $result = $gateway->sendMessage($phone, $request->validated('message'), ['shared_workspace_id' => $workspace], auth()->id());
-            if (! empty($result['skipped']))
+            $sender = app(WhatsAppInboxTextSender::class);
+            $result = $sender->send(
+                $gateway,
+                $source,
+                auth()->id(),
+                $phone,
+                $request->validated('message'),
+                $request->validated('client_message_id'),
+                ['shared_workspace_id' => $workspace],
+            );
+            if (! $sender->accepted($result))
             {
                 return $this->replyError(__('La línea omitió el envío.'));
             }

@@ -52,6 +52,7 @@ use App\Services\WhatsApp\WhatsAppCustomerServiceWindow;
 use App\Services\WhatsApp\WhatsAppInboundContactRegistrationService;
 use App\Services\WhatsApp\WhatsAppInboundUnreadCount;
 use App\Services\WhatsApp\WhatsAppInboxContactStarter;
+use App\Services\WhatsApp\WhatsAppInboxTextSender;
 use App\Services\WhatsApp\WhatsAppInvoiceSheetImportService;
 use App\Services\WhatsApp\WhatsAppMessageService;
 use App\Services\WhatsApp\WhatsAppProfilePhotoStore;
@@ -1557,7 +1558,7 @@ class ChatController extends Controller
                 ],
                 auth()->id(),
             );
-            $accepted = $accepted || $this->whatsAppSendAccepted($result);
+            $accepted = $accepted || app(WhatsAppInboxTextSender::class)->accepted($result);
             $sent++;
         }
 
@@ -1675,6 +1676,7 @@ class ChatController extends Controller
             }
 
             $payload = $message->toArray();
+            $payload['client_message_id'] = $message->metadata['client_message_id'] ?? null;
             $payload['channel'] = $message->channel ?? 'whatsapp';
             $payload['from_assistant'] = $this->whatsAppMessageIsFromAssistant($message);
             $payload['sender_name'] = $this->whatsAppSenderName($message, $messageUsers);
@@ -4006,6 +4008,12 @@ class ChatController extends Controller
 
     public function sendMessage(Request $request, WhatsAppGateway $gateway, ChatAssistantReplyService $replyService, UserResolverService $userResolver, AgentConversationContextService $contextService)
     {
+        if ($request->filled('client_message_id') && $request->has('workspace_id')
+            && $request->integer('workspace_id') !== (int) $request->user()->current_team_id)
+        {
+            return response()->json(['success' => false, 'error' => __('Cambiaste de equipo. Volvé al equipo original para enviar.')], 409);
+        }
+
         if ($this->currentTeamUsesLocalWhatsApp())
         {
             $teamGateway = $this->getLocalGatewayForCurrentTeam();
@@ -4042,6 +4050,7 @@ class ChatController extends Controller
         $request->validate([
             'to' => 'required|string',
             'message' => ['required_without_all:audio,attachments', 'nullable', 'string'],
+            'client_message_id' => ['nullable', 'uuid'],
             'audio' => ['nullable', 'file', 'mimes:mp3,wav,m4a,webm,ogg,mp4,mpeg', 'max:25600'],
             'attachments' => ['nullable', 'array', 'max:1'],
             'attachments.*' => ['file', 'max:25600', 'mimes:jpg,jpeg,png,webp,gif,pdf,csv,txt,doc,docx,xls,xlsx'],
@@ -4159,8 +4168,17 @@ class ChatController extends Controller
             }
 
             // Send original message (agent's reply when toggle is OFF)
-            $result = $gateway->sendMessage($request->to, $message, null, auth()->id());
-            if ($message !== '' && $this->whatsAppSendAccepted($result))
+            $sender = app(WhatsAppInboxTextSender::class);
+            $result = $sender->send($gateway, (int) $request->user()->current_team_id, auth()->id(), $request->to, $message, $request->input('client_message_id'));
+            if (is_array($result) && ! empty($result['replayed']))
+            {
+                return response()->json(['success' => true, 'message' => 'Message sent']);
+            }
+            if ($request->filled('client_message_id') && ! $sender->accepted($result))
+            {
+                return response()->json(['success' => false, 'error' => __('No se pudo confirmar el envío.')], 422);
+            }
+            if ($message !== '' && $sender->accepted($result))
             {
                 $this->awardWhatsAppReply($inbound);
             }
@@ -4225,20 +4243,6 @@ class ChatController extends Controller
             ->where(fn ($query) => $query->where('to', $teamPhone)->orWhere('to', 'like', $teamPhone.':%'))
             ->whereNotIn('status', ['failed', 'undelivered', 'deleted'])
             ->latest()->orderByDesc('id')->first(['id', 'created_at']));
-    }
-
-    private function whatsAppSendAccepted(mixed $result): bool
-    {
-        if (! is_array($result))
-        {
-            return (bool) $result;
-        }
-
-        $confirmed = $result['success'] ?? $result['ok'] ?? (! empty($result['id']) || ! empty($result['messageId']));
-
-        return filter_var($confirmed, FILTER_VALIDATE_BOOLEAN)
-            && ! filter_var($result['skipped'] ?? false, FILTER_VALIDATE_BOOLEAN)
-            && empty($result['error']);
     }
 
     private function awardWhatsAppReply(?Conversation $inbound): void

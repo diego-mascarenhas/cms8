@@ -1109,13 +1109,16 @@ class ApiChatWhatsAppSanctumTest extends TestCase
         ]);
 
         $token = $user->createToken('test')->plainTextToken;
+        $payload = ['to' => $clientPhone, 'message' => 'Hola Ana', 'client_message_id' => (string) \Illuminate\Support\Str::uuid()];
         $this->withHeader('Authorization', 'Bearer '.$token)
-            ->postJson('/api/chat/whatsapp-send', [
-                'to' => $clientPhone,
-                'message' => 'Hola Ana',
-            ])
+            ->postJson('/api/chat/whatsapp-send', ['workspace_id' => $team->id + 1] + $payload)->assertStatus(409);
+        $this->postJson('/api/chat/whatsapp-send', ['workspace_id' => $team->id] + $payload)
             ->assertOk()
             ->assertJsonMissing(['registration' => true]);
+        $this->postJson('/api/chat/whatsapp-send', $payload)->assertOk();
+        $this->getJson('/api/chat/whatsapp-messages/'.$clientPhone)->assertOk()
+            ->assertJsonFragment(['client_message_id' => $payload['client_message_id']]);
+        $this->assertCount(1, Http::recorded(fn ($request): bool => str_contains($request->url(), '/send-message')));
 
         $this->assertDatabaseHas('conversations', [
             'channel' => 'whatsapp',

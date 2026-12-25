@@ -24,6 +24,7 @@ class SharedWhatsAppReplyRequest extends FormRequest
     {
         return [
             'message' => ['required', 'string', 'max:4096'],
+            'client_message_id' => ['nullable', 'uuid'],
         ];
     }
 

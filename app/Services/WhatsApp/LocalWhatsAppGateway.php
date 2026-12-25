@@ -103,7 +103,8 @@ class LocalWhatsAppGateway implements WhatsAppGateway
         }
 
         $data = $response->json() ?? [];
-        if (filter_var($data['skipped'] ?? false, FILTER_VALIDATE_BOOLEAN))
+        if (filter_var($data['skipped'] ?? false, FILTER_VALIDATE_BOOLEAN)
+            || (isset($metadata['client_message_id']) && ! app(WhatsAppInboxTextSender::class)->accepted($data)))
         {
             return $data;
         }
@@ -119,7 +120,7 @@ class LocalWhatsAppGateway implements WhatsAppGateway
             $cleanFrom = $teamNumber !== null && $teamNumber !== '' ? preg_replace('/[^0-9]/', '', (string) $teamNumber) : '';
         }
 
-        Conversation::query()->firstOrCreate(
+        $conversation = Conversation::query()->firstOrCreate(
             ['message_sid' => $messageSid],
             [
                 'channel' => 'whatsapp',
@@ -132,6 +133,13 @@ class LocalWhatsAppGateway implements WhatsAppGateway
                 'metadata' => array_merge($metadata ?? [], ['source' => 'local_whatsapp']),
             ],
         );
+
+        if (! $conversation->wasRecentlyCreated && isset($metadata['client_message_id'])
+            && $conversation->direction === 'outbound' && $conversation->from === $cleanFrom && $conversation->to === $cleanTo
+            && ! isset($conversation->metadata['client_message_id']))
+        {
+            $conversation->update(['metadata' => array_merge($conversation->metadata ?? [], $metadata)]);
+        }
 
         $this->recordWhatsAppAttempt($cleanTo, $message, null, true);
 
