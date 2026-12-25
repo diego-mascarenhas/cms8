@@ -1,0 +1,244 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Conversation;
+use App\Models\Team;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+use Spatie\Permission\Models\Role;
+use Tests\TestCase;
+
+class SharedWhatsAppTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private Team $workspace;
+
+    private Team $source;
+
+    private User $owner;
+
+    private User $staff;
+
+    private string $number = '34600111222';
+
+    private string $peer = '34600333444';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Http::preventStrayRequests();
+        Role::firstOrCreate(['name' => 'collaborator', 'guard_name' => 'web']);
+        $this->owner = User::factory()->create();
+        $this->source = Team::factory()->create(['user_id' => $this->owner->id, 'personal_team' => false]);
+        $this->source->setSetting('whatsapp_from', $this->number);
+        $this->source->setSetting('whatsapp_service_url', 'https://personal.test');
+        $this->workspace = Team::factory()->create(['personal_team' => false]);
+        $this->workspace->setSetting('whatsapp_from', '34600555666');
+        $this->staff = User::factory()->create();
+        foreach ([$this->owner, $this->staff] as $user)
+        {
+            $user->assignRole('collaborator');
+            $this->workspace->users()->attach($user->id, ['role' => 'collaborator']);
+            $user->forceFill(['current_team_id' => $this->workspace->id])->save();
+        }
+        foreach ([$this->number => 'Personal history', '34600555666' => 'Company history'] as $to => $text)
+        {
+            Conversation::query()->create(['channel' => 'whatsapp', 'from' => $this->peer, 'to' => (string) $to, 'body' => $text, 'direction' => 'inbound']);
+        }
+    }
+
+    private function share(): void
+    {
+        $this->owner->switchTeam($this->source);
+        $this->actingAs($this->owner)->put(route('team-settings.chat.whatsapp-share', [$this->source, $this->workspace, $this->number]))
+            ->assertRedirect(route('team-settings.edit', [$this->source, 'chat']));
+    }
+
+    public function test_receiving_admin_sees_shared_number_owner_and_live_status_until_revoked(): void
+    {
+        $this->share();
+        $this->workspace->users()->updateExistingPivot($this->staff->id, ['role' => 'admin']);
+        $settings = route('team-settings.edit', [$this->workspace, 'chat']);
+        $args = [$this->workspace, $this->source, $this->number];
+        $status = route('chat.shared.status', $args);
+        $this->actingAs($this->staff)->get($settings)->assertOk()
+            ->assertSee('Compartidos conmigo')->assertSee($this->source->name)
+            ->assertSee($this->owner->name)->assertSee('+'.$this->number)
+            ->assertSee(route('chat.shared.show', $args), false)->assertSee($status, false);
+        Http::fake(['personal.test/status*' => Http::sequence()
+            ->push(['status' => 'connected', 'number' => $this->number])
+            ->push(['status' => 'connected', 'number' => '34600555666'])
+            ->pushStatus(503)]);
+        $this->getJson($status)->assertExactJson(['connected' => true]);
+        $this->getJson($status)->assertExactJson(['connected' => false]);
+        $this->getJson($status)->assertExactJson(['connected' => null]);
+        $this->source->whatsappTargets()->detach($this->workspace);
+        $this->get($settings)->assertOk()->assertDontSee('+'.$this->number);
+        $this->getJson($status)->assertNotFound();
+        Http::assertSentCount(3);
+    }
+
+    public function test_only_source_owner_can_share_from_chat_settings_with_an_eligible_team(): void
+    {
+        $this->owner->switchTeam($this->source);
+        $settings = route('team-settings.edit', [$this->source, 'chat']);
+        $share = route('team-settings.chat.whatsapp-share', [$this->source, $this->workspace, $this->number]);
+        $this->actingAs($this->owner)->get($settings)->assertOk()->assertSee($share, false);
+        $this->putJson(route('team-settings.chat.whatsapp-share', [$this->source, $this->source, $this->number]))->assertForbidden();
+        $this->putJson(route('team-settings.chat.whatsapp-share', [$this->source, $this->workspace, '123']))->assertStatus(409);
+        $this->workspace->users()->updateExistingPivot($this->owner->id, ['role' => 'client']);
+        $this->putJson($share)->assertForbidden();
+        $this->source->users()->attach($this->staff->id, ['role' => 'admin']);
+        $this->staff->switchTeam($this->source);
+        $this->actingAs($this->staff)->putJson($share)->assertForbidden();
+        $this->assertDatabaseCount('team_whatsapp_shares', 0);
+    }
+
+    public function test_only_the_selected_workspace_can_read_and_reply_until_revoked(): void
+    {
+        $args = [$this->workspace->id, $this->source->id, $this->number, $this->peer];
+        $show = route('chat.shared.show', $args);
+        $reply = route('chat.shared.reply', $args);
+        $this->actingAs($this->staff)->get($show)->assertNotFound();
+        $this->share();
+        $this->get(route('team-settings.edit', [$this->source, 'chat']))->assertOk()->assertSee('Dejar de compartir');
+        $this->actingAs($this->staff)->get(route('chat.index'))->assertOk()
+            ->assertSee(route('chat.shared.show', array_slice($args, 0, 3)), false)->assertDontSee('WhatsApp compartidos');
+        $this->get($show)->assertOk()->assertSee('id="chat-list-whatsapp"', false)
+            ->assertSeeInOrder(['id="chat-history-body"', 'Personal history', 'action="'.$reply.'"'], false);
+        $this->getJson($show)->assertOk()->assertJsonCount(1, 'messages')->assertJsonPath('messages.0.body', 'Personal history');
+        $this->post($reply, ['message' => ''])->assertSessionHasErrors('message');
+        Http::fake([
+            'personal.test/status*' => Http::response(['status' => 'connected', 'number' => $this->number]),
+            'personal.test/send-message' => Http::response(['id' => 'shared-reply']),
+        ]);
+        $this->post($reply, ['message' => 'Hello'])->assertRedirect($show);
+        Http::assertSent(fn (Request $request): bool => $request->url() === 'https://personal.test/send-message'
+            && $request['team_id'] === $this->source->id && $request['to'] === $this->peer);
+        $this->assertDatabaseHas('conversations', ['from' => $this->number, 'to' => $this->peer, 'user_id' => $this->staff->id, 'body' => 'Hello']);
+        $other = Team::factory()->create(['user_id' => $this->staff->id, 'personal_team' => false]);
+        $other->users()->attach($this->owner->id, ['role' => 'collaborator']);
+        $this->staff->switchTeam($other);
+        $this->getJson($show)->assertForbidden();
+        $this->get(route('chat.shared.show', [$other->id, ...array_slice($args, 1)]))->assertNotFound();
+        $this->actingAs($this->owner)->delete(route('team-settings.chat.whatsapp-revoke', [$this->source, $this->workspace]))->assertRedirect();
+        $this->staff->switchTeam($this->workspace);
+        $this->actingAs($this->staff)->get($show)->assertNotFound();
+        $this->post($reply, ['message' => 'Blocked'])->assertNotFound();
+    }
+
+    public function test_assistant_lists_shared_threads_and_replies_only_from_the_granted_number(): void
+    {
+        $this->share();
+        \Laravel\Sanctum\Sanctum::actingAs($this->staff);
+        $args = [$this->workspace->id, $this->source->id, $this->number, $this->peer];
+        $url = route('api.chat.shared.show', $args);
+        $this->getJson(route('api.chat.whatsapp-list'))->assertOk()->assertJsonCount(1, 'contacts');
+        $this->getJson(route('api.chat.whatsapp-list', ['include_shared' => 1]))
+            ->assertOk()->assertJsonCount(2, 'contacts')
+            ->assertJsonFragment([
+                'shared_line' => implode('-', array_slice($args, 0, 3)),
+                'shared_number' => $this->number,
+                'shared_team_name' => $this->source->name,
+            ]);
+        $this->getJson($url)->assertOk()->assertJsonCount(1, 'messages')
+            ->assertJsonPath('shared_team_name', $this->source->name)
+            ->assertJsonPath('messages.0.body', 'Personal history')->assertJsonPath('whatsapp_session.allow_override', false);
+        Http::fake([
+            'personal.test/status*' => Http::response(['status' => 'connected', 'number' => $this->number]),
+            'personal.test/send-message' => Http::response(['id' => 'shared-api-reply']),
+        ]);
+        $this->postJson($url, ['message' => 'Hello'])->assertOk()->assertJsonPath('success', true);
+        Http::assertSent(fn (Request $request): bool => $request->url() === 'https://personal.test/send-message'
+            && $request['team_id'] === $this->source->id && $request['to'] === $this->peer);
+        $this->source->whatsappTargets()->detach($this->workspace);
+        $this->getJson($url)->assertNotFound();
+        $this->postJson($url, ['message' => 'Blocked'])->assertNotFound();
+    }
+
+    public function test_sidebar_keeps_the_same_peer_separate_per_line_and_refreshes_the_latest_preview(): void
+    {
+        $this->share();
+        $url = route('chat.shared.show', [$this->workspace, $this->source, $this->number, $this->peer]);
+        $this->actingAs($this->staff)->get(route('chat.index'))->assertOk()
+            ->assertSee($url, false)->assertSee('Personal history')->assertSee('Company history');
+        $this->travel(1)->minute();
+        Conversation::query()->create([
+            'channel' => 'whatsapp', 'direction' => 'outbound', 'from' => $this->number,
+            'to' => $this->peer, 'body' => 'New <reply>',
+        ]);
+        $this->getJson(route('chat.list'))->assertOk()->assertJsonCount(2, 'contacts')
+            ->assertJsonPath('contacts.0.shared_url', $url)
+            ->assertJsonPath('contacts.0.last_message', 'New <reply>')
+            ->assertJsonPath('contacts.1.last_message', 'Company history');
+        $this->get(route('chat.index'))->assertSeeInOrder(['id="chat-list-whatsapp"', $url, 'New &lt;reply&gt;', 'Company history'], false);
+        $this->source->whatsappTargets()->detach($this->workspace);
+        $this->getJson(route('chat.list'))->assertOk()->assertJsonCount(1, 'contacts')->assertJsonMissingPath('contacts.0.shared_url');
+    }
+
+    public function test_shared_contact_uses_the_normal_inbox_identity_and_avatar_beyond_the_first_five_threads(): void
+    {
+        Storage::fake('public');
+        $path = 'whatsapp/avatars/'.$this->source->id.'/'.$this->peer.'.jpg';
+        Storage::disk('public')->put($path, 'avatar');
+        User::factory()->create(['phone' => $this->peer, 'name' => 'Shared Contact']);
+        $this->share();
+        $this->travel(1)->minute();
+        foreach (range(1, 6) as $i)
+        {
+            Conversation::query()->create([
+                'channel' => 'whatsapp', 'direction' => 'inbound', 'from' => '3460077788'.$i,
+                'to' => $this->number, 'body' => 'Recent message',
+            ]);
+        }
+        $url = route('chat.shared.show', [$this->workspace, $this->source, $this->number, $this->peer]);
+        $this->actingAs($this->staff)->get($url)->assertOk()
+            ->assertSeeInOrder(['id="chat-list-whatsapp"', $url, $path, 'Shared Contact', 'chat-history-header', $path, 'Shared Contact'], false);
+        $page = $this->getJson(route('chat.list', ['limit' => 2, 'offset' => 6]))->assertOk()
+            ->assertJsonPath('total', 8)->json('contacts');
+        $row = collect($page)->firstWhere('shared_url', $url);
+        $this->assertSame('Shared Contact', $row['user_name']);
+        $this->assertStringContainsString($path, $row['user_photo']);
+    }
+
+    public function test_clients_cannot_read_or_reply_and_an_unlinked_inbox_stays_empty(): void
+    {
+        $this->share();
+        $this->workspace->removeSetting('whatsapp_from');
+        $this->actingAs($this->staff)->getJson(route('chat.messages', $this->peer))
+            ->assertOk()->assertJsonCount(0, 'messages');
+        $this->workspace->users()->updateExistingPivot($this->staff->id, ['role' => 'client']);
+        $args = [$this->workspace->id, $this->source->id, $this->number, $this->peer];
+        $this->getJson(route('chat.shared.show', $args))->assertForbidden();
+        $this->postJson(route('chat.shared.reply', $args), ['message' => 'Blocked'])->assertForbidden();
+        Http::assertNothingSent();
+    }
+
+    public function test_wrong_session_never_falls_back_to_the_work_line(): void
+    {
+        $this->share();
+        Http::fake(['personal.test/status*' => Http::response(['status' => 'connected', 'number' => '34600555666'])]);
+        $args = [$this->workspace->id, $this->source->id, $this->number, $this->peer];
+        $this->actingAs($this->staff)->post(route('chat.shared.reply', $args), ['message' => 'Blocked'])
+            ->assertSessionHasErrors('message');
+        Http::assertSentCount(1);
+        $this->assertDatabaseMissing('conversations', ['body' => 'Blocked']);
+    }
+
+    public function test_sharing_does_not_follow_a_replaced_line_or_departing_owner(): void
+    {
+        $this->share();
+        $args = [$this->workspace->id, $this->source->id, $this->number, $this->peer];
+        $this->source->setSetting('whatsapp_from', '34600777888');
+        $this->actingAs($this->staff)->get(route('chat.shared.show', $args))->assertNotFound();
+        $this->source->setSetting('whatsapp_from', $this->number);
+        $this->workspace->users()->detach($this->owner->id);
+        $this->get(route('chat.shared.show', $args))->assertNotFound();
+        Http::assertNothingSent();
+    }
+}

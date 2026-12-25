@@ -237,7 +237,7 @@
         }
 
         // Humano Assistant preview handling
-        const formSendMessage = document.getElementById('chat-form');
+        const formSendMessage = document.getElementById('chat-form') || document.getElementById('shared-chat-form');
         const messageInput = document.querySelector('.message-input');
         const useAiToggle = document.getElementById('use-ai-toggle');
 
@@ -388,7 +388,7 @@
             if (chatSendInFlight) {
                 return;
             }
-            var form = document.getElementById('chat-form');
+            var form = formSendMessage;
             if (!form) {
                 return;
             }
@@ -1802,7 +1802,7 @@
             if (!pollPhone || isAssistant) return;
 
             var list = document.getElementById('assistant-messages-list');
-            var messagesUrl = '{{ url("chat/messages") }}/' + encodeURIComponent(pollPhone);
+            var messagesUrl = body.dataset.sharedUrl || '{{ url("chat/messages") }}/' + encodeURIComponent(pollPhone);
             var contactChatInitialSyncDone = false;
 
             function escapeHtml(s) {
@@ -1898,7 +1898,13 @@
 
             function fetchContactMessages() {
                 fetch(messagesUrl, { headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' } })
-                    .then(function (r) { return r.json(); })
+                    .then(function (r) {
+                        if (body.dataset.sharedUrl && [401, 403, 404].includes(r.status)) {
+                            window.location.replace(@json(route('chat.index')));
+                            throw new Error('Shared line unavailable');
+                        }
+                        return r.json();
+                    })
                     .then(function (data) {
                         renderContactMessages(data.messages || []);
                         applyWhatsAppSession(data.whatsapp_session);
@@ -1976,7 +1982,7 @@
             }
             function contactListItemHtml(c, selectedPhone) {
                 selectedPhone = selectedPhone || '';
-                var active = (c.from === selectedPhone) ? ' active' : '';
+                var active = (c.from === selectedPhone && (c.shared_number || '') === listEl.dataset.selectedLine) ? ' active' : '';
                 var name = escapeHtml(c.user_name || c.from);
                 var lastMsg = escapeHtml(limit(c.last_message, 30));
                 var time = escapeHtml(c.last_message_time || '');
@@ -1986,7 +1992,10 @@
                 var avatar = c.user_photo
                     ? '<img src="' + escapeHtml(c.user_photo) + '" alt="' + name + '" class="rounded-circle">'
                     : '<span class="avatar-initial rounded-circle bg-label-success">' + escapeHtml(fromSuffix) + '</span>';
-                var href = buildChatIndexHrefWithPhone(c.from);
+                var href = c.shared_url || buildChatIndexHrefWithPhone(c.from);
+                if (c.shared_number) {
+                    name += ' <small class="text-muted">· +' + escapeHtml(c.shared_number) + '</small>';
+                }
                 var rightCol = '<div class="d-flex flex-column align-items-end flex-shrink-0 gap-1"><small class="text-muted">' + time + '</small>' + (badge ? badge : '') + '</div>';
                 return '<li class="chat-contact-list-item' + active + '" data-phone="' + escapeHtml(c.from) + '"><a href="' + escapeHtml(href) + '" class="d-flex align-items-center"><div class="flex-shrink-0 avatar">' + avatar + '</div><div class="chat-contact-info flex-grow-1 ms-2 min-w-0"><h6 class="chat-contact-name text-truncate m-0">' + name + '</h6><p class="chat-contact-status text-muted text-truncate mb-0">' + lastMsg + '</p></div>' + rightCol + '</a></li>';
             }
@@ -2942,7 +2951,7 @@
                         <div class="chat-contact-list-item-title">
                             <h6 class="text-muted text-uppercase mb-0 px-4 pt-1 pb-2">{{ __('WhatsApp') }}</h6>
                         </div>
-                        <ul class="list-unstyled chat-contact-list mb-0" id="chat-list-whatsapp" data-chat-url="{{ route('chat.index') }}" data-selected-phone="{{ $selectedPhone ?? '' }}" data-team-has-wa-number="{{ !empty($teamWhatsAppNumber) ? '1' : '0' }}" data-has-more="{{ !empty($chatListHasMore) ? '1' : '0' }}" data-page-size="20">
+                        <ul class="list-unstyled chat-contact-list mb-0" id="chat-list-whatsapp" data-chat-url="{{ route('chat.index') }}" data-selected-phone="{{ $selectedPhone ?? '' }}" data-selected-line="{{ $sharedThread['number'] ?? '' }}" data-team-has-wa-number="{{ !empty($teamWhatsAppNumber) ? '1' : '0' }}" data-has-more="{{ !empty($chatListHasMore) ? '1' : '0' }}" data-page-size="20">
                         @if ($contacts->isEmpty())
                             <li class="chat-contact-list-item chat-list-item-0">
                                 <a href="#"
@@ -2957,13 +2966,13 @@
                             </li>
                         @else
                             @foreach ($contacts as $contact)
-                                <li class="chat-contact-list-item {{ $selectedPhone == $contact->from ? 'active' : '' }}"
+                                <li class="chat-contact-list-item {{ $selectedPhone == $contact->from && ($sharedThread['number'] ?? null) === ($contact->shared_number ?? null) ? 'active' : '' }}"
                                     data-phone="{{ $contact->from }}">
-                                    <a href="{{ route('chat.index', array_merge(request()->only('crm_status'), ['phone' => $contact->from])) }}"
+                                    <a href="{{ $contact->shared_url ?? route('chat.index', array_merge(request()->only('crm_status'), ['phone' => $contact->from])) }}"
                                         class="d-flex align-items-center">
                                         <div class="flex-shrink-0 avatar">
                                             @if (isset($contact->user_photo))
-                                                <img src="{{ Storage::url($contact->user_photo) }}"
+                                                <img src="{{ $contact->whatsapp_photo_url ?? Storage::url($contact->user_photo) }}"
                                                     alt="{{ $contact->user_name ?? $contact->from }}"
                                                     class="rounded-circle">
                                             @else
@@ -2975,6 +2984,9 @@
                                         <div class="chat-contact-info flex-grow-1 ms-2 min-w-0">
                                             <h6 class="chat-contact-name text-truncate m-0">
                                                 {{ $contact->user_name ?? $contact->from }}
+                                                @isset($contact->shared_number)
+                                                    <small class="text-muted">· +{{ $contact->shared_number }}</small>
+                                                @endisset
                                             </h6>
                                             <p class="chat-contact-status text-muted text-truncate mb-0">
                                                 {{ Str::limit($contact->last_message, 30) }}
@@ -3176,7 +3188,9 @@
                                 <i class="ti ti-menu-2 ti-sm cursor-pointer d-lg-none d-block me-2"
                                     data-bs-toggle="sidebar" data-overlay data-target="#app-chat-contacts"></i>
                                 <div class="flex-shrink-0 avatar">
-                                    @if (isset($selectedUser) && $selectedUser->profile_photo_path)
+                                    @if (!empty($sharedThread) && !empty($chatMessageAvatars['contact']['photo_url']))
+                                        <img src="{{ $chatMessageAvatars['contact']['photo_url'] }}" alt="{{ $selectedPhone }}" class="rounded-circle">
+                                    @elseif (isset($selectedUser) && $selectedUser->profile_photo_path)
                                         <img src="{{ Storage::url($selectedUser->profile_photo_path) }}"
                                             alt="{{ $selectedUser->name }}" class="rounded-circle"
                                             data-bs-toggle="sidebar" data-overlay data-target="#app-chat-sidebar-right">
@@ -3185,8 +3199,12 @@
                                     @endif
                                 </div>
                                 <div class="chat-contact-info flex-grow-1 ms-2">
-                                    <h6 class="m-0">{{ $selectedUser->name ?? 'Cliente' }}</h6>
-                                    <small class="user-status text-muted">{{ $selectedPhone }}</small>
+                                    <h6 class="m-0">{{ $selectedUser->name ?? $selectedContact->name ?? 'Cliente' }}</h6>
+                                    <small class="user-status text-muted">{{ $selectedPhone }}
+                                        @isset($sharedThread)
+                                            · {{ __('Responder desde +:number', ['number' => $sharedThread['number']]) }}
+                                        @endisset
+                                    </small>
                                 </div>
                             </div>
                             <div class="d-flex align-items-center">
@@ -3199,7 +3217,9 @@
                                         <i class="ti ti-users ti-xs me-1"></i>Vincular con contacto
                                     </a>
                                 @endif
-                                @include('chat.partials.header-assistant-toggle')
+                                @empty($sharedThread)
+                                    @include('chat.partials.header-assistant-toggle')
+                                @endempty
                             </div>
                         </div>
                         @else
@@ -3225,7 +3245,7 @@
                         @endif
                         @endif
                     </div>
-                    <div class="chat-history-body bg-body" id="chat-history-body" data-poll-phone="{{ $selectedPhone ?? '' }}" data-view-assistant="{{ ($viewAssistant ?? false) ? '1' : '0' }}">
+                    <div class="chat-history-body bg-body" id="chat-history-body" data-poll-phone="{{ $selectedPhone ?? '' }}" data-shared-url="{{ isset($sharedThread) ? request()->url() : '' }}" data-view-assistant="{{ ($viewAssistant ?? false) ? '1' : '0' }}">
                         @if ($viewAssistant ?? false)
                             <div id="assistant-suggestions-source" class="d-none" aria-hidden="true">
                                 @include('chat.partials.assistant-empty-suggestions-inner')
@@ -3371,6 +3391,15 @@
                             class="alert alert-danger py-2 px-3 mb-2 d-none w-100 small"
                             role="alert"
                             aria-live="assertive"></div>
+                        @isset($sharedThread)
+                        @error('message')<div class="alert alert-danger">{{ $message }}</div>@enderror
+                        <form id="shared-chat-form" method="POST" class="d-flex align-items-center gap-2" action="{{ route('chat.shared.reply', [$sharedThread['workspace'], $sharedThread['source'], $sharedThread['number'], $selectedPhone]) }}">
+                            @csrf
+                            <textarea class="form-control message-input border-0 shadow-none" name="message" maxlength="4096" required
+                                aria-label="{{ __('Mensaje') }}" placeholder="{{ __('Type your message here...') }}">{{ old('message') }}</textarea>
+                            <button type="submit" class="btn btn-primary chat-send-primary-btn" disabled><i class="ti ti-send me-1"></i>{{ __('Enviar') }}</button>
+                        </form>
+                        @else
                         <form id="chat-form" class="form-send-message d-flex justify-content-between align-items-center" @if($viewAssistant ?? false) data-view-assistant="1" @endif>
                             @csrf
                             <input type="hidden" id="recipient" value="{{ $selectedAssistantUser ? ($clientRecipientPhone ?? '') : ($selectedPhone ?? '') }}">
@@ -3450,6 +3479,7 @@
                                 </div>
                             </div>
                         </form>
+                        @endisset
                     </div>
                 </div>
             </div>

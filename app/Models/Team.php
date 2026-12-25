@@ -6,7 +6,9 @@ use App\Services\WhatsApp\WhatsAppCustomerServiceWindow;
 use App\Support\WhatsAppDriver;
 use App\Traits\HasEmailLimits;
 use App\Traits\HasProspectLimits;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -71,6 +73,49 @@ class Team extends JetstreamTeam
         'updated' => TeamUpdated::class,
         'deleted' => TeamDeleted::class,
     ];
+
+    public function whatsappTargets(): BelongsToMany
+    {
+        return $this->belongsToMany(self::class, 'team_whatsapp_shares', 'source_team_id', 'target_team_id')
+            ->withPivot(['shared_by', 'line_number'])->withTimestamps();
+    }
+
+    public function shareableWhatsAppNumber(): ?string
+    {
+        if (! $this->usesLocalWhatsApp())
+        {
+            return null;
+        }
+
+        return preg_replace('/\D/', '', (string) $this->getSetting('whatsapp_from')) ?: null;
+    }
+
+    public function eligibleWhatsAppTargets(): Builder
+    {
+        return self::query()->whereKeyNot($this->id)
+            ->where(function (Builder $query): void
+            {
+                $query->where('user_id', $this->user_id)
+                    ->orWhereHas('users', fn (Builder $members) => $members->whereKey($this->user_id)->where('team_user.role', '!=', 'client'));
+            });
+    }
+
+    public function canReadSharedWhatsApp(User $user): bool
+    {
+        return $user->ownsTeam($this) || $this->users()->whereKey($user->id)->wherePivot('role', '!=', 'client')->exists();
+    }
+
+    public function sharedWhatsAppLines(): Collection
+    {
+        $members = $this->users()->wherePivot('role', '!=', 'client')->select('users.id');
+
+        return $this->belongsToMany(self::class, 'team_whatsapp_shares', 'target_team_id', 'source_team_id')
+            ->withPivot('line_number')
+            ->whereColumn('team_whatsapp_shares.shared_by', 'teams.user_id')
+            ->where(fn (Builder $query) => $query->where('teams.user_id', $this->user_id)->orWhereIn('teams.user_id', $members))
+            ->with(['settings' => fn ($query) => $query->whereIn('key', ['whatsapp_from', 'whatsapp_driver', 'whatsapp_service_url'])])
+            ->get()->filter(fn (self $source): bool => $source->shareableWhatsAppNumber() === $source->pivot->line_number);
+    }
 
     public function settings()
     {

@@ -96,6 +96,7 @@ use App\Http\Controllers\RegistrationBillingController;
 use App\Http\Controllers\ReviewController;
 use App\Http\Controllers\ServerController;
 use App\Http\Controllers\ServiceController;
+use App\Http\Controllers\SharedWhatsAppController;
 use App\Http\Controllers\SLAController;
 use App\Http\Controllers\SoftwareController;
 use App\Http\Controllers\StoreController;
@@ -428,6 +429,8 @@ Route::middleware(['auth'])->group(function ()
     Route::put('/team/{team}/settings/email-sender', [TeamSettingController::class, 'updateEmailSender'])->name('team-settings.update-email-sender');
     Route::post('/team/{team}/settings/chat/seed-default-assistant-prompts', [TeamSettingController::class, 'seedDefaultAssistantFlowPrompts'])->name('team-settings.chat.seed-default-assistant-prompts');
     Route::post('/team/{team}/settings/chat/site-assistant-prompt', [TeamSettingController::class, 'updateSiteAssistantPrompt'])->name('team-settings.chat.site-assistant-prompt');
+    Route::put('/team/{team}/settings/chat/whatsapp-shares/{target}/{number}', [SharedWhatsAppController::class, 'share'])->whereNumber(['target', 'number'])->name('team-settings.chat.whatsapp-share');
+    Route::delete('/team/{team}/settings/chat/whatsapp-shares/{target}', [SharedWhatsAppController::class, 'revoke'])->whereNumber('target')->name('team-settings.chat.whatsapp-revoke');
     Route::post('/team/{team}/settings/chat/vision-assistant', [TeamSettingController::class, 'updateVisionAssistant'])->name('team-settings.chat.vision-assistant');
     Route::post('/team/{team}/settings/chat/site-assistant-prompt/create', [TeamSettingController::class, 'storeSiteAssistantPrompt'])->name('team-settings.chat.site-assistant-prompt.store');
     Route::post('/team/{team}/test-smtp', [TeamSettingController::class, 'testSmtpConnection'])->name('team-settings.test-smtp');
@@ -736,6 +739,12 @@ Route::middleware(['auth'])->group(function ()
 
     // Chat
     Route::get('/chat', [ChatController::class, 'index'])->name('chat.index');
+    Route::prefix('chat/shared/{workspace}')->name('chat.shared.')->controller(SharedWhatsAppController::class)->group(function (): void
+    {
+        Route::get('{source}/{number}/status', 'status')->whereNumber(['source', 'number'])->name('status');
+        Route::get('{source}/{number}/{phone?}', 'show')->whereNumber(['source', 'number', 'phone'])->name('show');
+        Route::post('{source}/{number}/{phone}', 'reply')->whereNumber(['source', 'number', 'phone'])->name('reply');
+    });
     Route::get('/chat/whatsapp-status', [ChatController::class, 'whatsappStatus'])->name('chat.whatsapp-status');
     Route::post('/chat/schedule-message', [ChatController::class, 'scheduleMessage'])->name('chat.schedule-message');
     Route::patch('/chat/scheduled-message/{scheduledMessage}', [ChatController::class, 'updateScheduledMessage'])->name('chat.scheduled-message.update');

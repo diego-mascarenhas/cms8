@@ -122,18 +122,18 @@ class ChatController extends Controller
 
         $query = Conversation::where('channel', 'whatsapp');
 
-        if ($teamNumber !== null && $teamNumber !== '')
+        if (empty($teamNumber))
         {
-            $query->where(function ($q) use ($teamNumber)
-            {
-                $q->where('from', $teamNumber)
-                    ->orWhere('to', $teamNumber)
-                    ->orWhere('from', 'like', $teamNumber.':%')
-                    ->orWhere('to', 'like', $teamNumber.':%');
-            });
+            return $query->whereRaw('1 = 0');
         }
 
-        return $query;
+        return $query->where(function ($q) use ($teamNumber): void
+        {
+            $q->where('from', $teamNumber)
+                ->orWhere('to', $teamNumber)
+                ->orWhere('from', 'like', $teamNumber.':%')
+                ->orWhere('to', 'like', $teamNumber.':%');
+        });
     }
 
     /**
@@ -245,16 +245,6 @@ class ChatController extends Controller
         }
 
         return new LocalWhatsAppGateway($baseUrl, config('whatsapp.local.webhook_secret'), $team->id);
-    }
-
-    /**
-     * Filters WhatsApp sidebar rows using {@see ContactStatus} id via `crm_status`. Chats with no CRM contact ({@see findContactForTeamByChatPhone} null) match the Lead status filter. Legacy `crm_status=none` is treated as Lead.
-     *
-     * @return Collection<int, object>
-     */
-    private function getWhatsAppContacts(?Request $request = null): Collection
-    {
-        return $this->hydrateWhatsAppContacts($this->whatsAppConversationIndex($request));
     }
 
     /**
@@ -626,10 +616,16 @@ class ChatController extends Controller
         $usersByDigits = $this->usersByChatDigits(array_column($index, 'digits'));
 
         $contacts = collect();
-        $latestMessages = $this->latestWhatsAppMessagesByDigits($index, $query);
+        $local = array_filter($index, fn (array $row): bool => ! isset($row['shared_id']));
+        $latestMessages = $this->latestWhatsAppMessagesByDigits($local, $query);
+        $sharedIds = array_column($index, 'shared_id');
+        $sharedMessages = ! $sharedIds ? collect() : Conversation::query()->whereKey($sharedIds)
+            ->get(['id', 'from', 'to', 'direction', 'body', 'status', 'created_at'])->keyBy('id');
         foreach ($index as $entry)
         {
-            $lastMessage = $latestMessages[$entry['digits']] ?? null;
+            $lastMessage = isset($entry['shared_id'])
+                ? $sharedMessages->get($entry['shared_id'])
+                : ($latestMessages[$entry['digits']] ?? null);
             if (! $lastMessage)
             {
                 continue;
@@ -646,6 +642,13 @@ class ChatController extends Controller
             ];
 
             $userData = $usersByDigits[$entry['digits']] ?? null;
+            if (isset($entry['shared_id']))
+            {
+                $contact->shared_url = $entry['shared_url'];
+                $contact->shared_number = $entry['shared_number'];
+                $contact->shared_team_name = $entry['shared_team_name'];
+                $contact->source_id = $entry['source_id'];
+            }
             if ($userData)
             {
                 $contact->user_name = $userData->name;
@@ -807,10 +810,15 @@ class ChatController extends Controller
         foreach ($contacts as $contact)
         {
             $phone = (string) ($contact->from ?? '');
-            $url = $store->publicUrl($teamId, $phone);
+            $photoTeam = $contact->source_id ?? $teamId;
+            $url = $store->publicUrl($photoTeam, $phone);
+            if ($url === null && $photoTeam !== $teamId)
+            {
+                $url = $store->publicUrl($teamId, $phone);
+            }
             if ($url === null)
             {
-                if ($remaining > 0 && FetchWhatsAppProfilePhotoJob::dispatchForPhone($teamId, $phone))
+                if ($remaining > 0 && FetchWhatsAppProfilePhotoJob::dispatchForPhone($photoTeam, $phone))
                 {
                     $remaining--;
                 }
@@ -821,7 +829,7 @@ class ChatController extends Controller
             $contact->whatsapp_photo_url = $url;
             if (empty($contact->user_photo))
             {
-                $contact->user_photo = $store->relativePath($teamId, $phone);
+                $contact->user_photo = $store->relativePath($photoTeam, $phone);
             }
         }
     }
@@ -927,26 +935,77 @@ class ChatController extends Controller
         return $ids->map(fn ($id): int => (int) $id)->contains($categoryId);
     }
 
-    public function index()
+    private function sharedWhatsAppIndex(Request $request): array
     {
-        $viewAssistant = request('view') === 'assistant';
+        $user = auth()->user();
+        $workspace = $user?->currentTeam;
+        if (! $workspace?->canReadSharedWhatsApp($user))
+        {
+            return [];
+        }
+
+        $lines = $workspace->sharedWhatsAppLines()->keyBy('pivot.line_number');
+        if ($lines->isEmpty())
+        {
+            return [];
+        }
+
+        $numbers = $lines->pluck('pivot.line_number');
+        $addresses = Conversation::query()->where('channel', 'whatsapp')->whereNull('deleted_at')
+            ->where(function ($query) use ($numbers): void
+            {
+                $query->where(fn ($row) => $row->where('direction', 'inbound')->whereIn('to', $numbers))
+                    ->orWhere(fn ($row) => $row->where('direction', 'outbound')->whereIn('from', $numbers));
+            })
+            ->select('id', 'created_at')
+            ->selectRaw('CASE WHEN direction = ? AND status = ? THEN 1 ELSE 0 END AS unread', ['inbound', 'received'])
+            ->selectRaw('CASE WHEN direction = ? THEN "to" ELSE "from" END AS line, CASE WHEN direction = ? THEN "from" ELSE "to" END AS peer', ['inbound', 'inbound']);
+        $ranked = Conversation::query()->fromSub($addresses, 'addresses')
+            ->selectRaw('*, SUM(unread) OVER (PARTITION BY line, peer) AS unread_count, ROW_NUMBER() OVER (PARTITION BY line, peer ORDER BY created_at DESC, id DESC) AS message_rank');
+        $rows = Conversation::query()->fromSub($ranked, 'ranked')->where('message_rank', 1)->get();
+        $index = [];
+        foreach ($rows as $row)
+        {
+            $peer = (string) $row->peer;
+            if (! ctype_digit($peer))
+            {
+                continue;
+            }
+            $source = $lines->get($row->line);
+            $index[] = [
+                'digits' => $peer, 'phone' => $peer, 'crm' => null,
+                'last_at' => $row->created_at->getTimestamp(), 'unread' => (int) $row->unread_count,
+                'shared_id' => $row->id, 'shared_number' => $row->line, 'source_id' => $source->id,
+                'shared_team_name' => $source->name,
+                'shared_url' => route('chat.shared.show', [$workspace, $source, $row->line, $peer]),
+            ];
+        }
+
+        return $this->filterWhatsAppIndexByCrmRequest($index, $request, $workspace);
+    }
+
+    public function index(?array $sharedThread = null)
+    {
+        $viewAssistant = ! $sharedThread && request('view') === 'assistant';
         $assistantUserId = request()->integer('user_id', 0) ?: null;
-        $contacts = $this->getWhatsAppContacts(request());
+        $index = $this->whatsAppConversationIndex(request(), withCrm: false);
         $chatListPageSize = 20;
         $chatListHasMore = false;
         $teamForArchives = auth()->user()?->currentTeam;
         if ($teamForArchives)
         {
             $archivedPhones = app(WhatsAppChatArchiveService::class)->archivedPhoneSet((int) $teamForArchives->id);
-            $contacts = $contacts
-                ->reject(fn ($contact): bool => isset($archivedPhones[(string) ($contact->from ?? '')]))
-                ->values();
+            $index = array_filter($index, fn (array $row): bool => ! isset($archivedPhones[$row['digits']]));
+            $index = $this->filterWhatsAppIndexByCrmRequest(array_values($index), request(), $teamForArchives);
+            $index = $this->sortWhatsAppInboxIndex(array_merge($index, $this->sharedWhatsAppIndex(request())));
         }
-        $chatListHasMore = $contacts->count() > $chatListPageSize;
-        $contacts = $contacts->take($chatListPageSize)->values();
+        $chatListHasMore = count($index) > $chatListPageSize;
+        $page = array_slice($index, 0, $chatListPageSize);
+        $contacts = $teamForArchives ? $this->hydrateWhatsAppContacts($this->attachCrmToWhatsAppIndexPage($page, $teamForArchives->id)) : collect();
 
         // If a contact is selected, get their messages (normalize to digits so list dedupe and active state match)
         $selectedPhone = request('phone') ? preg_replace('/[^0-9]/', '', $this->normalizePhoneForList((string) request('phone'))) : null;
+        $selectedPhone = $sharedThread['phone'] ?? $selectedPhone;
         if ($selectedPhone !== null && $selectedPhone === '')
         {
             $selectedPhone = null;
@@ -965,7 +1024,11 @@ class ChatController extends Controller
         $selectedAssistantUser = null;
         $assistantClients = collect();
 
-        if ($viewAssistant && auth()->check())
+        if ($sharedThread)
+        {
+            $messages = $sharedThread['messages'];
+            $selectedUser = $this->getUserByPhone($selectedPhone);
+        } elseif ($viewAssistant && auth()->check())
         {
             $contextService = app(AgentConversationContextService::class);
             if ($assistantUserId && $this->canViewAssistantConversation($assistantUserId))
@@ -1147,9 +1210,9 @@ class ChatController extends Controller
             ? $this->resolveLeadContactStatusId()
             : null;
 
-        $whatsappSession = (! ($viewAssistant ?? false) && filled($selectedPhone))
+        $whatsappSession = $sharedThread['session'] ?? (! $viewAssistant && filled($selectedPhone)
             ? app(WhatsAppCustomerServiceWindow::class)->describe((string) $selectedPhone)
-            : ['open' => true, 'last_inbound_at' => null];
+            : ['open' => true, 'last_inbound_at' => null]);
 
         $chatMessageAvatars = ChatMessageAvatar::contextForChat(
             viewAssistant: (bool) $viewAssistant,
@@ -1160,7 +1223,14 @@ class ChatController extends Controller
             selectedPhone: $selectedPhone,
         );
 
-        return view('chat.index', compact('contacts', 'chatListHasMore', 'messages', 'selectedPhone', 'selectedUser', 'hasContact', 'selectedContact', 'users', 'viewAssistant', 'assistantMessages', 'assistantClients', 'selectedAssistantUser', 'clientRecipientPhone', 'assistantClientPhoneDisplay', 'assistantContactId', 'userChatAiToggleDefault', 'contactChatAiToggleDefault', 'whatsappDriver', 'whatsappStatus', 'teamWhatsAppNumber', 'teamWhatsAppNumberFormatted', 'teamWhatsAppIsConnected', 'qrImageUrl', 'assistantAutoRespond', 'assistantAutoRespondAdminsWhenOff', 'assistantChatStub', 'assistantKeywordIntentRouting', 'showAssistantConversations', 'showWhatsAppConversations', 'canManageChatTeamSidebarSettings', 'siteAssistantSelectedKey', 'siteAssistantPromptOptions', 'siteAssistantCatalog', 'assistantFlowPrompts', 'contactStatuses', 'leadContactStatusId', 'chatMessageAvatars', 'whatsappSession'));
+        if ($sharedThread && empty($chatMessageAvatars['contact']['photo_url']))
+        {
+            $store = app(WhatsAppProfilePhotoStore::class);
+            $chatMessageAvatars['contact']['photo_url'] = $store->publicUrl($sharedThread['source'], $selectedPhone)
+                ?? $store->publicUrl($sharedThread['workspace'], $selectedPhone);
+        }
+
+        return view('chat.index', compact('sharedThread', 'contacts', 'chatListHasMore', 'messages', 'selectedPhone', 'selectedUser', 'hasContact', 'selectedContact', 'users', 'viewAssistant', 'assistantMessages', 'assistantClients', 'selectedAssistantUser', 'clientRecipientPhone', 'assistantClientPhoneDisplay', 'assistantContactId', 'userChatAiToggleDefault', 'contactChatAiToggleDefault', 'whatsappDriver', 'whatsappStatus', 'teamWhatsAppNumber', 'teamWhatsAppNumberFormatted', 'teamWhatsAppIsConnected', 'qrImageUrl', 'assistantAutoRespond', 'assistantAutoRespondAdminsWhenOff', 'assistantChatStub', 'assistantKeywordIntentRouting', 'showAssistantConversations', 'showWhatsAppConversations', 'canManageChatTeamSidebarSettings', 'siteAssistantSelectedKey', 'siteAssistantPromptOptions', 'siteAssistantCatalog', 'assistantFlowPrompts', 'contactStatuses', 'leadContactStatusId', 'chatMessageAvatars', 'whatsappSession'));
     }
 
     /**
@@ -2125,6 +2195,10 @@ class ChatController extends Controller
             }
         }
 
+        if (! $wantArchived && ($request->routeIs('chat.list') || $request->boolean('include_shared')))
+        {
+            $index = $this->sortWhatsAppInboxIndex(array_merge($index, $this->sharedWhatsAppIndex($request)));
+        }
         $phoneQuery = preg_replace('/\D/', '', (string) $request->query('q', '')) ?? '';
         $listIndex = strlen($phoneQuery) >= 3
             ? $this->filterWhatsAppIndexByPhone($index, $phoneQuery)
@@ -2146,7 +2220,7 @@ class ChatController extends Controller
             $page,
             fn (array $row): bool => ($row['channel'] ?? 'whatsapp') === 'whatsapp',
         ));
-        $hydrated = $this->hydrateWhatsAppContacts($whatsAppPage)->keyBy(fn ($contact) => (string) $contact->from);
+        $hydrated = $this->hydrateWhatsAppContacts($whatsAppPage)->keyBy(fn ($contact) => $contact->shared_url ?? (string) $contact->from);
         $list = [];
         foreach ($page as $row)
         {
@@ -2157,7 +2231,7 @@ class ChatController extends Controller
                 continue;
             }
 
-            $c = $hydrated->get((string) $row['digits']);
+            $c = $hydrated->get($row['shared_url'] ?? (string) $row['digits']);
             if (! $c)
             {
                 continue;
@@ -2194,7 +2268,20 @@ class ChatController extends Controller
                 $item['sentiment'] = $c->sentiment;
             }
             $contactId = (int) ($c->contact_id ?? 0);
-            if ($contactId > 0 && isset($webByContact[$contactId]))
+            if (isset($c->shared_url))
+            {
+                if ($request->routeIs('chat.list'))
+                {
+                    $item['shared_url'] = $c->shared_url;
+                } else
+                {
+                    $item['shared_line'] = $team->id.'-'.$c->source_id.'-'.$c->shared_number;
+                    $item['shared_team_name'] = $c->shared_team_name;
+                    $item['assistant_toggle_available'] = false;
+                    $item['is_archived'] = false;
+                }
+                $item['shared_number'] = $c->shared_number;
+            } elseif ($contactId > 0 && isset($webByContact[$contactId]))
             {
                 $web = $webByContact[$contactId];
                 $whatsAppAt = isset($c->last_message_at) ? $c->last_message_at->getTimestamp() : 0;

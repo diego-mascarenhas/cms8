@@ -80,6 +80,10 @@
                 </div>
             @endif
 
+            @if ($settingsGroup === 'chat')
+                @include('team-settings.partials.whatsapp-sharing')
+            @endif
+
             <form id="formTeamSettings" method="POST" action="{{ route('team-settings.update', $team) }}">
                 @csrf
                 @method('PUT')
@@ -319,6 +323,20 @@
 @section('page-script')
     <script>
         $(function () {
+            $('#whatsapp-sharing [data-line-status]').each(function () {
+                const badge = $(this);
+                const unavailable = () => badge.text(@json(__('Estado no disponible')));
+                $.getJSON(badge.attr('data-line-status')).done(function (data) {
+                    if (typeof data.connected !== 'boolean') {
+                        unavailable();
+                        return;
+                    }
+                    badge.removeClass('bg-label-secondary')
+                        .addClass(data.connected ? 'bg-label-success' : 'bg-label-warning')
+                        .text(data.connected ? @json(__('Conectado')) : @json(__('Desconectado')));
+                }).fail(unavailable);
+            });
+
             $('#formTeamSettings select.select2, #site_assistant_prompt_key, #vision_assistant_prompt_key, #vision_assistant_funnel_id').each(function () {
                 var $el = $(this);
 

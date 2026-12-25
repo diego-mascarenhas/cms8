@@ -104,6 +104,7 @@ use App\Http\Controllers\ContactController as WebContactController;
 use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\InvoiceItemCategoryController;
 use App\Http\Controllers\ProspectSearchController;
+use App\Http\Controllers\SharedWhatsAppController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -877,6 +878,12 @@ Route::middleware('auth.api')->group(function ()
         ->where('sessionKey', '[A-Za-z0-9._-]{8,191}')
         ->name('api.chat.site-assistant-messages.identity');
     Route::get('chat/whatsapp-list', [ChatController::class, 'getChatList'])->name('api.chat.whatsapp-list');
+    Route::prefix('chat/shared/{workspace}/{source}/{number}/{phone}')
+        ->controller(SharedWhatsAppController::class)->group(function (): void
+        {
+            Route::get('/', 'show')->whereNumber(['workspace', 'source', 'number', 'phone'])->name('api.chat.shared.show');
+            Route::post('/', 'reply')->whereNumber(['workspace', 'source', 'number', 'phone'])->name('api.chat.shared.reply');
+        });
     Route::get('chat/whatsapp-unread', [ChatController::class, 'whatsAppUnread'])->name('api.chat.whatsapp-unread');
     Route::get('chat/whatsapp-messages/{phone}', [ChatController::class, 'getMessages'])
         ->where('phone', '[0-9]+')
