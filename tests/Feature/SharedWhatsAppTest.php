@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Automation;
 use App\Models\Contact;
 use App\Models\ContactStatus;
 use App\Models\Conversation;
@@ -9,6 +10,7 @@ use App\Models\Module;
 use App\Models\Prompt;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\AssistantAutomationRunner;
 use Database\Seeders\ContactStatusSeeder;
 use Database\Seeders\CountrySeeder;
 use Database\Seeders\LanguageSeeder;
@@ -36,6 +38,10 @@ class SharedWhatsAppTest extends TestCase
 
     private string $peer = '34600333444';
 
+    private string $mode = 'away';
+
+    private string $since = '2026-12-25T12:00:00.000Z';
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -56,15 +62,67 @@ class SharedWhatsAppTest extends TestCase
         }
         foreach ([$this->number => 'Personal history', '34600555666' => 'Company history'] as $to => $text)
         {
-            Conversation::query()->create(['channel' => 'whatsapp', 'from' => $this->peer, 'to' => (string) $to, 'body' => $text, 'direction' => 'inbound']);
+            Conversation::query()->create(['channel' => 'whatsapp', 'from' => $this->peer, 'to' => (string) $to, 'body' => $text, 'direction' => 'inbound',
+                'status' => 'received', 'metadata' => ['whatsapp_absence' => $this->source->id.':'.$this->since]]);
         }
     }
 
     private function share(): void
     {
+        Http::fake(['personal.test/status*availability=1' => fn () => Http::response([
+            'status' => 'connected', 'number' => $this->number, 'availability' => $this->mode, 'info_updated_at' => $this->since,
+        ])]);
         $this->owner->switchTeam($this->source);
         $this->actingAs($this->owner)->put(route('team-settings.chat.whatsapp-share', [$this->source, $this->workspace, $this->number]))
             ->assertRedirect(route('team-settings.edit', [$this->source, 'chat']));
+    }
+
+    public function test_only_current_absence_threads_are_visible_with_history_and_direct_access_expires(): void
+    {
+        $this->share();
+        foreach ([$this->peer, '34600777888'] as $from)
+        {
+            Conversation::query()->create(['channel' => 'whatsapp', 'direction' => 'inbound', 'from' => $from,
+                'to' => $this->number, 'body' => 'Earlier message', 'status' => 'read']);
+        }
+        $args = [$this->workspace, $this->source, $this->number];
+        $url = route('api.chat.shared.show', [...$args, $this->peer]);
+        \Laravel\Sanctum\Sanctum::actingAs($this->staff);
+        $this->getJson($url)->assertOk()->assertJsonCount(2, 'messages');
+        $this->getJson(route('api.chat.shared.show', [...$args, '34600777888']))->assertNotFound();
+        $list = route('api.chat.whatsapp-list', ['include_shared' => 1]);
+        $this->getJson($list)->assertJsonCount(2, 'contacts');
+        $this->since = '2026-12-25T13:00:00.000Z';
+        foreach (['away', 'unknown', 'available', 'prompt', 'funnel'] as $mode)
+        {
+            $this->mode = $mode;
+            $this->getJson($list)->assertJsonCount(1, 'contacts');
+            $this->getJson($url)->assertNotFound();
+            $this->postJson($url, ['message' => 'Blocked', 'client_message_id' => (string) \Illuminate\Support\Str::uuid()])->assertNotFound();
+        }
+    }
+
+    public function test_profile_routes_only_choose_unique_active_source_team_options(): void
+    {
+        $this->seed(ModuleSeeder::class);
+        $runner = app(AssistantAutomationRunner::class);
+        foreach ([$this->source, $this->workspace] as $team)
+        {
+            Prompt::withoutGlobalScope('team')->create([
+                'team_id' => $team->id, 'module_id' => Module::where('key', 'chat')->firstOrFail()->id,
+                'section_key' => 'sales'.$team->id, 'section_label' => 'Ventas', 'prompt_instruction' => 'Hello',
+                'is_active' => true, 'order' => 0,
+            ]);
+        }
+        $this->assertSame(['prompt_key' => 'chat:sales'.$this->source->id], $runner->whatsAppProfileRoute($this->source, ['prompt' => 'ventas']));
+        $attributes = ['team_id' => $this->source->id, 'name' => 'Alta', 'channels' => ['whatsapp' => true]];
+        Automation::factory()->funnel()->inactive()->create($attributes);
+        Automation::factory()->funnel()->create(['channels' => ['chat' => true]] + $attributes);
+        $this->assertSame([], $runner->whatsAppProfileRoute($this->source, ['funnel' => 'Alta']));
+        $flow = Automation::factory()->funnel()->create($attributes);
+        $this->assertSame(['automation_id' => $flow->id], $runner->whatsAppProfileRoute($this->source, ['funnel' => 'ALTA']));
+        Automation::factory()->funnel()->create($attributes);
+        $this->assertSame([], $runner->whatsAppProfileRoute($this->source, ['funnel' => 'Alta']));
     }
 
     public function test_receiving_admin_sees_shared_number_owner_and_live_status_until_revoked(): void
@@ -279,7 +337,8 @@ class SharedWhatsAppTest extends TestCase
         {
             Conversation::query()->create([
                 'channel' => 'whatsapp', 'direction' => 'inbound', 'from' => '3460077788'.$i,
-                'to' => $this->number, 'body' => 'Recent message',
+                'to' => $this->number, 'body' => 'Recent message', 'status' => 'received',
+                'metadata' => ['whatsapp_absence' => $this->source->id.':'.$this->since],
             ]);
         }
         $url = route('chat.shared.show', [$this->workspace, $this->source, $this->number, $this->peer]);
@@ -312,7 +371,7 @@ class SharedWhatsAppTest extends TestCase
         $args = [$this->workspace->id, $this->source->id, $this->number, $this->peer];
         $this->actingAs($this->staff)->post(route('chat.shared.reply', $args), ['message' => 'Blocked'])
             ->assertSessionHasErrors('message');
-        Http::assertSentCount(1);
+        Http::assertSentCount(2);
         $this->assertDatabaseMissing('conversations', ['body' => 'Blocked']);
     }
 

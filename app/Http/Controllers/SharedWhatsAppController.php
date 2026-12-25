@@ -46,10 +46,11 @@ class SharedWhatsAppController extends Controller
         return to_route('team-settings.edit', [$team, 'chat']);
     }
 
-    private function line(Team $team, int $source, string $number): Team
+    private function line(Team $team, int $source, string $number, ?string $phone = null): Team
     {
         $line = $team->sharedWhatsAppLines()->firstWhere('id', $source);
         abort_unless($line && $line->pivot->line_number === $number, 404);
+        abort_if($phone !== null && ! $line->sharedWhatsAppPeers()->containsStrict($phone), 404);
 
         return $line;
     }
@@ -85,7 +86,7 @@ class SharedWhatsAppController extends Controller
     public function show(int $workspace, int $source, string $number, ?string $phone = null): View|JsonResponse|RedirectResponse
     {
         $team = $this->workspace($workspace);
-        $line = $this->line($team, $source, $number);
+        $line = $this->line($team, $source, $number, $phone);
         if ($phone === null)
         {
             return to_route('chat.index');
@@ -154,7 +155,7 @@ class SharedWhatsAppController extends Controller
 
     public function updateAssistant(UpdateWhatsAppContactAssistantRequest $request, int $workspace, int $source, string $number, string $phone): JsonResponse
     {
-        $line = $this->line($this->workspace($workspace), $source, $number);
+        $line = $this->line($this->workspace($workspace), $source, $number, $phone);
         abort_unless($request->user()->canManageTeam($line), 403);
         abort_unless($request->validated('phone') === $phone, 422);
         abort_unless($this->messages($number, $phone)->exists(), 404);
@@ -178,7 +179,7 @@ class SharedWhatsAppController extends Controller
     public function reply(SharedWhatsAppReplyRequest $request, int $workspace, int $source, string $number, string $phone): RedirectResponse|JsonResponse
     {
         $team = $this->workspace($workspace);
-        $line = $this->line($team, $source, $number);
+        $line = $this->line($team, $source, $number, $phone);
         $thread = $this->messages($number, $phone);
         abort_unless($thread->exists(), 404);
 

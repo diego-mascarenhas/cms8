@@ -268,6 +268,38 @@ class LocalWhatsAppGateway implements WhatsAppGateway
 
     public function getConnectionStatus(): ?array
     {
+        return $this->readStatus(false);
+    }
+
+    /** @return array{absence?: string, prompt?: string, funnel?: string} */
+    public function profileDirective(string $number): array
+    {
+        if (! $this->teamId || $number === '')
+        {
+            return [];
+        }
+
+        $status = $this->readStatus(true);
+        if (($status['status'] ?? null) !== 'connected' || ($status['number'] ?? null) !== $number)
+        {
+            return [];
+        }
+
+        $mode = $status['availability'] ?? null;
+        $since = $status['info_updated_at'] ?? null;
+        if ($mode === 'away' && is_string($since) && preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/D', $since))
+        {
+            return ['absence' => $this->teamId.':'.$since];
+        }
+
+        $name = $status['route_name'] ?? null;
+
+        return in_array($mode, ['prompt', 'funnel'], true) && is_string($name) && trim($name) !== ''
+            ? [$mode => trim($name)] : [];
+    }
+
+    private function readStatus(bool $includeAvailability): ?array
+    {
         if (! $this->isConfigured())
         {
             return null;
@@ -275,7 +307,8 @@ class LocalWhatsAppGateway implements WhatsAppGateway
 
         try
         {
-            $response = Http::timeout(5)->get($this->statusUrl());
+            $response = Http::timeout($includeAvailability ? 3 : 5)
+                ->get($this->statusUrl().($includeAvailability ? '&availability=1' : ''));
         } catch (\Throwable)
         {
             return ['status' => 'unreachable'];
@@ -286,7 +319,9 @@ class LocalWhatsAppGateway implements WhatsAppGateway
             return ['status' => 'unreachable'];
         }
 
-        return $response->json();
+        $status = $response->json();
+
+        return is_array($status) ? $status : ['status' => 'unreachable'];
     }
 
     /**

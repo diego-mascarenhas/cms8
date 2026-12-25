@@ -946,17 +946,20 @@ class ChatController extends Controller
         }
 
         $lines = $workspace->sharedWhatsAppLines()->keyBy('pivot.line_number');
-        if ($lines->isEmpty())
+        $peers = $lines->map(fn (Team $source) => $source->sharedWhatsAppPeers())->filter->isNotEmpty();
+        if ($peers->isEmpty())
         {
             return [];
         }
 
-        $numbers = $lines->pluck('pivot.line_number');
         $addresses = Conversation::query()->where('channel', 'whatsapp')->whereNull('deleted_at')
-            ->where(function ($query) use ($numbers): void
+            ->where(function ($query) use ($peers): void
             {
-                $query->where(fn ($row) => $row->where('direction', 'inbound')->whereIn('to', $numbers))
-                    ->orWhere(fn ($row) => $row->where('direction', 'outbound')->whereIn('from', $numbers));
+                foreach ($peers as $number => $phones)
+                {
+                    $query->orWhere(fn ($row) => $row->where('direction', 'inbound')->where('to', (string) $number)->whereIn('from', $phones))
+                        ->orWhere(fn ($row) => $row->where('direction', 'outbound')->where('from', (string) $number)->whereIn('to', $phones));
+                }
             })
             ->select('id', 'created_at')
             ->selectRaw('CASE WHEN direction = ? AND status = ? THEN 1 ELSE 0 END AS unread', ['inbound', 'received'])

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\WhatsApp\LocalWhatsAppGateway;
 use App\Services\WhatsApp\WhatsAppCustomerServiceWindow;
 use App\Support\WhatsAppDriver;
 use App\Traits\HasEmailLimits;
@@ -100,9 +101,43 @@ class Team extends JetstreamTeam
             });
     }
 
+    public function hasActiveWhatsAppTarget(string $number): bool
+    {
+        return $this->shareableWhatsAppNumber() === $number
+            && $this->whatsappTargets()
+                ->wherePivot('line_number', $number)
+                ->wherePivot('shared_by', $this->user_id)
+                ->whereIn('teams.id', $this->eligibleWhatsAppTargets()->select('teams.id'))
+                ->exists();
+    }
+
     public function canReadSharedWhatsApp(User $user): bool
     {
         return $user->ownsTeam($this) || $this->users()->whereKey($user->id)->wherePivot('role', '!=', 'client')->exists();
+    }
+
+    /** @return Collection<int, string> */
+    public function sharedWhatsAppPeers(): Collection
+    {
+        $number = $this->pivot->line_number;
+        $gateway = new LocalWhatsAppGateway($this->getWhatsAppServiceBaseUrl(), config('whatsapp.local.webhook_secret'), $this->id);
+        $absence = $gateway->profileDirective($number)['absence'] ?? null;
+        if ($absence === null)
+        {
+            return collect();
+        }
+
+        $messages = Conversation::query()->where('channel', 'whatsapp')->where('direction', 'inbound')
+            ->where('to', $number)->whereNull('deleted_at')->where('status', '!=', 'deleted');
+        if ($messages->getConnection()->getDriverName() === 'pgsql')
+        {
+            $messages->whereRaw("(metadata::jsonb->>'whatsapp_absence') = ?", [$absence]);
+        } else
+        {
+            $messages->where('metadata->whatsapp_absence', $absence);
+        }
+
+        return $messages->distinct()->pluck('from');
     }
 
     public function sharedWhatsAppLines(): Collection

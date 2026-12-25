@@ -41,6 +41,31 @@ class AssistantAutomationRunner
             ->first();
     }
 
+    /** @return array{prompt_key?: string, automation_id?: int} */
+    public function whatsAppProfileRoute(Team $team, array $directive): array
+    {
+        if (isset($directive['prompt']))
+        {
+            $name = mb_strtolower($directive['prompt']);
+            $matches = collect(app(TeamSiteAssistantPromptService::class)->promptOptions($team))
+                ->filter(fn (array $option): bool => $option['audience'] === 'customer'
+                    && mb_strtolower(trim($option['section_label'])) === $name);
+
+            return $matches->count() === 1 ? ['prompt_key' => $matches->first()['key']] : [];
+        }
+        if (isset($directive['funnel']))
+        {
+            $name = mb_strtolower($directive['funnel']);
+            $matches = Automation::forTeam($team->id)->active()->funnels()->get()
+                ->filter(fn (Automation $flow): bool => $flow->allowsChannel(Automation::CHANNEL_WHATSAPP)
+                    && mb_strtolower(trim($flow->name)) === $name);
+
+            return $matches->count() === 1 ? ['automation_id' => $matches->first()->id] : [];
+        }
+
+        return [];
+    }
+
     public function findByPublicToken(string $token): ?Automation
     {
         $token = trim($token);

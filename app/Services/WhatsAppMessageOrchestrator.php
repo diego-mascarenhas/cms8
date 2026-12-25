@@ -926,8 +926,15 @@ class WhatsAppMessageOrchestrator implements WhatsAppGateway
             }
 
             $guard = $channel === 'whatsapp' && $resolvedInboundTeamId !== null ? app(WhatsAppAutoReplyGuard::class) : null;
+            $profile = $channel === 'whatsapp'
+                && $gateway instanceof LocalWhatsAppGateway
+                && $this->team !== null
+                && $resolvedInboundTeamId === $this->team->id
+                && $this->team->shareableWhatsAppNumber() === $cleanTo
+                ? $gateway->profileDirective($cleanTo) : [];
+            $sharedTeamHandoff = isset($profile['absence']) && $this->team->hasActiveWhatsAppTarget($cleanTo);
             $isMediaPlaceholderBody = preg_match('/^\s*\[(image|imagen|photo|foto|document|documento|video|sticker)\]\s*$/iu', (string) $body) === 1;
-            if ($channel === 'whatsapp' && $media === [] && $isMediaPlaceholderBody && ! $guard?->isDisabled($resolvedInboundTeamId, $cleanFrom))
+            if (! $sharedTeamHandoff && $channel === 'whatsapp' && $media === [] && $isMediaPlaceholderBody && ! $guard?->isDisabled($resolvedInboundTeamId, $cleanFrom))
             {
                 Log::warning('WhatsApp inbound media placeholder without retrievable media URL', [
                     'message_sid' => $messageSid,
@@ -966,8 +973,12 @@ class WhatsAppMessageOrchestrator implements WhatsAppGateway
                 'status' => 'received',
                 'direction' => 'inbound',
                 'media' => ! empty($media) ? $media : null,
-                'metadata' => $request->except(['_token']),
+                'metadata' => $request->except(['_token', 'whatsapp_absence']),
             ];
+            if ($sharedTeamHandoff)
+            {
+                $conversationPayload['metadata']['whatsapp_absence'] = $profile['absence'];
+            }
 
             if ($resolvedInboundTeamId !== null)
             {
@@ -1016,8 +1027,8 @@ class WhatsAppMessageOrchestrator implements WhatsAppGateway
                 return response()->json(['status' => 'success', 'conversation_id' => $conversation->id, 'duplicate' => true]);
             }
 
-            $skipAutoReply = $guard?->shouldSkipAutoReply($resolvedInboundTeamId, $conversation) ?? false;
-            if ($skipAutoReply && $media === [])
+            $skipAutoReply = $sharedTeamHandoff || ($guard?->shouldSkipAutoReply($resolvedInboundTeamId, $conversation) ?? false);
+            if ($skipAutoReply && ! $sharedTeamHandoff && $media === [])
             {
                 return response()->json([
                     'status' => 'success',
@@ -1128,7 +1139,7 @@ class WhatsAppMessageOrchestrator implements WhatsAppGateway
                     'status' => 'success',
                     'conversation_id' => $conversation->id,
                     'document_ingestion' => true,
-                    'auto_ai_skipped' => 'document_ingestion_pending',
+                    'auto_ai_skipped' => $sharedTeamHandoff ? 'shared_team_handoff' : 'document_ingestion_pending',
                 ]);
             }
 
@@ -1150,6 +1161,15 @@ class WhatsAppMessageOrchestrator implements WhatsAppGateway
                     $waProfileName = is_string($fallbackProfile) && $fallbackProfile !== '' ? $fallbackProfile : null;
                 }
                 app(UserResolverService::class)->linkPhoneToContactInTeam((int) $contactTeamId, $cleanFrom, $waProfileName);
+
+                if ($sharedTeamHandoff)
+                {
+                    return response()->json([
+                        'status' => 'success',
+                        'conversation_id' => $conversation->id,
+                        'auto_ai_skipped' => 'shared_team_handoff',
+                    ]);
+                }
 
                 $teamId = (int) $contactTeamId;
                 $sheetUser = app(UserResolverService::class)->resolveUserForConversation($cleanFrom, null, $teamId);
@@ -1454,9 +1474,15 @@ class WhatsAppMessageOrchestrator implements WhatsAppGateway
                     }
                     $flowAppendix = null;
                     $flowSession = null;
-                    if ($assistantTeamId !== null)
+                    $automationRunner = app(AssistantAutomationRunner::class);
+                    $profileRoute = $profile !== [] && $assistantTeamId === $this->team?->id && ! $asksAboutOwnAccount
+                        && ! app(AssistantToolIntentPromptService::class)->matchesFlowReset((string) $body)
+                        ? $automationRunner->whatsAppProfileRoute($this->team, $profile) : [];
+                    if (isset($profileRoute['prompt_key']))
                     {
-                        $automationRunner = app(\App\Services\AssistantAutomationRunner::class);
+                        $forcedFlowRoutingKey = $profileRoute['prompt_key'];
+                    } elseif ($assistantTeamId !== null)
+                    {
                         $automationSlug = $automationRunner->resolveSlugFromMessage(
                             (string) $body,
                             (int) $assistantTeamId,
@@ -1468,7 +1494,7 @@ class WhatsAppMessageOrchestrator implements WhatsAppGateway
                             (string) $body,
                             'wa:'.(string) $cleanFrom,
                             $automationSlug,
-                            null,
+                            $profileRoute['automation_id'] ?? null,
                             $forcedFlowRoutingKey,
                         );
                         if (! empty($flowContext['completed']))
