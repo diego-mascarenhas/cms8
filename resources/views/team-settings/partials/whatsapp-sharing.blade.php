@@ -1,6 +1,9 @@
 <div class="card mb-4" id="whatsapp-sharing">
     <div class="card-body">
-        <h5 class="mb-3"><i class="ti ti-brand-whatsapp me-2"></i>{{ __('Compartir WhatsApp con otros equipos') }}</h5>
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <h5 class="mb-0"><i class="ti ti-brand-whatsapp me-2"></i>{{ __('Compartir WhatsApp con otros equipos') }}</h5>
+            <a href="{{ route('help.chat-assistant') }}#whatsapp-sharing">{{ __('Shared WhatsApp lines') }} <i class="ti ti-help-circle ti-sm"></i></a>
+        </div>
         @if (auth()->user()->currentTeam?->is($team) && $team->canReadSharedWhatsApp(auth()->user()))
             <h6 class="mb-2">{{ __('Compartidos conmigo') }}</h6>
             @forelse ($team->sharedWhatsAppLines()->load('owner:id,name') as $source)
@@ -33,7 +36,7 @@
             @endphp
             @if ($number)
                 <p>{{ __('Línea de :team: +:number', ['team' => $team->name, 'number' => $number]) }}</p>
-                <p class="text-muted">{{ __('El personal del equipo que elijas podrá leer todo el historial guardado, incluidos los chats privados, y responder desde este número. Los clientes no tendrán acceso. El asistente seguirá siendo el de origen.') }}</p>
+                <p class="text-muted">{{ __('During a detected absence, authorized staff can read the full history of threads receiving new messages, including earlier private messages. Clients cannot access them. The phone still receives messages.') }}</p>
             @else
                 <p class="text-muted mb-0">{{ __('Para compartir, vinculá el WhatsApp de este equipo por QR en Mensajes.') }}</p>
             @endif

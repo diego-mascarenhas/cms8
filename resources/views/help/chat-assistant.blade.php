@@ -20,6 +20,36 @@
             <div class="card-body">
                 <div class="col-12">
                     <p class="lead">{{ __('In the Chat section you can talk to the assistant and, if configured, manage WhatsApp conversations.') }}</p>
+                    <nav class="d-flex flex-wrap gap-2">
+                        <a class="btn btn-sm btn-label-primary" href="#whatsapp-sharing">{{ __('Shared WhatsApp lines') }}</a>
+                        <a class="btn btn-sm btn-label-primary" href="#whatsapp-profile">{{ __('WhatsApp About') }}</a>
+                        <a class="btn btn-sm btn-label-primary" href="#whatsapp-blacklist">{{ __('WhatsApp blocklist') }}</a>
+                        <a class="btn btn-sm btn-label-primary" href="#site-assistant-prompt">{{ __('Site prompt (appointments and sales)') }}</a>
+                    </nav>
+
+                    <h6 class="mt-4" id="whatsapp-sharing">{{ __('Shared WhatsApp lines') }}</h6>
+                    <ol>
+                        <li>{{ __('As the line owner, switch to the source team. Link its number by QR in Messages. You do not need a personal team.') }}</li>
+                        <li>{{ __('Open Settings → Chat / Assistant → Share WhatsApp with other teams. Under Sharing with, check the number and select the destination team. You must own that team or belong to it as a non-client member.') }}</li>
+                        <li>{{ __('Switch to the destination team and check Shared with me. Connected means the line is online, not that its owner is away.') }}</li>
+                        <li>{{ __('In Messages, check the team name before replying. Replies use the original number and record who answered. Only managers of the source team can change its contact prompt.') }}</li>
+                        <li>{{ __('To revoke access, select Stop sharing in the source team. If the linked number changes, remove the inactive permission and authorize the new number.') }}</li>
+                    </ol>
+                    <p class="alert alert-warning">{{ __('During a detected absence, authorized staff can read the full history of threads receiving new messages, including earlier private messages. Clients cannot access them. The phone still receives messages.') }}</p>
+
+                    <h6 class="mt-4" id="whatsapp-profile">{{ __('WhatsApp About') }}</h6>
+                    <p>{{ __('Experimental for QR lines. On the phone open WhatsApp → Settings → Profile → About. Save one option below. This is not a Status post. Contacts may see the text; do not include private information.') }}</p>
+                    <ul>
+                        <li><code>Ausente</code> — {{ __('With an authorized team, pause automatic replies and share only conversations receiving messages during this absence.') }}</li>
+                        <li><code>Disponible</code> — {{ __('End shared access. Empty or unreadable About text also keeps chats private. Normal assistant settings apply.') }}</li>
+                        <li><code>Prompt: Ventas</code> — {{ __('Use an active customer prompt from the source team without sharing the chat.') }}</li>
+                        <li><code>Embudo: Presupuestos</code> — {{ __('Use an active WhatsApp funnel from the source team without sharing the chat.') }}</li>
+                    </ul>
+                    <p>{{ __('Replace the example name with a unique name. A missing or ambiguous name does not select an automation. These commands do not enable a disabled assistant.') }}</p>
+                    <p>{{ __('Test with a non-private line: set Ausente, wait a few seconds, then send a new message from another phone. Check the destination inbox. Set Disponible and refresh to confirm access ends. If WhatsApp does not return the About text or its timestamp, handoff is unavailable.') }}</p>
+
+                    <h6 class="mt-4" id="whatsapp-blacklist">{{ __('WhatsApp blocklist') }}</h6>
+                    <p>{{ __('In the source team, open Settings → Chat / Assistant → WhatsApp blocklist. Enter one number per line with its country code and save. Remove it and save to unblock. This ignores incoming messages in the system, not on the phone. To silence only AI, choose No assistant in that chat.') }}</p>
 
                     <h6 class="mt-4">{{ __('Assistant view') }}</h6>
                     <p>{{ __('When you open the assistant chat (without selecting a specific client), the conversation is unified: the messages you see are the same as those in the terminal session.') }}</p>
