@@ -118,10 +118,18 @@ class ServerFormTest extends TestCase
 
         $response->assertOk();
         $response->assertSee('Nombre', false);
+        $response->assertSee('Forge', false);
         $response->assertSee('Dirección IP', false);
-        $response->assertSee('Usuario', false);
+        $response->assertDontSee('Usuario', false);
         $response->assertSee('Estado', false);
         $response->assertSee('Acciones', false);
+
+        $server = Server::withoutGlobalScopes()->where('name', 'Huginn')->firstOrFail();
+        $this->actingAs($user)
+            ->getJson(route('server.index', ['draw' => 1]), ['X-Requested-With' => 'XMLHttpRequest'])
+            ->assertOk()
+            ->assertSee('server\/'.$server->id, false)
+            ->assertSee('Huginn', false);
     }
 
     public function test_server_show_page_is_spanish_and_hides_operating_system(): void

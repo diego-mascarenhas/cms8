@@ -17,12 +17,32 @@ class ServerDataTable extends DataTable
         return (new EloquentDataTable($query))
             ->addColumn('action', function ($server)
             {
-                return view('server.action', ['id' => $server->id])->render();
+                return view('server.action', compact('server'))->render();
             })
             ->setRowId('id')
             ->editColumn('name', function ($server)
             {
-                return DataTableFormatter::showLink($server, 'server.show', $server->name, 'view', [$server->id]);
+                $name = DataTableFormatter::link(route('server.show', $server->id), $server->name);
+                $type = Server::forgeTypeName(is_string($server->data['type'] ?? null) ? $server->data['type'] : null);
+                if ($type === '')
+                {
+                    return $name;
+                }
+
+                return $name.'<small class="d-block text-muted">'.e($type).'</small>';
+            })
+            ->addColumn('forge', function ($server)
+            {
+                if ($server->provider !== 'forge' || ! $server->external_id)
+                {
+                    return '';
+                }
+
+                return '<span class="badge bg-label-secondary">Forge</span>';
+            })
+            ->editColumn('ip', function ($server)
+            {
+                return '<div class="text-end">'.e($server->ip).'</div>';
             })
             ->editColumn('status_id', function ($server)
             {
@@ -31,12 +51,36 @@ class ServerDataTable extends DataTable
 
                 return '<div class="text-center"><span class="badge bg-label-'.$statusClass.'">'.$statusText.'</span></div>';
             })
-            ->rawColumns(['name', 'status_id', 'action']);
+            ->addColumn('alerts', function ($server)
+            {
+                $alerts = $server->forgeAlertLabels();
+                if ($alerts === [])
+                {
+                    return '';
+                }
+
+                return '<span class="badge bg-label-danger">'.e(implode(', ', $alerts)).'</span>';
+            })
+            ->rawColumns(['name', 'forge', 'ip', 'status_id', 'alerts', 'action']);
     }
 
     public function query(): QueryBuilder
     {
-        return Server::query();
+        $user = auth()->user();
+        $query = Server::withoutGlobalScope('team')
+            ->select(['id', 'name', 'ip', 'server_url', 'status_id', 'provider', 'external_id', 'data']);
+
+        return $query->where(function (QueryBuilder $visible) use ($user): void
+        {
+            $visible->whereNotNull('team_id')->where('team_id', $user->currentTeam?->id);
+            if ($user->hasRole('root'))
+            {
+                $visible->orWhere(function (QueryBuilder $global): void
+                {
+                    $global->whereNull('team_id')->where('provider', 'forge')->whereNotNull('external_id');
+                });
+            }
+        });
     }
 
     public function html(): HtmlBuilder
@@ -60,15 +104,16 @@ class ServerDataTable extends DataTable
         return [
             Column::make('id')->hidden(),
             Column::make('name')->title('Nombre'),
-            Column::make('ip')->title('Dirección IP'),
+            Column::computed('forge')->title('Forge')->addClass('text-center'),
+            Column::make('ip')->title('Dirección IP')->addClass('text-end'),
             Column::make('server_url')->title('URL'),
-            Column::make('username')->title('Usuario'),
             Column::make('status_id')->title('Estado')->addClass('text-center'),
+            Column::computed('alerts')->title('Alertas')->addClass('text-center'),
             Column::computed('action')
                 ->title('Acciones')
                 ->exportable(false)
                 ->printable(false)
-                ->width(60)
+                ->width(90)
                 ->addClass('text-center'),
         ];
     }

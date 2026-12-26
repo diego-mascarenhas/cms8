@@ -96,6 +96,7 @@ use App\Http\Controllers\RegistrationBillingController;
 use App\Http\Controllers\ReviewController;
 use App\Http\Controllers\ServerController;
 use App\Http\Controllers\ServiceController;
+use App\Http\Controllers\SharedWhatsAppController;
 use App\Http\Controllers\SLAController;
 use App\Http\Controllers\SoftwareController;
 use App\Http\Controllers\StoreController;
@@ -428,6 +429,8 @@ Route::middleware(['auth'])->group(function ()
     Route::put('/team/{team}/settings/email-sender', [TeamSettingController::class, 'updateEmailSender'])->name('team-settings.update-email-sender');
     Route::post('/team/{team}/settings/chat/seed-default-assistant-prompts', [TeamSettingController::class, 'seedDefaultAssistantFlowPrompts'])->name('team-settings.chat.seed-default-assistant-prompts');
     Route::post('/team/{team}/settings/chat/site-assistant-prompt', [TeamSettingController::class, 'updateSiteAssistantPrompt'])->name('team-settings.chat.site-assistant-prompt');
+    Route::put('/team/{team}/settings/chat/whatsapp-shares/{target}/{number}', [SharedWhatsAppController::class, 'share'])->whereNumber(['target', 'number'])->name('team-settings.chat.whatsapp-share');
+    Route::delete('/team/{team}/settings/chat/whatsapp-shares/{target}', [SharedWhatsAppController::class, 'revoke'])->whereNumber('target')->name('team-settings.chat.whatsapp-revoke');
     Route::post('/team/{team}/settings/chat/vision-assistant', [TeamSettingController::class, 'updateVisionAssistant'])->name('team-settings.chat.vision-assistant');
     Route::post('/team/{team}/settings/chat/site-assistant-prompt/create', [TeamSettingController::class, 'storeSiteAssistantPrompt'])->name('team-settings.chat.site-assistant-prompt.store');
     Route::post('/team/{team}/test-smtp', [TeamSettingController::class, 'testSmtpConnection'])->name('team-settings.test-smtp');
@@ -736,6 +739,13 @@ Route::middleware(['auth'])->group(function ()
 
     // Chat
     Route::get('/chat', [ChatController::class, 'index'])->name('chat.index');
+    Route::prefix('chat/shared/{workspace}')->name('chat.shared.')->controller(SharedWhatsAppController::class)->group(function (): void
+    {
+        Route::get('{source}/{number}/status', 'status')->whereNumber(['source', 'number'])->name('status');
+        Route::get('{source}/{number}/{phone?}', 'show')->whereNumber(['source', 'number', 'phone'])->name('show');
+        Route::post('{source}/{number}/{phone}', 'reply')->whereNumber(['source', 'number', 'phone'])->name('reply');
+        Route::patch('{source}/{number}/{phone}/assistant', 'updateAssistant')->whereNumber(['workspace', 'source', 'number', 'phone'])->name('assistant');
+    });
     Route::get('/chat/whatsapp-status', [ChatController::class, 'whatsappStatus'])->name('chat.whatsapp-status');
     Route::post('/chat/schedule-message', [ChatController::class, 'scheduleMessage'])->name('chat.schedule-message');
     Route::patch('/chat/scheduled-message/{scheduledMessage}', [ChatController::class, 'updateScheduledMessage'])->name('chat.scheduled-message.update');
@@ -746,6 +756,7 @@ Route::middleware(['auth'])->group(function ()
     Route::post('/chat/whatsapp-disconnect', [ChatController::class, 'whatsappDisconnect'])->name('chat.whatsapp-disconnect');
     Route::post('/chat/link-current-number', [ChatController::class, 'linkCurrentNumberFromService'])->name('chat.link-current-number');
     Route::get('/chat/messages/{phone}', [ChatController::class, 'getMessages'])->name('chat.messages');
+    Route::patch('/chat/whatsapp-contact-assistant', [ChatController::class, 'updateWhatsAppContactAssistant'])->name('chat.whatsapp-contact-assistant');
     Route::get('/chat/list', [ChatController::class, 'getChatList'])->name('chat.list');
     Route::post('/chat/send', [ChatController::class, 'sendMessage'])->name('chat.send');
     Route::get('/chat/assistant-history', [ChatController::class, 'assistantHistory'])->name('chat.assistant-history');
@@ -1167,6 +1178,12 @@ Route::middleware(['auth'])->group(function ()
     Route::post('/domain/{domain}/mx-records', [DomainController::class, 'updateMxRecords'])->name('domain.mx-records');
 
     // Servers
+    Route::post('server/sync-forge', [ServerController::class, 'syncForge'])->name('server.sync-forge');
+    Route::post('server/{id}/reboot', [ServerController::class, 'reboot'])->whereNumber('id')
+        ->middleware('throttle:3,1,forge-reboot')->name('server.reboot');
+    Route::post('server/{id}/php/{phpVersion}/update', [ServerController::class, 'updatePhp'])
+        ->whereNumber('id')->whereNumber('phpVersion')
+        ->middleware('throttle:3,1,forge-php-update')->name('server.php-update');
     Route::resource('server', ServerController::class);
     Route::post('/server/{server}/test-connection', [ServerController::class, 'testConnection'])->name('server.testConnection');
     Route::get('/server/{server}/plans', [ServerController::class, 'plans'])->name('server.plans');

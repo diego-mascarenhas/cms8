@@ -80,11 +80,39 @@
                 </div>
             @endif
 
+            @if ($settingsGroup === 'chat')
+                @include('team-settings.partials.whatsapp-sharing')
+            @endif
+
             <form id="formTeamSettings" method="POST" action="{{ route('team-settings.update', $team) }}">
                 @csrf
                 @method('PUT')
 
                 @foreach ($settings as $groupKey => $group)
+                    @if ($groupKey === 'chat' && isset($group['settings']['assistant_whatsapp_blacklist_numbers']))
+                        <div class="card mb-4" id="whatsapp-blacklist">
+                            <div class="card-body">
+                                <h5 class="mb-2">
+                                    <i class="ti ti-ban me-2"></i>{{ __('Lista negra de WhatsApp') }}
+                                </h5>
+                                <p class="text-muted mb-3">
+                                    {{ __('Este equipo ignora los mensajes entrantes de estos números. Las líneas compartidas por otros equipos conservan sus propias listas.') }}
+                                </p>
+                                <label for="assistant_whatsapp_blacklist_numbers" class="form-label">{{ __('Números bloqueados') }}</label>
+                                <textarea id="assistant_whatsapp_blacklist_numbers" name="chat[assistant_whatsapp_blacklist_numbers]"
+                                    class="form-control @error('chat.assistant_whatsapp_blacklist_numbers') is-invalid @enderror"
+                                    rows="3" maxlength="5000" placeholder="+34 600 000 000" aria-describedby="whatsapp-blacklist-help"
+                                >{{ old('chat.assistant_whatsapp_blacklist_numbers', $group['settings']['assistant_whatsapp_blacklist_numbers']['value']) }}</textarea>
+                                @error('chat.assistant_whatsapp_blacklist_numbers')
+                                    <div class="invalid-feedback">{{ $message }}</div>
+                                @enderror
+                                <div id="whatsapp-blacklist-help" class="form-text">
+                                    {{ __('Incluí el prefijo internacional. Escribí un número por línea o separalos con coma o punto y coma. Para desbloquear un número, borralo y guardá los cambios.') }}
+                                </div>
+                                <button type="submit" class="btn btn-primary mt-3">{{ __('Save Changes') }}</button>
+                            </div>
+                        </div>
+                    @endif
                     <div class="card mb-4">
                         <h5 class="card-header d-flex align-items-center">
                             <i class="{{ $group['icon'] ?? 'ti ti-settings' }} me-2"></i>
@@ -93,6 +121,9 @@
                         <div class="card-body">
                             @php
                                 $visibleSettings = $group['settings'];
+                                if ($groupKey === 'chat') {
+                                    unset($visibleSettings['assistant_whatsapp_blacklist_numbers']);
+                                }
                                 if ($groupKey === 'email') {
                                     $visibleSettings = array_filter(
                                         $group['settings'],
@@ -319,6 +350,20 @@
 @section('page-script')
     <script>
         $(function () {
+            $('#whatsapp-sharing [data-line-status]').each(function () {
+                const badge = $(this);
+                const unavailable = () => badge.text(@json(__('Estado no disponible')));
+                $.getJSON(badge.attr('data-line-status')).done(function (data) {
+                    if (typeof data.connected !== 'boolean') {
+                        unavailable();
+                        return;
+                    }
+                    badge.removeClass('bg-label-secondary')
+                        .addClass(data.connected ? 'bg-label-success' : 'bg-label-warning')
+                        .text(data.connected ? @json(__('Conectado')) : @json(__('Desconectado')));
+                }).fail(unavailable);
+            });
+
             $('#formTeamSettings select.select2, #site_assistant_prompt_key, #vision_assistant_prompt_key, #vision_assistant_funnel_id').each(function () {
                 var $el = $(this);
 

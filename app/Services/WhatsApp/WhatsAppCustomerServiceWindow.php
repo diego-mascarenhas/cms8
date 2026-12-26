@@ -13,19 +13,19 @@ class WhatsAppCustomerServiceWindow
 
     public const REQUEST_ATTRIBUTE = 'whatsapp_accept_closed_window';
 
-    public function isOpen(string $customerPhone): bool
+    public function isOpen(string $customerPhone, ?string $line = null): bool
     {
         if (! $this->enabled())
         {
             return true;
         }
 
-        $lastInboundAt = $this->lastInboundAt($customerPhone);
+        $lastInboundAt = $this->lastInboundAt($customerPhone, $line);
 
         return $lastInboundAt !== null && $lastInboundAt->gt($this->closesAfter());
     }
 
-    public function lastInboundAt(string $customerPhone): ?Carbon
+    public function lastInboundAt(string $customerPhone, ?string $line = null): ?Carbon
     {
         $candidates = $this->candidatePhones($customerPhone);
         if ($candidates === [])
@@ -36,6 +36,7 @@ class WhatsAppCustomerServiceWindow
         $createdAt = Conversation::query()
             ->whatsapp()
             ->inbound()
+            ->when($line !== null, fn ($query) => $query->where('to', $line))
             ->where(function ($query) use ($candidates)
             {
                 $query->whereIn('from', $candidates);

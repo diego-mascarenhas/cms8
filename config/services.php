@@ -14,6 +14,13 @@ return [
     |
     */
 
+    'forge' => [
+        'token' => env('FORGE_API_TOKEN'),
+        'organization' => env('FORGE_ORGANIZATION'),
+        'ssh_user' => env('FORGE_SSH_USER', 'forge'),
+        'ssh_key' => env('FORGE_SSH_KEY'),
+    ],
+
     'stripe' => [
         'key' => env('STRIPE_KEY'),
         'secret' => env('STRIPE_SECRET'),

@@ -8,7 +8,9 @@ use App\Enums\ServerStatus;
 use App\Models\Server;
 use App\Services\ControlPanel\ControlPanelManager;
 use App\Services\ControlPanel\CpanelConnector;
+use App\Services\ForgeInventory;
 use App\Services\WHMService;
+use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -30,6 +32,53 @@ class ServerController extends Controller
     public function index(ServerDataTable $dataTable)
     {
         return $dataTable->render('server.index');
+    }
+
+    public function syncForge(ForgeInventory $inventory): RedirectResponse
+    {
+        abort_unless(auth()->user()->hasRole('root'), 403);
+
+        try
+        {
+            return to_route('server.index')->with('success', 'Servidores sincronizados: '.$inventory->sync());
+        } catch (DomainException $exception)
+        {
+            return to_route('server.index')->with('error', $exception->getMessage());
+        }
+    }
+
+    public function reboot(ForgeInventory $inventory, int $id): RedirectResponse
+    {
+        abort_unless(auth()->user()->hasRole('root'), 403);
+        $server = Server::withoutGlobalScope('team')->whereNull('team_id')
+            ->where('provider', 'forge')->whereNotNull('external_id')->findOrFail($id);
+
+        try
+        {
+            $inventory->reboot($server);
+
+            return back()->with('success', 'Forge aceptó el reinicio de '.$server->name.'.');
+        } catch (DomainException $exception)
+        {
+            return back()->with('error', $exception->getMessage());
+        }
+    }
+
+    public function updatePhp(ForgeInventory $inventory, int $id, int $phpVersion): RedirectResponse
+    {
+        abort_unless(auth()->user()->hasRole('root'), 403);
+        $server = Server::withoutGlobalScope('team')->whereNull('team_id')
+            ->where('provider', 'forge')->whereNotNull('external_id')->findOrFail($id);
+
+        try
+        {
+            $version = $inventory->updatePhp($server, (string) $phpVersion);
+
+            return back()->with('success', 'Forge aceptó la actualización de PHP '.$version.' en '.$server->name.'.');
+        } catch (DomainException $exception)
+        {
+            return back()->with('error', $exception->getMessage());
+        }
     }
 
     public function create(): View
@@ -67,8 +116,39 @@ class ServerController extends Controller
             ->with('success', 'Server created successfully.');
     }
 
-    public function show(Server $server, ServerCpanelDomainDataTable $domainDataTable): View|JsonResponse
+    public function show(Server $server, ServerCpanelDomainDataTable $domainDataTable, ForgeInventory $inventory): View|JsonResponse
     {
+        if ($server->provider === 'forge' && $server->external_id)
+        {
+            abort_unless(auth()->user()->hasRole('root'), 404);
+
+            try
+            {
+                $detail = $inventory->details($server);
+                $type = $detail['attributes']['type'] ?? null;
+                $server->update(['data' => [
+                    'monitors' => $detail['monitors'],
+                    'type' => is_string($type) && filled($type) ? $type : ($server->data['type'] ?? null),
+                    'ssh_port' => is_numeric($detail['attributes']['ssh_port'] ?? null) ? (int) $detail['attributes']['ssh_port'] : ($server->data['ssh_port'] ?? 22),
+                    'reboot_required' => $detail['reboot_required'],
+                    'php_updates' => $detail['php_updates'],
+                ]]);
+
+                return view('server.forge-show', [
+                    'server' => $server,
+                    'detail' => $detail,
+                    'forgeError' => null,
+                ]);
+            } catch (DomainException $exception)
+            {
+                return view('server.forge-show', [
+                    'server' => $server,
+                    'detail' => ['attributes' => [], 'sites' => [], 'monitors' => [], 'queues' => [], 'schedulers' => [], 'backups' => [], 'php_versions' => [], 'php_updates' => [], 'reboot_required' => null],
+                    'forgeError' => $exception->getMessage(),
+                ]);
+            }
+        }
+
         $activeDomains = $server->domains()->where('suspended', false)->count();
         $suspendedDomains = $server->domains()->where('suspended', true)->count();
 

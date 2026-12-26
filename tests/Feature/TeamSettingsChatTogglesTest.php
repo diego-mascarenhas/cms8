@@ -108,5 +108,18 @@ class TeamSettingsChatTogglesTest extends TestCase
 
         $team->refresh();
         $this->assertSame($blacklist, (string) $team->getSetting('assistant_whatsapp_blacklist_numbers', ''));
+
+        $other = Team::factory()->create(['user_id' => $user->id]);
+        $other->setSetting('assistant_whatsapp_blacklist_numbers', '34622222222');
+        $response = $this->get(route('team-settings.edit', [$team, 'chat']))->assertOk()
+            ->assertSeeInOrder(['id="whatsapp-sharing"', 'id="formTeamSettings"', 'id="whatsapp-blacklist"', 'name="chat[assistant_whatsapp_blacklist_numbers]"', $blacklist, 'id="whatsapp_driver"'], false)
+            ->assertDontSee('34622222222');
+        $this->assertSame(1, substr_count($response->getContent(), 'name="chat[assistant_whatsapp_blacklist_numbers]"'));
+
+        $this->put(route('team-settings.update', $team), [
+            'chat' => ['assistant_auto_respond' => '1', 'assistant_whatsapp_blacklist_numbers' => ''],
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('', (string) $team->refresh()->getSetting('assistant_whatsapp_blacklist_numbers', ''));
+        $this->assertSame('34622222222', $other->refresh()->getSetting('assistant_whatsapp_blacklist_numbers'));
     }
 }

@@ -17,9 +17,19 @@ class Server extends Model
     {
         static::addGlobalScope('team', function (Builder $builder)
         {
-            if (auth()->check() && auth()->user()->currentTeam)
+            if ($user = auth()->user())
             {
-                $builder->where('team_id', auth()->user()->currentTeam->id);
+                $builder->where(function (Builder $visible) use ($user): void
+                {
+                    $visible->whereNotNull('team_id')->where('team_id', $user->currentTeam?->id);
+                    if ($user->hasRole('root'))
+                    {
+                        $visible->orWhere(function (Builder $global): void
+                        {
+                            $global->whereNull('team_id')->where('provider', 'forge')->whereNotNull('external_id');
+                        });
+                    }
+                });
             }
         });
     }
@@ -33,6 +43,8 @@ class Server extends Model
         'control_panel',
         'encrypted_token',
         'team_id',
+        'provider',
+        'external_id',
         'success',
         'status_id',
         'data',
@@ -43,6 +55,51 @@ class Server extends Model
         'status_id' => ServerStatus::class,
         'data' => 'array',
     ];
+
+    /**
+     * @return list<string>
+     */
+    public function forgeAlertLabels(): array
+    {
+        $alerts = collect($this->data['monitors'] ?? [])
+            ->filter(fn ($monitor): bool => ($monitor['state'] ?? null) === 'ALERT')
+            ->map(fn ($monitor): string => match ($monitor['type'] ?? '')
+            {
+                'cpu_load' => 'CPU',
+                'used_memory' => 'Memoria',
+                'free_memory' => 'Memoria libre',
+                'disk' => 'Disco',
+                default => (string) ($monitor['type'] ?? 'Alerta'),
+            });
+
+        if (($this->data['reboot_required'] ?? false) === true)
+        {
+            $alerts->push('Reinicio');
+        }
+
+        foreach ($this->data['php_updates'] ?? [] as $update)
+        {
+            $version = is_array($update) ? ($update['version'] ?? null) : null;
+            $alerts->push(is_string($version) && $version !== '' ? 'PHP '.$version : 'PHP');
+        }
+
+        return $alerts->unique()->values()->all();
+    }
+
+    public static function forgeTypeName(?string $type): string
+    {
+        return match ($type)
+        {
+            'app' => 'Aplicación',
+            'web' => 'Web',
+            'loadbalancer' => 'Balanceador',
+            'database' => 'Base de datos',
+            'cache' => 'Caché',
+            'worker' => 'Worker',
+            'meilisearch' => 'Meilisearch',
+            default => filled($type) ? $type : '',
+        };
+    }
 
     public static function normalizeHostname(?string $value): ?string
     {

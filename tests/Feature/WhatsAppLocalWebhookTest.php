@@ -64,6 +64,43 @@ class WhatsAppLocalWebhookTest extends TestCase
         $response->assertStatus(401);
     }
 
+    public function test_away_profile_leaves_the_message_for_an_authorized_shared_team_without_auto_reply(): void
+    {
+        $team = Team::factory()->create();
+        $team->setSetting('whatsapp_from', '34600000001');
+        $team->setSetting('assistant_auto_respond', '1');
+        $target = Team::factory()->create(['user_id' => $team->user_id]);
+        $team->whatsappTargets()->attach($target, ['shared_by' => $team->user_id, 'line_number' => '34600000001']);
+        Http::fake([
+            'localhost:3000/status*' => Http::sequence()
+                ->push(['status' => 'connected', 'number' => '34600000001', 'availability' => 'away', 'info_updated_at' => '2026-12-25T12:00:00.000Z'])
+                ->push(['status' => 'connected', 'number' => '34600000001', 'availability' => 'available'])
+                ->push(['status' => 'connected', 'number' => '34600000002', 'availability' => 'away'])
+                ->push(['status' => 'connected', 'number' => '34600000001', 'availability' => 'unknown'])
+                ->push(['status' => 'connected', 'number' => '34600000001', 'availability' => 'away', 'info_updated_at' => '2026-12-25T12:00:00.000Z']),
+            'localhost:3000/*' => Http::response(['success' => true]),
+        ]);
+        $payload = ['team_id' => $team->id, 'from' => '34600000000', 'to' => '34600000001', 'body' => 'Hola'];
+        $this->postJson(route('webhook.whatsapp-local'), $payload + ['id' => 'away'])
+            ->assertOk()->assertJsonPath('auto_ai_skipped', 'shared_team_handoff');
+        $this->assertDatabaseHas('conversations', ['message_sid' => 'away', 'status' => 'received', 'direction' => 'inbound']);
+        $this->assertSame($team->id.':2026-12-25T12:00:00.000Z', Conversation::where('message_sid', 'away')->firstOrFail()->metadata['whatsapp_absence']);
+        Http::assertNotSent(fn ($request): bool => str_contains($request->url(), '/send-message'));
+        $this->assertTrue($target->sharedWhatsAppLines()->contains($team));
+
+        $team->setSetting('assistant_auto_respond', '0');
+        foreach (['available', 'wrong-line', 'unknown', 'revoked'] as $id)
+        {
+            if ($id === 'revoked')
+            {
+                $team->whatsappTargets()->detach($target);
+            }
+            $this->postJson(route('webhook.whatsapp-local'), $payload + ['id' => $id])
+                ->assertOk()->assertJsonMissing(['auto_ai_skipped' => 'shared_team_handoff']);
+        }
+        $this->assertCount(5, Http::recorded(fn ($request): bool => str_contains($request->url(), 'availability=1')));
+    }
+
     public function test_webhook_accepts_valid_payload_and_creates_conversation(): void
     {
         $team = Team::factory()->create();
