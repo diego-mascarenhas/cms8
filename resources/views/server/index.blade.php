@@ -35,7 +35,15 @@
             <h4 class="mb-1 mt-3">Administración de Servidores</h4>
             <p class="text-muted">Gestiona tus servidores</p>
         </div>
-        <div class="mt-3 mt-md-0">
+        <div class="mt-3 mt-md-0 d-flex flex-wrap gap-2">
+            @if (auth()->user()->hasRole('root'))
+                <form method="POST" action="{{ route('server.sync-forge') }}">
+                    @csrf
+                    <button class="btn btn-label-primary" type="submit">
+                        <i class="ti ti-refresh me-1"></i> Sincronizar Forge
+                    </button>
+                </form>
+            @endif
             <a href="{{ route('server.create') }}" class="btn btn-primary">
                 <i class="ti ti-plus me-1"></i>
                 Agregar Servidor
@@ -43,6 +51,9 @@
         </div>
     </div>
 
+    @if (session('error'))
+        <div class="alert alert-danger" role="alert">{{ session('error') }}</div>
+    @endif
     @if (session('success'))
         <div id="toast-container" class="toast-top-right">
             <div class="toast toast-success" aria-live="polite" style="display: block;">

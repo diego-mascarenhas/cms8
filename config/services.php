@@ -14,6 +14,11 @@ return [
     |
     */
 
+    'forge' => [
+        'token' => env('FORGE_API_TOKEN'),
+        'organization' => env('FORGE_ORGANIZATION'),
+    ],
+
     'stripe' => [
         'key' => env('STRIPE_KEY'),
         'secret' => env('STRIPE_SECRET'),

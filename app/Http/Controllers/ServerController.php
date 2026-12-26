@@ -8,7 +8,9 @@ use App\Enums\ServerStatus;
 use App\Models\Server;
 use App\Services\ControlPanel\ControlPanelManager;
 use App\Services\ControlPanel\CpanelConnector;
+use App\Services\ForgeInventory;
 use App\Services\WHMService;
+use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -30,6 +32,36 @@ class ServerController extends Controller
     public function index(ServerDataTable $dataTable)
     {
         return $dataTable->render('server.index');
+    }
+
+    public function syncForge(ForgeInventory $inventory): RedirectResponse
+    {
+        abort_unless(auth()->user()->hasRole('root'), 403);
+
+        try
+        {
+            return to_route('server.index')->with('success', 'Servidores sincronizados: '.$inventory->sync());
+        } catch (DomainException $exception)
+        {
+            return to_route('server.index')->with('error', $exception->getMessage());
+        }
+    }
+
+    public function reboot(ForgeInventory $inventory, int $id): RedirectResponse
+    {
+        abort_unless(auth()->user()->hasRole('root'), 403);
+        $server = Server::withoutGlobalScope('team')->whereNull('team_id')
+            ->where('provider', 'forge')->whereNotNull('external_id')->findOrFail($id);
+
+        try
+        {
+            $inventory->reboot($server);
+
+            return to_route('server.index')->with('success', 'Forge aceptó el reinicio de '.$server->name.'.');
+        } catch (DomainException $exception)
+        {
+            return to_route('server.index')->with('error', $exception->getMessage());
+        }
     }
 
     public function create(): View

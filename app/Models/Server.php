@@ -17,9 +17,9 @@ class Server extends Model
     {
         static::addGlobalScope('team', function (Builder $builder)
         {
-            if (auth()->check() && auth()->user()->currentTeam)
+            if ($user = auth()->user())
             {
-                $builder->where('team_id', auth()->user()->currentTeam->id);
+                $builder->whereNotNull('team_id')->where('team_id', $user->currentTeam?->id);
             }
         });
     }

@@ -17,11 +17,16 @@ class ServerDataTable extends DataTable
         return (new EloquentDataTable($query))
             ->addColumn('action', function ($server)
             {
-                return view('server.action', ['id' => $server->id])->render();
+                return view('server.action', compact('server'))->render();
             })
             ->setRowId('id')
             ->editColumn('name', function ($server)
             {
+                if ($server->provider === 'forge' && $server->external_id)
+                {
+                    return e($server->name).' <span class="badge bg-label-secondary">Forge</span>';
+                }
+
                 return DataTableFormatter::showLink($server, 'server.show', $server->name, 'view', [$server->id]);
             })
             ->editColumn('status_id', function ($server)
@@ -36,7 +41,21 @@ class ServerDataTable extends DataTable
 
     public function query(): QueryBuilder
     {
-        return Server::query();
+        $user = auth()->user();
+        $query = Server::withoutGlobalScope('team')
+            ->select(['id', 'name', 'ip', 'server_url', 'username', 'status_id', 'provider', 'external_id']);
+
+        return $query->where(function (QueryBuilder $visible) use ($user): void
+        {
+            $visible->whereNotNull('team_id')->where('team_id', $user->currentTeam?->id);
+            if ($user->hasRole('root'))
+            {
+                $visible->orWhere(function (QueryBuilder $global): void
+                {
+                    $global->whereNull('team_id')->where('provider', 'forge')->whereNotNull('external_id');
+                });
+            }
+        });
     }
 
     public function html(): HtmlBuilder

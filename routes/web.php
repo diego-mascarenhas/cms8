@@ -1178,6 +1178,9 @@ Route::middleware(['auth'])->group(function ()
     Route::post('/domain/{domain}/mx-records', [DomainController::class, 'updateMxRecords'])->name('domain.mx-records');
 
     // Servers
+    Route::post('server/sync-forge', [ServerController::class, 'syncForge'])->name('server.sync-forge');
+    Route::post('server/{id}/reboot', [ServerController::class, 'reboot'])->whereNumber('id')
+        ->middleware('throttle:3,1,forge-reboot')->name('server.reboot');
     Route::resource('server', ServerController::class);
     Route::post('/server/{server}/test-connection', [ServerController::class, 'testConnection'])->name('server.testConnection');
     Route::get('/server/{server}/plans', [ServerController::class, 'plans'])->name('server.plans');

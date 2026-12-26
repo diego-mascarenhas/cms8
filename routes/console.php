@@ -1,5 +1,6 @@
 <?php
 
+use App\Services\ForgeInventory;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Log;
@@ -15,6 +16,21 @@ use Illuminate\Support\Facades\Schedule;
 | simple approach to interacting with each command's IO methods.
 |
 */
+
+Artisan::command('servers:sync-forge', function (ForgeInventory $inventory): int
+{
+    try
+    {
+        $this->info('Servidores sincronizados: '.$inventory->sync());
+
+        return 0;
+    } catch (DomainException $exception)
+    {
+        $this->error($exception->getMessage());
+
+        return 1;
+    }
+})->purpose('Sync the global Forge server inventory');
 
 Artisan::command('inspire', function ()
 {
