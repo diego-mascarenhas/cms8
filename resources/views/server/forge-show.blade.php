@@ -42,6 +42,37 @@
 
             return false;
         };
+
+        window.confirmForgePhpUpdate = function (form) {
+            if (form.dataset.confirmed === '1') {
+                return true;
+            }
+
+            Swal.fire({
+                title: '¿Actualizar PHP ' + form.dataset.version + '?',
+                text: 'PHP-FPM se reiniciará unos segundos en ' + form.dataset.name + '.',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonText: 'Sí, actualizar',
+                cancelButtonText: 'Cancelar',
+                buttonsStyling: false,
+                focusCancel: true,
+                customClass: {
+                    confirmButton: 'btn btn-warning me-2',
+                    cancelButton: 'btn btn-label-secondary'
+                }
+            }).then(function (result) {
+                if (! result.isConfirmed) {
+                    return;
+                }
+
+                form.dataset.confirmed = '1';
+                form.querySelector('button').disabled = true;
+                form.submit();
+            });
+
+            return false;
+        };
     </script>
 @endsection
 
@@ -59,6 +90,9 @@
         'disk' => 'Disco',
     ];
     $alerting = collect($detail['monitors'] ?? [])->contains(fn ($monitor) => ($monitor['state'] ?? null) === 'ALERT');
+    $rebootRequired = ($detail['reboot_required'] ?? false) === true;
+    $phpUpdates = $detail['php_updates'] ?? [];
+    $phpVersions = $detail['php_versions'] ?? [];
     $when = function (?string $value): string {
         return filled($value) ? \Illuminate\Support\Carbon::parse($value)->timezone(config('app.timezone'))->format('d/m/Y H:i') : '';
     };
@@ -115,6 +149,36 @@
 @if ($alerting)
     <div class="alert alert-danger" role="alert">Este servidor tiene alertas activas.</div>
 @endif
+@if ($rebootRequired)
+    <div class="alert alert-warning d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2" role="alert">
+        <span>Este servidor necesita reiniciarse para aplicar actualizaciones del sistema.</span>
+        <form method="POST" action="{{ route('server.reboot', $server->id) }}"
+            data-name="{{ $server->name }}"
+            data-ip="{{ $server->ip }}"
+            onsubmit="return confirmForgeReboot(this)">
+            @csrf
+            <button class="btn btn-warning waves-effect" type="submit">Reiniciar ahora</button>
+        </form>
+    </div>
+@endif
+@if ($phpUpdates !== [])
+    <div class="alert alert-warning" role="alert">
+        <div class="d-flex flex-column gap-2">
+            <span>Hay actualizaciones de PHP disponibles.</span>
+            <div class="d-flex flex-wrap gap-2">
+                @foreach ($phpUpdates as $phpUpdate)
+                    <form method="POST" action="{{ route('server.php-update', [$server->id, $phpUpdate['id']]) }}"
+                        data-name="{{ $server->name }}"
+                        data-version="{{ $phpUpdate['version'] }}"
+                        onsubmit="return confirmForgePhpUpdate(this)">
+                        @csrf
+                        <button class="btn btn-warning waves-effect" type="submit">Actualizar PHP {{ $phpUpdate['version'] }}</button>
+                    </form>
+                @endforeach
+            </div>
+        </div>
+    </div>
+@endif
 
 <div class="row">
     <div class="col-md-6">
@@ -155,6 +219,57 @@
                 </table>
             </div>
         </div>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <h5 class="card-header">PHP</h5>
+    <div class="table-responsive">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Versión</th>
+                    <th>Parche</th>
+                    <th>Paquete</th>
+                    <th class="text-center">Estado</th>
+                    <th class="text-center">Acción</th>
+                </tr>
+            </thead>
+            <tbody>
+                @forelse ($phpVersions as $phpVersion)
+                    <tr>
+                        <td>{{ $phpVersion['version'] }}</td>
+                        <td>{{ $phpVersion['patch_version'] }}</td>
+                        <td>{{ $phpVersion['package_version'] }}</td>
+                        <td class="text-center">
+                            @if ($phpVersion['update_available'])
+                                <span class="badge bg-label-warning">Actualización disponible</span>
+                            @elseif ($phpVersion['status'])
+                                <span class="badge bg-label-{{ $phpVersion['status'] === 'installed' ? 'success' : 'secondary' }}">
+                                    {{ $jobStatuses[$phpVersion['status']] ?? $phpVersion['status'] }}
+                                </span>
+                            @endif
+                        </td>
+                        <td class="text-center">
+                            @if ($phpVersion['update_available'])
+                                <form method="POST" action="{{ route('server.php-update', [$server->id, $phpVersion['id']]) }}"
+                                    class="d-inline-flex"
+                                    data-name="{{ $server->name }}"
+                                    data-version="{{ $phpVersion['version'] }}"
+                                    onsubmit="return confirmForgePhpUpdate(this)">
+                                    @csrf
+                                    <button class="btn btn-sm btn-warning" type="submit">Actualizar</button>
+                                </form>
+                            @endif
+                        </td>
+                    </tr>
+                @empty
+                    <tr>
+                        <td colspan="5" class="text-muted">No hay versiones de PHP en este servidor.</td>
+                    </tr>
+                @endforelse
+            </tbody>
+        </table>
     </div>
 </div>
 

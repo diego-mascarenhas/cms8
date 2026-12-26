@@ -64,6 +64,23 @@ class ServerController extends Controller
         }
     }
 
+    public function updatePhp(ForgeInventory $inventory, int $id, int $phpVersion): RedirectResponse
+    {
+        abort_unless(auth()->user()->hasRole('root'), 403);
+        $server = Server::withoutGlobalScope('team')->whereNull('team_id')
+            ->where('provider', 'forge')->whereNotNull('external_id')->findOrFail($id);
+
+        try
+        {
+            $version = $inventory->updatePhp($server, (string) $phpVersion);
+
+            return back()->with('success', 'Forge aceptó la actualización de PHP '.$version.' en '.$server->name.'.');
+        } catch (DomainException $exception)
+        {
+            return back()->with('error', $exception->getMessage());
+        }
+    }
+
     public function create(): View
     {
         $data = new Server;
@@ -112,6 +129,9 @@ class ServerController extends Controller
                 $server->update(['data' => [
                     'monitors' => $detail['monitors'],
                     'type' => is_string($type) && filled($type) ? $type : ($server->data['type'] ?? null),
+                    'ssh_port' => is_numeric($detail['attributes']['ssh_port'] ?? null) ? (int) $detail['attributes']['ssh_port'] : ($server->data['ssh_port'] ?? 22),
+                    'reboot_required' => $detail['reboot_required'],
+                    'php_updates' => $detail['php_updates'],
                 ]]);
 
                 return view('server.forge-show', [
@@ -123,7 +143,7 @@ class ServerController extends Controller
             {
                 return view('server.forge-show', [
                     'server' => $server,
-                    'detail' => ['attributes' => [], 'sites' => [], 'monitors' => [], 'queues' => [], 'schedulers' => [], 'backups' => []],
+                    'detail' => ['attributes' => [], 'sites' => [], 'monitors' => [], 'queues' => [], 'schedulers' => [], 'backups' => [], 'php_versions' => [], 'php_updates' => [], 'reboot_required' => null],
                     'forgeError' => $exception->getMessage(),
                 ]);
             }

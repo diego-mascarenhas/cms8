@@ -5,8 +5,10 @@ namespace Tests\Feature;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\ForgeRebootCheck;
 use App\Services\ReverseDns;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -22,6 +24,18 @@ class ForgeInventoryTest extends TestCase
         parent::setUp();
         Http::preventStrayRequests();
         config(['services.forge.token' => 'fake', 'services.forge.organization' => 'demo']);
+        Cache::flush();
+        foreach (['8.2' => '8.2.37', '8.3' => '8.3.38', '8.4' => '8.4.29', '8.5' => '8.5.14', '8.6' => '8.6.1'] as $branch => $patch)
+        {
+            Cache::put('php.latest.'.$branch, $patch, now()->addHour());
+        }
+        $this->mock(ForgeRebootCheck::class, function ($mock): void
+        {
+            $mock->shouldReceive('inspect')->zeroOrMoreTimes()->andReturn([
+                'reboot_required' => false,
+                'php_packages' => [],
+            ]);
+        });
         $this->mock(ReverseDns::class, function ($mock): void
         {
             $mock->shouldReceive('lookup')->zeroOrMoreTimes()->andReturnUsing(function (?string $ip): ?string
@@ -62,6 +76,10 @@ class ForgeInventoryTest extends TestCase
                     'status' => 'installed', 'state' => 'ALERT', 'state_changed_at' => '2026-12-26T10:00:00Z',
                 ]]]]);
             }
+            if (str_contains($request->url(), '/php/versions'))
+            {
+                return Http::response(['data' => []]);
+            }
             if (str_contains($request->url(), '/monitors'))
             {
                 return Http::response(['data' => []]);
@@ -97,13 +115,14 @@ class ForgeInventoryTest extends TestCase
         $this->post(route('server.reboot', $server))->assertSessionHas('success');
         Http::assertSent(fn ($request): bool => $request->url() === self::URL.'/42/actions'
             && $request->hasHeader('Authorization', 'Bearer fake') && $request['action'] === 'reboot');
-        Http::assertSentCount(7);
+        Http::assertSentCount(10);
     }
 
     public function test_sync_does_not_reuse_a_hostname_owned_by_another_server(): void
     {
         Server::factory()->create(['server_url' => 'alpha.example.test']);
         Http::fake([
+            self::URL.'/42/php/versions*' => Http::response(['data' => []]),
             self::URL.'/42/monitors*' => Http::response(['data' => []]),
             self::URL => Http::response(['data' => [['id' => '42', 'attributes' => [
                 'name' => 'alpha', 'ip_address' => '192.0.2.1',
@@ -120,6 +139,7 @@ class ForgeInventoryTest extends TestCase
     {
         $other = Server::factory()->create(['team_id' => null, 'provider' => 'ovh', 'external_id' => '42']);
         Http::fake([
+            self::URL.'/42/php/versions*' => Http::response(['data' => []]),
             self::URL.'/42/monitors*' => Http::response(['data' => []]),
             self::URL => Http::response(['data' => [['id' => '42', 'attributes' => ['name' => 'alpha']]]]),
         ]);
@@ -128,7 +148,7 @@ class ForgeInventoryTest extends TestCase
         $this->assertDatabaseHas('servers', ['provider' => 'forge', 'external_id' => '42', 'name' => 'alpha']);
         $this->assertDatabaseHas('servers', ['id' => $other->id, 'provider' => 'ovh', 'name' => $other->name]);
         $this->post(route('server.reboot', $other))->assertNotFound();
-        Http::assertSentCount(2);
+        Http::assertSentCount(3);
     }
 
     public function test_root_can_open_the_forge_server_detail(): void
@@ -167,6 +187,10 @@ class ForgeInventoryTest extends TestCase
                 'schedule' => 'daily', 'displayable_schedule' => 'Daily at 00:30',
                 'next_run_time' => '2026-12-27T00:30:00+01:00', 'status' => 'installed', 'retention' => 90,
             ]]]]),
+            self::URL.'/42/php/versions*' => Http::response(['data' => [['id' => '21', 'attributes' => [
+                'version' => '8.4', 'binary_name' => 'php8.4', 'patch_version' => '8.4.29',
+                'package_version' => '8.4.29-1', 'status' => 'installed',
+            ]]]]),
         ]);
         $this->loginAs('root');
         $this->get(route('server.show', $server))
@@ -191,6 +215,10 @@ class ForgeInventoryTest extends TestCase
             ->assertSee('* * * * *')
             ->assertSee('Backups')
             ->assertSee('Daily at 00:30')
+            ->assertSee('PHP')
+            ->assertSee('8.4.29')
+            ->assertDontSee('Hay actualizaciones de PHP disponibles.')
+            ->assertDontSee('Este servidor necesita reiniciarse')
             ->assertSee('90 días')
             ->assertSee('palacio')
             ->assertSee('<th class="text-center">Estado</th>', false)
@@ -204,7 +232,7 @@ class ForgeInventoryTest extends TestCase
         $this->assertSame('app', $server->fresh()->data['type'] ?? null);
         $this->loginAs('admin');
         $this->get(route('server.show', $server))->assertNotFound();
-        Http::assertSentCount(6);
+        Http::assertSentCount(7);
     }
 
     public function test_forge_detail_shows_empty_queues_schedulers_and_backups(): void
@@ -222,6 +250,7 @@ class ForgeInventoryTest extends TestCase
             self::URL.'/42/background-processes*' => Http::response(['data' => []]),
             self::URL.'/42/scheduled-jobs*' => Http::response(['data' => []]),
             self::URL.'/42/database/backups*' => Http::response(['data' => []]),
+            self::URL.'/42/php/versions*' => Http::response(['data' => []]),
         ]);
         $this->loginAs('root');
         $this->get(route('server.show', $server))
@@ -229,8 +258,9 @@ class ForgeInventoryTest extends TestCase
             ->assertSee('No hay colas en este servidor.')
             ->assertSee('No hay schedulers en este servidor.')
             ->assertSee('No hay backups en este servidor.')
+            ->assertSee('No hay versiones de PHP en este servidor.')
             ->assertDontSee('>—</td>', false);
-        Http::assertSentCount(6);
+        Http::assertSentCount(7);
     }
 
     public function test_forge_detail_fails_when_queues_cannot_be_read(): void
@@ -245,13 +275,14 @@ class ForgeInventoryTest extends TestCase
             self::URL.'/42/background-processes*' => Http::response([], 503),
             self::URL.'/42/scheduled-jobs*' => Http::response(['data' => []]),
             self::URL.'/42/database/backups*' => Http::response(['data' => []]),
+            self::URL.'/42/php/versions*' => Http::response(['data' => []]),
         ]);
         $this->loginAs('root');
         $this->get(route('server.show', $server))
             ->assertOk()
             ->assertSee('No se pudieron leer las colas del servidor.')
             ->assertSee('No hay colas en este servidor.');
-        Http::assertSentCount(4);
+        Http::assertSentCount(5);
     }
 
     public function test_admin_cannot_access_global_servers_or_invoke_forge(): void
@@ -263,6 +294,7 @@ class ForgeInventoryTest extends TestCase
             ->assertJsonPath('recordsTotal', 0);
         $this->post(route('server.sync-forge'))->assertRedirect('/misc-not-authorized');
         $this->post(route('server.reboot', $server))->assertRedirect('/misc-not-authorized');
+        $this->post(route('server.php-update', [$server, 21]))->assertRedirect('/misc-not-authorized');
         Http::assertNothingSent();
     }
 
@@ -279,6 +311,10 @@ class ForgeInventoryTest extends TestCase
             ->push([], 503);
         Http::fake(function ($request) use ($servers)
         {
+            if (str_contains($request->url(), '/php/versions'))
+            {
+                return Http::response(['data' => []]);
+            }
             if (str_contains($request->url(), '/monitors'))
             {
                 return Http::response(['data' => []]);
@@ -295,5 +331,73 @@ class ForgeInventoryTest extends TestCase
         $server = Server::factory()->create(['team_id' => null, 'provider' => 'forge', 'external_id' => '42']);
         $this->post(route('server.reboot', $server))->assertSessionHas('error');
         Http::assertSentCount(3);
+    }
+
+    public function test_detail_and_list_show_reboot_and_php_update_alerts(): void
+    {
+        $this->mock(ForgeRebootCheck::class, function ($mock): void
+        {
+            $mock->shouldReceive('inspect')->zeroOrMoreTimes()->andReturn([
+                'reboot_required' => true,
+                'php_packages' => [
+                    ['version' => '8.3', 'installed' => '8.3.37-1', 'candidate' => '8.3.38-1'],
+                ],
+            ]);
+        });
+        $server = Server::factory()->create([
+            'team_id' => null, 'provider' => 'forge', 'external_id' => '42',
+            'name' => 'palacio', 'ip' => '192.0.2.8',
+        ]);
+        Http::fake(function ($request)
+        {
+            if ($request->method() === 'PUT' && str_contains($request->url(), '/php/versions/21'))
+            {
+                return Http::response([], 202);
+            }
+            if (str_contains($request->url(), '/php/versions/21'))
+            {
+                return Http::response(['data' => ['id' => '21', 'attributes' => [
+                    'version' => '8.3', 'patch_version' => '8.3.37', 'package_version' => '8.3.37-1', 'status' => 'installed',
+                ]]]);
+            }
+            if (str_contains($request->url(), '/php/versions'))
+            {
+                return Http::response(['data' => [['id' => '21', 'attributes' => [
+                    'version' => '8.3', 'binary_name' => 'php8.3', 'patch_version' => '8.3.37',
+                    'package_version' => '8.3.37-1', 'status' => 'installed',
+                ]]]]);
+            }
+            if (str_ends_with($request->url(), '/servers/42') || str_contains($request->url(), '/servers/42?'))
+            {
+                return Http::response(['data' => ['id' => '42', 'attributes' => [
+                    'name' => 'palacio', 'ip_address' => '192.0.2.8', 'ssh_port' => 22,
+                    'is_ready' => true, 'connection_status' => 'successful',
+                ]]]);
+            }
+
+            return Http::response(['data' => []]);
+        });
+        $this->loginAs('root');
+        $this->get(route('server.show', $server))
+            ->assertOk()
+            ->assertSee('Este servidor necesita reiniciarse')
+            ->assertSee('Reiniciar ahora')
+            ->assertSee('Hay actualizaciones de PHP disponibles.')
+            ->assertSee('Actualizar PHP 8.3')
+            ->assertSee('Actualización disponible');
+        $this->assertTrue($server->fresh()->data['reboot_required'] ?? false);
+        $this->assertSame('8.3', $server->fresh()->data['php_updates'][0]['version'] ?? null);
+        $this->get(route('server.index'))
+            ->assertSee('Reinicio pendiente en palacio')
+            ->assertSee('Actualización de PHP pendiente en palacio');
+        $this->getJson(route('server.index', ['draw' => 1]), ['X-Requested-With' => 'XMLHttpRequest'])
+            ->assertOk()
+            ->assertSee('Reinicio')
+            ->assertSee('PHP 8.3');
+        $this->post(route('server.php-update', [$server->id, 21]))
+            ->assertSessionHas('success');
+        Http::assertSent(fn ($request): bool => $request->method() === 'PUT'
+            && $request->url() === self::URL.'/42/php/versions/21'
+            && $request->hasHeader('Authorization', 'Bearer fake'));
     }
 }

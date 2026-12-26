@@ -12,7 +12,11 @@ use Illuminate\Support\Facades\Http;
 
 class ForgeInventory
 {
-    public function __construct(private ReverseDns $reverseDns) {}
+    public function __construct(
+        private ReverseDns $reverseDns,
+        private PhpReleaseCatalog $phpReleases,
+        private ForgeRebootCheck $rebootCheck,
+    ) {}
 
     private function client(): PendingRequest
     {
@@ -31,6 +35,7 @@ class ForgeInventory
     {
         $rows = [];
         $types = [];
+        $ports = [];
         $seen = [];
         $cursor = null;
         $previousUrls = Server::withoutGlobalScope('team')->where('provider', 'forge')->pluck('server_url', 'external_id');
@@ -68,6 +73,7 @@ class ForgeInventory
                 $types[$id] = is_string($item['attributes']['type'] ?? null) && filled($item['attributes']['type'])
                     ? $item['attributes']['type']
                     : null;
+                $ports[$id] = is_numeric($item['attributes']['ssh_port'] ?? null) ? (int) $item['attributes']['ssh_port'] : 22;
                 $rows[$id] = [
                     'provider' => 'forge', 'external_id' => (string) $id, 'name' => $name, 'ip' => $ip,
                     'server_url' => $this->reverseUrl(is_string($ip) ? $ip : null, (string) $id, $previousUrls, $takenUrls),
@@ -89,9 +95,14 @@ class ForgeInventory
 
         foreach ($rows as $id => $row)
         {
+            $inspection = $this->rebootCheck->inspect(is_string($row['ip'] ?? null) ? $row['ip'] : null, $ports[$id] ?? 22);
+            $phpVersions = $this->phpVersions((string) $id, $inspection['php_packages']);
             $rows[$id]['data'] = json_encode([
                 'monitors' => $this->monitors((string) $id),
                 'type' => $types[$id] ?? null,
+                'ssh_port' => $ports[$id] ?? 22,
+                'reboot_required' => $inspection['reboot_required'],
+                'php_updates' => $this->phpUpdates($phpVersions),
             ]);
         }
 
@@ -152,7 +163,7 @@ class ForgeInventory
     }
 
     /**
-     * @return array{attributes: array<string, mixed>, sites: list<array<string, mixed>>, monitors: list<array<string, mixed>>, queues: list<array<string, mixed>>, schedulers: list<array<string, mixed>>, backups: list<array<string, mixed>>}
+     * @return array{attributes: array<string, mixed>, sites: list<array<string, mixed>>, monitors: list<array<string, mixed>>, queues: list<array<string, mixed>>, schedulers: list<array<string, mixed>>, backups: list<array<string, mixed>>, php_versions: list<array<string, mixed>>, php_updates: list<array<string, mixed>>, reboot_required: bool|null}
      */
     public function details(Server $server): array
     {
@@ -176,6 +187,10 @@ class ForgeInventory
         }
 
         $serverId = (string) $server->external_id;
+        $port = is_numeric($attributes['ssh_port'] ?? null) ? (int) $attributes['ssh_port'] : (int) ($server->data['ssh_port'] ?? 22);
+        $ip = is_string($attributes['ip_address'] ?? null) ? $attributes['ip_address'] : $server->ip;
+        $inspection = $this->rebootCheck->inspect(is_string($ip) ? $ip : null, $port > 0 ? $port : 22);
+        $phpVersions = $this->phpVersions($serverId, $inspection['php_packages']);
 
         return [
             'attributes' => $attributes,
@@ -184,7 +199,91 @@ class ForgeInventory
             'queues' => $this->queues($serverId),
             'schedulers' => $this->schedulers($serverId),
             'backups' => $this->backups($serverId),
+            'php_versions' => $phpVersions,
+            'php_updates' => $this->phpUpdates($phpVersions),
+            'reboot_required' => $inspection['reboot_required'],
         ];
+    }
+
+    /**
+     * @param  list<array{version: string, installed: string|null, candidate: string|null}>  $packages
+     * @return list<array{id: string, version: string, patch_version: string|null, package_version: string|null, status: string|null, update_available: bool, latest: string|null}>
+     */
+    public function phpVersions(string $serverId, array $packages = []): array
+    {
+        $packagesByVersion = [];
+        foreach ($packages as $package)
+        {
+            $packagesByVersion[$package['version']] = $package;
+        }
+
+        $versions = [];
+        $seen = [];
+        $cursor = null;
+        do
+        {
+            try
+            {
+                $response = $this->client()->get('servers/'.$serverId.'/php/versions', $cursor === null ? [] : ['page[cursor]' => $cursor]);
+            } catch (ConnectionException)
+            {
+                throw new DomainException('No se pudo conectar con Forge.');
+            }
+
+            $items = $response->json('data');
+            if (! $response->ok() || ! is_array($items) || ! array_is_list($items))
+            {
+                throw new DomainException('No se pudieron leer las versiones de PHP del servidor.');
+            }
+
+            foreach ($items as $item)
+            {
+                $id = $item['id'] ?? null;
+                $attributes = $item['attributes'] ?? null;
+                if ((! is_string($id) && ! is_int($id)) || ! preg_match('/^[1-9]\d*$/D', (string) $id)
+                    || ! is_array($attributes) || ! is_string($attributes['version'] ?? null))
+                {
+                    throw new DomainException('Forge devolvió una versión de PHP inválida.');
+                }
+
+                $version = [
+                    'id' => (string) $id,
+                    'version' => $attributes['version'],
+                    'patch_version' => is_string($attributes['patch_version'] ?? null) ? $attributes['patch_version'] : null,
+                    'package_version' => is_string($attributes['package_version'] ?? null) ? $attributes['package_version'] : null,
+                    'status' => is_string($attributes['status'] ?? null) ? $attributes['status'] : null,
+                ];
+                $package = $packagesByVersion[$version['version']] ?? null;
+                $sshUpdate = is_array($package) && $this->phpReleases->packageUpdateAvailable($package['installed'], $package['candidate']);
+                $version['update_available'] = ($version['status'] ?? 'installed') === 'installed'
+                    && ($sshUpdate || $this->phpReleases->updateAvailable($version));
+                $version['latest'] = $sshUpdate
+                    ? $this->phpReleases->normalizePackage($package['candidate'] ?? null)
+                    : ($this->phpReleases->latestPatch($version['version']) ?? $version['patch_version']);
+                $versions[] = $version;
+            }
+
+            $cursor = $response->json('meta.next_cursor');
+            if ($cursor !== null && (! is_string($cursor) || blank($cursor) || isset($seen[$cursor])))
+            {
+                throw new DomainException('Paginación inválida en Forge.');
+            }
+            if ($cursor !== null)
+            {
+                $seen[$cursor] = true;
+            }
+        } while ($cursor !== null);
+
+        return $versions;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $versions
+     * @return list<array<string, mixed>>
+     */
+    public function phpUpdates(array $versions): array
+    {
+        return array_values(array_filter($versions, fn (array $version): bool => ($version['update_available'] ?? false) === true));
     }
 
     /**
@@ -441,5 +540,42 @@ class ForgeInventory
         {
             throw new DomainException('Forge no confirmó la solicitud de reinicio.');
         }
+    }
+
+    public function updatePhp(Server $server, string $phpVersionId): string
+    {
+        if ($server->provider !== 'forge' || ! ctype_digit((string) $server->external_id) || ! ctype_digit($phpVersionId))
+        {
+            throw new DomainException('El servidor no tiene un identificador válido de Forge.');
+        }
+
+        try
+        {
+            $current = $this->client()->get('servers/'.$server->external_id.'/php/versions/'.$phpVersionId);
+        } catch (ConnectionException)
+        {
+            throw new DomainException('No se pudo conectar con Forge.');
+        }
+
+        $version = $current->json('data.attributes.version');
+        if (! $current->ok() || (string) $current->json('data.id') !== $phpVersionId || ! is_string($version) || blank($version))
+        {
+            throw new DomainException('No se pudo leer la versión de PHP en Forge.');
+        }
+
+        try
+        {
+            $response = $this->client()->put('servers/'.$server->external_id.'/php/versions/'.$phpVersionId);
+        } catch (ConnectionException)
+        {
+            throw new DomainException('No se confirmó la actualización de PHP. Revisá Forge antes de volver a intentarlo.');
+        }
+
+        if ($response->status() !== 202)
+        {
+            throw new DomainException('Forge no confirmó la actualización de PHP.');
+        }
+
+        return $version;
     }
 }

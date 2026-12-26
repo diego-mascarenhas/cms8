@@ -56,6 +56,36 @@ class Server extends Model
         'data' => 'array',
     ];
 
+    /**
+     * @return list<string>
+     */
+    public function forgeAlertLabels(): array
+    {
+        $alerts = collect($this->data['monitors'] ?? [])
+            ->filter(fn ($monitor): bool => ($monitor['state'] ?? null) === 'ALERT')
+            ->map(fn ($monitor): string => match ($monitor['type'] ?? '')
+            {
+                'cpu_load' => 'CPU',
+                'used_memory' => 'Memoria',
+                'free_memory' => 'Memoria libre',
+                'disk' => 'Disco',
+                default => (string) ($monitor['type'] ?? 'Alerta'),
+            });
+
+        if (($this->data['reboot_required'] ?? false) === true)
+        {
+            $alerts->push('Reinicio');
+        }
+
+        foreach ($this->data['php_updates'] ?? [] as $update)
+        {
+            $version = is_array($update) ? ($update['version'] ?? null) : null;
+            $alerts->push(is_string($version) && $version !== '' ? 'PHP '.$version : 'PHP');
+        }
+
+        return $alerts->unique()->values()->all();
+    }
+
     public static function forgeTypeName(?string $type): string
     {
         return match ($type)

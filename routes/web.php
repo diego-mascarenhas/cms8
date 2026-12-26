@@ -1181,6 +1181,9 @@ Route::middleware(['auth'])->group(function ()
     Route::post('server/sync-forge', [ServerController::class, 'syncForge'])->name('server.sync-forge');
     Route::post('server/{id}/reboot', [ServerController::class, 'reboot'])->whereNumber('id')
         ->middleware('throttle:3,1,forge-reboot')->name('server.reboot');
+    Route::post('server/{id}/php/{phpVersion}/update', [ServerController::class, 'updatePhp'])
+        ->whereNumber('id')->whereNumber('phpVersion')
+        ->middleware('throttle:3,1,forge-php-update')->name('server.php-update');
     Route::resource('server', ServerController::class);
     Route::post('/server/{server}/test-connection', [ServerController::class, 'testConnection'])->name('server.testConnection');
     Route::get('/server/{server}/plans', [ServerController::class, 'plans'])->name('server.plans');

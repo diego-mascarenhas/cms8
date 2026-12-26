@@ -53,25 +53,13 @@ class ServerDataTable extends DataTable
             })
             ->addColumn('alerts', function ($server)
             {
-                $alerts = collect($server->data['monitors'] ?? [])
-                    ->filter(fn ($monitor): bool => ($monitor['state'] ?? null) === 'ALERT')
-                    ->map(fn ($monitor): string => match ($monitor['type'] ?? '')
-                    {
-                        'cpu_load' => 'CPU',
-                        'used_memory' => 'Memoria',
-                        'free_memory' => 'Memoria libre',
-                        'disk' => 'Disco',
-                        default => (string) ($monitor['type'] ?? 'Alerta'),
-                    })
-                    ->unique()
-                    ->values();
-
-                if ($alerts->isEmpty())
+                $alerts = $server->forgeAlertLabels();
+                if ($alerts === [])
                 {
                     return '';
                 }
 
-                return '<span class="badge bg-label-danger">'.e($alerts->implode(', ')).'</span>';
+                return '<span class="badge bg-label-danger">'.e(implode(', ', $alerts)).'</span>';
             })
             ->rawColumns(['name', 'forge', 'ip', 'status_id', 'alerts', 'action']);
     }

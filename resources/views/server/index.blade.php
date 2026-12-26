@@ -88,14 +88,24 @@
     @endif
     @if (auth()->user()->hasRole('root'))
         @php
-            $alertingServers = \App\Models\Server::query()
-                ->where('provider', 'forge')
-                ->get()
-                ->filter(fn ($server) => collect($server->data['monitors'] ?? [])->contains(fn ($monitor) => ($monitor['state'] ?? null) === 'ALERT'));
+            $forgeServers = \App\Models\Server::query()->where('provider', 'forge')->get();
+            $alertingServers = $forgeServers->filter(fn ($server) => collect($server->data['monitors'] ?? [])->contains(fn ($monitor) => ($monitor['state'] ?? null) === 'ALERT'));
+            $rebootServers = $forgeServers->filter(fn ($server) => ($server->data['reboot_required'] ?? false) === true);
+            $phpUpdateServers = $forgeServers->filter(fn ($server) => collect($server->data['php_updates'] ?? [])->isNotEmpty());
         @endphp
         @if ($alertingServers->isNotEmpty())
             <div class="alert alert-danger" role="alert">
                 Alertas activas en {{ $alertingServers->pluck('name')->join(', ', ' y ') }}.
+            </div>
+        @endif
+        @if ($rebootServers->isNotEmpty())
+            <div class="alert alert-warning" role="alert">
+                Reinicio pendiente en {{ $rebootServers->pluck('name')->join(', ', ' y ') }}.
+            </div>
+        @endif
+        @if ($phpUpdateServers->isNotEmpty())
+            <div class="alert alert-warning" role="alert">
+                Actualización de PHP pendiente en {{ $phpUpdateServers->pluck('name')->join(', ', ' y ') }}.
             </div>
         @endif
     @endif
