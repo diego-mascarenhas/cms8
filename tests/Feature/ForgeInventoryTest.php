@@ -52,7 +52,7 @@ class ForgeInventoryTest extends TestCase
         $servers = Http::sequence()
             ->push(['data' => [$first], 'meta' => ['next_cursor' => 'next']])
             ->push(['data' => [['id' => '43', 'attributes' => ['name' => 'beta'] + $ready]]])
-            ->push(['data' => [['id' => '42', 'attributes' => ['name' => 'gamma', 'ip_address' => '192.0.2.2'] + $ready]]]);
+            ->push(['data' => [['id' => '42', 'attributes' => ['name' => 'gamma', 'type' => 'app', 'ip_address' => '192.0.2.2'] + $ready]]]);
         Http::fake(function ($request) use ($servers)
         {
             if (str_contains($request->url(), '/42/monitors'))
@@ -86,9 +86,12 @@ class ForgeInventoryTest extends TestCase
         $this->assertSame('192.0.2.2', $server->ip);
         $this->assertSame('gamma.example.test', $server->server_url);
         $this->assertSame(\App\Enums\ServerStatus::Active, $server->status_id);
+        $this->assertSame('app', $server->data['type'] ?? null);
         $this->getJson(route('server.index', ['draw' => 1]), ['X-Requested-With' => 'XMLHttpRequest'])
             ->assertOk()->assertJsonPath('recordsTotal', 2)->assertSee('gamma')->assertSee('Forge')
+            ->assertSee('Aplicaci\u00f3n', false)
             ->assertSee('gamma.example.test')->assertSee('Reiniciar')->assertSee('Activo')->assertSee('Disco')
+            ->assertSee('server\/'.$server->id, false)
             ->assertSee('ti-eye ti-sm me-2', false)->assertSee('ti-refresh ti-sm', false)
             ->assertDontSee('btn-icon', false);
         $this->post(route('server.reboot', $server))->assertSessionHas('success');
@@ -150,6 +153,20 @@ class ForgeInventoryTest extends TestCase
                 'type' => 'disk', 'operator' => 'gte', 'threshold' => 90, 'minutes' => 5,
                 'status' => 'installed', 'state' => 'ALERT', 'state_changed_at' => '2026-12-26T10:00:00Z',
             ]]]]),
+            self::URL.'/42/background-processes*' => Http::response(['data' => [['id' => '11', 'attributes' => [
+                'command' => 'php artisan queue:work redis', 'user' => 'forge',
+                'directory' => '/home/forge/cms8.test', 'processes' => 2, 'status' => 'running',
+            ]]]]),
+            self::URL.'/42/scheduled-jobs*' => Http::response(['data' => [['id' => '12', 'attributes' => [
+                'name' => 'Schedule', 'command' => 'php artisan schedule:run', 'status' => 'installed',
+                'user' => 'forge', 'frequency' => 'Minutely', 'cron' => '* * * * *',
+                'next_run_time' => '2026-12-26T21:21:00+01:00',
+            ]]]]),
+            self::URL.'/42/database/backups*' => Http::response(['data' => [['id' => '13', 'attributes' => [
+                'name' => 'Daily', 'provider' => 'custom', 'bucket' => 'palacio', 'directory' => 'db/',
+                'schedule' => 'daily', 'displayable_schedule' => 'Daily at 00:30',
+                'next_run_time' => '2026-12-27T00:30:00+01:00', 'status' => 'installed', 'retention' => 90,
+            ]]]]),
         ]);
         $this->loginAs('root');
         $this->get(route('server.show', $server))
@@ -161,12 +178,80 @@ class ForgeInventoryTest extends TestCase
             ->assertSee('palacio.example.test')
             ->assertSee('cms8.test')
             ->assertSee('idoneo/cms8')
+            ->assertSee('Aplicación')
             ->assertSee('Este servidor tiene alertas activas.')
             ->assertSee('Disco')
-            ->assertSee('Alerta');
+            ->assertSee('Alerta')
+            ->assertSee('Colas')
+            ->assertSee('php artisan queue:work redis')
+            ->assertSee('/home/forge/cms8.test')
+            ->assertSee('En ejecución')
+            ->assertSee('Schedulers')
+            ->assertSee('php artisan schedule:run')
+            ->assertSee('* * * * *')
+            ->assertSee('Backups')
+            ->assertSee('Daily at 00:30')
+            ->assertSee('90 días')
+            ->assertSee('palacio')
+            ->assertSee('<th class="text-center">Estado</th>', false)
+            ->assertSee('<th class="text-center">HTTPS</th>', false)
+            ->assertSee('<td class="text-center">', false)
+            ->assertDontSee('No hay colas en este servidor.')
+            ->assertDontSee('No hay schedulers en este servidor.')
+            ->assertDontSee('No hay backups en este servidor.')
+            ->assertDontSee('>—</td>', false)
+            ->assertDontSee('>—</', false);
+        $this->assertSame('app', $server->fresh()->data['type'] ?? null);
         $this->loginAs('admin');
         $this->get(route('server.show', $server))->assertNotFound();
-        Http::assertSentCount(3);
+        Http::assertSentCount(6);
+    }
+
+    public function test_forge_detail_shows_empty_queues_schedulers_and_backups(): void
+    {
+        $server = Server::factory()->create([
+            'team_id' => null, 'provider' => 'forge', 'external_id' => '42',
+            'name' => 'palacio', 'ip' => '192.0.2.8',
+        ]);
+        Http::fake([
+            self::URL.'/42' => Http::response(['data' => ['id' => '42', 'attributes' => [
+                'name' => 'palacio', 'is_ready' => true, 'connection_status' => 'successful',
+            ]]]),
+            self::URL.'/42/sites*' => Http::response(['data' => []]),
+            self::URL.'/42/monitors*' => Http::response(['data' => []]),
+            self::URL.'/42/background-processes*' => Http::response(['data' => []]),
+            self::URL.'/42/scheduled-jobs*' => Http::response(['data' => []]),
+            self::URL.'/42/database/backups*' => Http::response(['data' => []]),
+        ]);
+        $this->loginAs('root');
+        $this->get(route('server.show', $server))
+            ->assertOk()
+            ->assertSee('No hay colas en este servidor.')
+            ->assertSee('No hay schedulers en este servidor.')
+            ->assertSee('No hay backups en este servidor.')
+            ->assertDontSee('>—</td>', false);
+        Http::assertSentCount(6);
+    }
+
+    public function test_forge_detail_fails_when_queues_cannot_be_read(): void
+    {
+        $server = Server::factory()->create([
+            'team_id' => null, 'provider' => 'forge', 'external_id' => '42', 'name' => 'palacio',
+        ]);
+        Http::fake([
+            self::URL.'/42' => Http::response(['data' => ['id' => '42', 'attributes' => ['name' => 'palacio']]]),
+            self::URL.'/42/sites*' => Http::response(['data' => []]),
+            self::URL.'/42/monitors*' => Http::response(['data' => []]),
+            self::URL.'/42/background-processes*' => Http::response([], 503),
+            self::URL.'/42/scheduled-jobs*' => Http::response(['data' => []]),
+            self::URL.'/42/database/backups*' => Http::response(['data' => []]),
+        ]);
+        $this->loginAs('root');
+        $this->get(route('server.show', $server))
+            ->assertOk()
+            ->assertSee('No se pudieron leer las colas del servidor.')
+            ->assertSee('No hay colas en este servidor.');
+        Http::assertSentCount(4);
     }
 
     public function test_admin_cannot_access_global_servers_or_invoke_forge(): void

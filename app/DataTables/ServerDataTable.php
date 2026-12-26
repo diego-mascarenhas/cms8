@@ -22,12 +22,14 @@ class ServerDataTable extends DataTable
             ->setRowId('id')
             ->editColumn('name', function ($server)
             {
-                if ($server->provider === 'forge' && $server->external_id)
+                $name = DataTableFormatter::link(route('server.show', $server->id), $server->name);
+                $type = Server::forgeTypeName(is_string($server->data['type'] ?? null) ? $server->data['type'] : null);
+                if ($type === '')
                 {
-                    return DataTableFormatter::showLink($server, 'server.show', $server->name, 'view', [$server->id]);
+                    return $name;
                 }
 
-                return DataTableFormatter::showLink($server, 'server.show', $server->name, 'view', [$server->id]);
+                return $name.'<small class="d-block text-muted">'.e($type).'</small>';
             })
             ->addColumn('forge', function ($server)
             {

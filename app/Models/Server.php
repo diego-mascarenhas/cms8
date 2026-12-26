@@ -56,6 +56,21 @@ class Server extends Model
         'data' => 'array',
     ];
 
+    public static function forgeTypeName(?string $type): string
+    {
+        return match ($type)
+        {
+            'app' => 'Aplicación',
+            'web' => 'Web',
+            'loadbalancer' => 'Balanceador',
+            'database' => 'Base de datos',
+            'cache' => 'Caché',
+            'worker' => 'Worker',
+            'meilisearch' => 'Meilisearch',
+            default => filled($type) ? $type : '',
+        };
+    }
+
     public static function normalizeHostname(?string $value): ?string
     {
         if ($value === null)

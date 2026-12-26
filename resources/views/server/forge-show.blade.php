@@ -50,17 +50,8 @@
     $value = function (string $key) use ($attributes): string {
         $current = $attributes[$key] ?? null;
 
-        return filled($current) ? (string) $current : '—';
+        return filled($current) ? (string) $current : '';
     };
-    $types = [
-        'app' => 'Aplicación',
-        'web' => 'Web',
-        'loadbalancer' => 'Balanceador',
-        'database' => 'Base de datos',
-        'cache' => 'Caché',
-        'worker' => 'Worker',
-        'meilisearch' => 'Meilisearch',
-    ];
     $monitorTypes = [
         'cpu_load' => 'CPU',
         'used_memory' => 'Memoria usada',
@@ -68,6 +59,22 @@
         'disk' => 'Disco',
     ];
     $alerting = collect($detail['monitors'] ?? [])->contains(fn ($monitor) => ($monitor['state'] ?? null) === 'ALERT');
+    $when = function (?string $value): string {
+        return filled($value) ? \Illuminate\Support\Carbon::parse($value)->timezone(config('app.timezone'))->format('d/m/Y H:i') : '';
+    };
+    $queueStatuses = [
+        'running' => 'En ejecución',
+        'starting' => 'Iniciando',
+        'restarting' => 'Reiniciando',
+        'stopping' => 'Deteniendo',
+        'stopped' => 'Detenida',
+        'fatal' => 'Error',
+    ];
+    $jobStatuses = [
+        'installed' => 'Instalado',
+        'installing' => 'Instalando',
+        'uninstalling' => 'Desinstalando',
+    ];
 @endphp
 
 @section('content')
@@ -117,7 +124,7 @@
                 <table class="table">
                     <tr><th>Nombre</th><td>{{ $server->name }}</td></tr>
                     <tr><th>Estado</th><td><span class="badge bg-label-{{ $server->status_id->color() }}">{{ $server->status_id->name() }}</span></td></tr>
-                    <tr><th>Tipo</th><td>{{ $types[$attributes['type'] ?? ''] ?? $value('type') }}</td></tr>
+                    <tr><th>Tipo</th><td>{{ \App\Models\Server::forgeTypeName(is_string($attributes['type'] ?? null) ? $attributes['type'] : null) }}</td></tr>
                     <tr><th>Proveedor</th><td>{{ $value('provider') }}</td></tr>
                     <tr><th>Región</th><td>{{ $value('region') }}</td></tr>
                     <tr><th>Tamaño</th><td>{{ $value('size') }}</td></tr>
@@ -134,8 +141,8 @@
             <h5 class="card-header">Red y servicios</h5>
             <div class="card-body">
                 <table class="table">
-                    <tr><th>IP pública</th><td class="text-end">{{ $server->ip ?: '—' }}</td></tr>
-                    <tr><th>Reverso</th><td>{{ $server->server_url ?: '—' }}</td></tr>
+                    <tr><th>IP pública</th><td class="text-end">{{ $server->ip }}</td></tr>
+                    <tr><th>Reverso</th><td>{{ $server->server_url }}</td></tr>
                     <tr><th>IP privada</th><td class="text-end">{{ $value('private_ip_address') }}</td></tr>
                     <tr><th>Puerto SSH</th><td class="text-end">{{ $value('ssh_port') }}</td></tr>
                     <tr><th>PHP</th><td>{{ $value('php_version') }}</td></tr>
@@ -159,7 +166,7 @@
                 <tr>
                     <th>Monitor</th>
                     <th>Condición</th>
-                    <th>Estado</th>
+                    <th class="text-center">Estado</th>
                     <th>Desde</th>
                 </tr>
             </thead>
@@ -169,17 +176,17 @@
                         <td>{{ $monitorTypes[$monitor['type']] ?? $monitor['type'] }}</td>
                         <td>
                             {{ ($monitor['operator'] ?? '') === 'lte' ? '≤' : '≥' }}
-                            {{ $monitor['threshold'] !== null ? $monitor['threshold'].'%' : '—' }}
+                            {{ $monitor['threshold'] !== null ? $monitor['threshold'].'%' : '' }}
                             @if ($monitor['minutes'])
                                 <small class="text-muted">durante {{ $monitor['minutes'] }} min</small>
                             @endif
                         </td>
-                        <td>
+                        <td class="text-center">
                             <span class="badge bg-label-{{ ($monitor['state'] ?? '') === 'ALERT' ? 'danger' : 'success' }}">
                                 {{ ($monitor['state'] ?? '') === 'ALERT' ? 'Alerta' : 'OK' }}
                             </span>
                         </td>
-                        <td>{{ $monitor['state_changed_at'] ? \Illuminate\Support\Carbon::parse($monitor['state_changed_at'])->timezone(config('app.timezone'))->format('d/m/Y H:i') : '—' }}</td>
+                        <td>{{ $when($monitor['state_changed_at'] ?? null) }}</td>
                     </tr>
                 @empty
                     <tr>
@@ -200,7 +207,7 @@
                     <th>Sitio</th>
                     <th>Estado</th>
                     <th>PHP</th>
-                    <th>HTTPS</th>
+                    <th class="text-center">HTTPS</th>
                     <th>Repositorio</th>
                 </tr>
             </thead>
@@ -214,11 +221,11 @@
                                 {{ $site['name'] }}
                             @endif
                         </td>
-                        <td>{{ $site['status'] ?: '—' }}</td>
-                        <td>{{ $site['php_version'] ?: '—' }}</td>
-                        <td>{{ $site['https'] ? 'Sí' : 'No' }}</td>
+                        <td>{{ $site['status'] }}</td>
+                        <td>{{ $site['php_version'] }}</td>
+                        <td class="text-center">{{ $site['https'] ? 'Sí' : 'No' }}</td>
                         <td>
-                            {{ $site['repository'] ?: '—' }}
+                            {{ $site['repository'] }}
                             @if ($site['branch'])
                                 <small class="d-block text-muted">{{ $site['branch'] }}</small>
                             @endif
@@ -227,6 +234,134 @@
                 @empty
                     <tr>
                         <td colspan="5" class="text-muted">No hay sitios en este servidor.</td>
+                    </tr>
+                @endforelse
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <h5 class="card-header">Colas</h5>
+    <div class="table-responsive">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Comando</th>
+                    <th>Usuario</th>
+                    <th>Directorio</th>
+                    <th class="text-end">Procesos</th>
+                    <th class="text-center">Estado</th>
+                </tr>
+            </thead>
+            <tbody>
+                @forelse ($detail['queues'] ?? [] as $queue)
+                    <tr>
+                        <td>{{ $queue['command'] }}</td>
+                        <td>{{ $queue['user'] }}</td>
+                        <td>{{ $queue['directory'] }}</td>
+                        <td class="text-end">{{ $queue['processes'] }}</td>
+                        <td class="text-center">
+                            @if ($queue['status'])
+                                <span class="badge bg-label-{{ $queue['status'] === 'running' ? 'success' : ($queue['status'] === 'fatal' ? 'danger' : 'secondary') }}">
+                                    {{ $queueStatuses[$queue['status']] ?? $queue['status'] }}
+                                </span>
+                            @endif
+                        </td>
+                    </tr>
+                @empty
+                    <tr>
+                        <td colspan="5" class="text-muted">No hay colas en este servidor.</td>
+                    </tr>
+                @endforelse
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <h5 class="card-header">Schedulers</h5>
+    <div class="table-responsive">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Nombre</th>
+                    <th>Comando</th>
+                    <th>Frecuencia</th>
+                    <th>Usuario</th>
+                    <th class="text-center">Estado</th>
+                    <th>Próxima</th>
+                </tr>
+            </thead>
+            <tbody>
+                @forelse ($detail['schedulers'] ?? [] as $scheduler)
+                    <tr>
+                        <td>{{ $scheduler['name'] }}</td>
+                        <td>
+                            {{ $scheduler['command'] }}
+                            @if ($scheduler['cron'])
+                                <small class="d-block text-muted">{{ $scheduler['cron'] }}</small>
+                            @endif
+                        </td>
+                        <td>{{ $scheduler['frequency'] }}</td>
+                        <td>{{ $scheduler['user'] }}</td>
+                        <td class="text-center">
+                            @if ($scheduler['status'])
+                                <span class="badge bg-label-{{ $scheduler['status'] === 'installed' ? 'success' : 'secondary' }}">
+                                    {{ $jobStatuses[$scheduler['status']] ?? $scheduler['status'] }}
+                                </span>
+                            @endif
+                        </td>
+                        <td>{{ $when($scheduler['next_run_time'] ?? null) }}</td>
+                    </tr>
+                @empty
+                    <tr>
+                        <td colspan="6" class="text-muted">No hay schedulers en este servidor.</td>
+                    </tr>
+                @endforelse
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <h5 class="card-header">Backups</h5>
+    <div class="table-responsive">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Nombre</th>
+                    <th>Destino</th>
+                    <th>Programación</th>
+                    <th class="text-end">Retención</th>
+                    <th class="text-center">Estado</th>
+                    <th>Próxima</th>
+                </tr>
+            </thead>
+            <tbody>
+                @forelse ($detail['backups'] ?? [] as $backup)
+                    <tr>
+                        <td>{{ $backup['name'] }}</td>
+                        <td>
+                            {{ $backup['bucket'] }}
+                            @if ($backup['directory'] || $backup['provider'])
+                                <small class="d-block text-muted">{{ collect([$backup['provider'], $backup['directory']])->filter()->implode(' · ') }}</small>
+                            @endif
+                        </td>
+                        <td>{{ $backup['schedule'] }}</td>
+                        <td class="text-end">{{ $backup['retention'] !== null ? $backup['retention'].' días' : '' }}</td>
+                        <td class="text-center">
+                            @if ($backup['status'])
+                                <span class="badge bg-label-{{ $backup['status'] === 'installed' ? 'success' : 'secondary' }}">
+                                    {{ $jobStatuses[$backup['status']] ?? $backup['status'] }}
+                                </span>
+                            @endif
+                        </td>
+                        <td>{{ $when($backup['next_run_time'] ?? null) }}</td>
+                    </tr>
+                @empty
+                    <tr>
+                        <td colspan="6" class="text-muted">No hay backups en este servidor.</td>
                     </tr>
                 @endforelse
             </tbody>

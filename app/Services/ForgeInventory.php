@@ -30,6 +30,7 @@ class ForgeInventory
     public function sync(): int
     {
         $rows = [];
+        $types = [];
         $seen = [];
         $cursor = null;
         $previousUrls = Server::withoutGlobalScope('team')->where('provider', 'forge')->pluck('server_url', 'external_id');
@@ -64,6 +65,9 @@ class ForgeInventory
                 }
 
                 $status = $this->status($item['attributes']);
+                $types[$id] = is_string($item['attributes']['type'] ?? null) && filled($item['attributes']['type'])
+                    ? $item['attributes']['type']
+                    : null;
                 $rows[$id] = [
                     'provider' => 'forge', 'external_id' => (string) $id, 'name' => $name, 'ip' => $ip,
                     'server_url' => $this->reverseUrl(is_string($ip) ? $ip : null, (string) $id, $previousUrls, $takenUrls),
@@ -85,7 +89,10 @@ class ForgeInventory
 
         foreach ($rows as $id => $row)
         {
-            $rows[$id]['data'] = json_encode(['monitors' => $this->monitors((string) $id)]);
+            $rows[$id]['data'] = json_encode([
+                'monitors' => $this->monitors((string) $id),
+                'type' => $types[$id] ?? null,
+            ]);
         }
 
         Server::withoutGlobalScope('team')->upsert(array_values($rows), ['provider', 'external_id'], ['name', 'ip', 'server_url', 'status_id', 'success', 'data']);
@@ -145,7 +152,7 @@ class ForgeInventory
     }
 
     /**
-     * @return array{attributes: array<string, mixed>, sites: list<array<string, mixed>>, monitors: list<array<string, mixed>>}
+     * @return array{attributes: array<string, mixed>, sites: list<array<string, mixed>>, monitors: list<array<string, mixed>>, queues: list<array<string, mixed>>, schedulers: list<array<string, mixed>>, backups: list<array<string, mixed>>}
      */
     public function details(Server $server): array
     {
@@ -168,10 +175,15 @@ class ForgeInventory
             throw new DomainException('No se pudo leer el detalle del servidor en Forge.');
         }
 
+        $serverId = (string) $server->external_id;
+
         return [
             'attributes' => $attributes,
-            'sites' => $this->sites($server->external_id),
-            'monitors' => $this->monitors((string) $server->external_id),
+            'sites' => $this->sites($serverId),
+            'monitors' => $this->monitors($serverId),
+            'queues' => $this->queues($serverId),
+            'schedulers' => $this->schedulers($serverId),
+            'backups' => $this->backups($serverId),
         ];
     }
 
@@ -287,6 +299,127 @@ class ForgeInventory
         } while ($cursor !== null);
 
         return $sites;
+    }
+
+    /**
+     * @return list<array{command: string, user: string|null, directory: string|null, processes: int|null, status: string|null}>
+     */
+    private function queues(string $serverId): array
+    {
+        return $this->collection('servers/'.$serverId.'/background-processes', 'No se pudieron leer las colas del servidor.', 'Forge devolvió una cola inválida.', function (array $attributes): array
+        {
+            if (! is_string($attributes['command'] ?? null) || blank($attributes['command']))
+            {
+                throw new DomainException('Forge devolvió una cola inválida.');
+            }
+
+            return [
+                'command' => $attributes['command'],
+                'user' => is_string($attributes['user'] ?? null) ? $attributes['user'] : null,
+                'directory' => is_string($attributes['directory'] ?? null) ? $attributes['directory'] : null,
+                'processes' => is_numeric($attributes['processes'] ?? null) ? (int) $attributes['processes'] : null,
+                'status' => is_string($attributes['status'] ?? null) ? $attributes['status'] : null,
+            ];
+        });
+    }
+
+    /**
+     * @return list<array{name: string, command: string|null, user: string|null, frequency: string|null, cron: string|null, status: string|null, next_run_time: string|null}>
+     */
+    private function schedulers(string $serverId): array
+    {
+        return $this->collection('servers/'.$serverId.'/scheduled-jobs', 'No se pudieron leer los schedulers del servidor.', 'Forge devolvió un scheduler inválido.', function (array $attributes): array
+        {
+            if (! is_string($attributes['name'] ?? null) || blank($attributes['name']))
+            {
+                throw new DomainException('Forge devolvió un scheduler inválido.');
+            }
+
+            return [
+                'name' => $attributes['name'],
+                'command' => is_string($attributes['command'] ?? null) ? $attributes['command'] : null,
+                'user' => is_string($attributes['user'] ?? null) ? $attributes['user'] : null,
+                'frequency' => is_string($attributes['frequency'] ?? null) ? $attributes['frequency'] : null,
+                'cron' => is_string($attributes['cron'] ?? null) ? $attributes['cron'] : null,
+                'status' => is_string($attributes['status'] ?? null) ? $attributes['status'] : null,
+                'next_run_time' => is_string($attributes['next_run_time'] ?? null) ? $attributes['next_run_time'] : null,
+            ];
+        });
+    }
+
+    /**
+     * @return list<array{name: string, provider: string|null, bucket: string|null, directory: string|null, schedule: string|null, status: string|null, retention: int|null, next_run_time: string|null}>
+     */
+    private function backups(string $serverId): array
+    {
+        return $this->collection('servers/'.$serverId.'/database/backups', 'No se pudieron leer los backups del servidor.', 'Forge devolvió un backup inválido.', function (array $attributes): array
+        {
+            if (! is_string($attributes['name'] ?? null) || blank($attributes['name']))
+            {
+                throw new DomainException('Forge devolvió un backup inválido.');
+            }
+
+            return [
+                'name' => $attributes['name'],
+                'provider' => is_string($attributes['provider'] ?? null) ? $attributes['provider'] : null,
+                'bucket' => is_string($attributes['bucket'] ?? null) ? $attributes['bucket'] : null,
+                'directory' => is_string($attributes['directory'] ?? null) ? $attributes['directory'] : null,
+                'schedule' => is_string($attributes['displayable_schedule'] ?? null) ? $attributes['displayable_schedule'] : (is_string($attributes['schedule'] ?? null) ? $attributes['schedule'] : null),
+                'status' => is_string($attributes['status'] ?? null) ? $attributes['status'] : null,
+                'retention' => is_numeric($attributes['retention'] ?? null) ? (int) $attributes['retention'] : null,
+                'next_run_time' => is_string($attributes['next_run_time'] ?? null) ? $attributes['next_run_time'] : null,
+            ];
+        });
+    }
+
+    /**
+     * @param  callable(array<string, mixed>): array<string, mixed>  $map
+     * @return list<array<string, mixed>>
+     */
+    private function collection(string $path, string $failure, string $invalid, callable $map): array
+    {
+        $rows = [];
+        $seen = [];
+        $cursor = null;
+        do
+        {
+            try
+            {
+                $response = $this->client()->get($path, $cursor === null ? [] : ['page[cursor]' => $cursor]);
+            } catch (ConnectionException)
+            {
+                throw new DomainException('No se pudo conectar con Forge.');
+            }
+
+            $items = $response->json('data');
+            if (! $response->ok() || ! is_array($items) || ! array_is_list($items))
+            {
+                throw new DomainException($failure);
+            }
+
+            foreach ($items as $item)
+            {
+                $attributes = $item['attributes'] ?? null;
+                if (! is_array($attributes))
+                {
+                    throw new DomainException($invalid);
+                }
+
+                $rows[] = $map($attributes);
+            }
+
+            $cursor = $response->json('meta.next_cursor');
+            if ($cursor !== null && (! is_string($cursor) || blank($cursor) || isset($seen[$cursor])))
+            {
+                throw new DomainException('Paginación inválida en Forge.');
+            }
+            if ($cursor !== null)
+            {
+                $seen[$cursor] = true;
+            }
+        } while ($cursor !== null);
+
+        return $rows;
     }
 
     public function reboot(Server $server): void

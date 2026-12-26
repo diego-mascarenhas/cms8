@@ -108,7 +108,11 @@ class ServerController extends Controller
             try
             {
                 $detail = $inventory->details($server);
-                $server->update(['data' => ['monitors' => $detail['monitors']]]);
+                $type = $detail['attributes']['type'] ?? null;
+                $server->update(['data' => [
+                    'monitors' => $detail['monitors'],
+                    'type' => is_string($type) && filled($type) ? $type : ($server->data['type'] ?? null),
+                ]]);
 
                 return view('server.forge-show', [
                     'server' => $server,
@@ -119,7 +123,7 @@ class ServerController extends Controller
             {
                 return view('server.forge-show', [
                     'server' => $server,
-                    'detail' => ['attributes' => [], 'sites' => [], 'monitors' => []],
+                    'detail' => ['attributes' => [], 'sites' => [], 'monitors' => [], 'queues' => [], 'schedulers' => [], 'backups' => []],
                     'forgeError' => $exception->getMessage(),
                 ]);
             }
