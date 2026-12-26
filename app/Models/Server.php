@@ -19,7 +19,17 @@ class Server extends Model
         {
             if ($user = auth()->user())
             {
-                $builder->whereNotNull('team_id')->where('team_id', $user->currentTeam?->id);
+                $builder->where(function (Builder $visible) use ($user): void
+                {
+                    $visible->whereNotNull('team_id')->where('team_id', $user->currentTeam?->id);
+                    if ($user->hasRole('root'))
+                    {
+                        $visible->orWhere(function (Builder $global): void
+                        {
+                            $global->whereNull('team_id')->where('provider', 'forge')->whereNotNull('external_id');
+                        });
+                    }
+                });
             }
         });
     }
@@ -33,6 +43,8 @@ class Server extends Model
         'control_panel',
         'encrypted_token',
         'team_id',
+        'provider',
+        'external_id',
         'success',
         'status_id',
         'data',

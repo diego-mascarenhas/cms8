@@ -31,7 +31,10 @@ class UpdateServerDomainInfo implements ShouldQueue
         } else
         {
             // Dispatch individual jobs for each server
-            Server::select('id')->whereNotNull('server_url')->orderBy('id')->chunk(100, function ($servers)
+            Server::select('id')->whereNotNull('server_url')->where(function ($query)
+            {
+                $query->whereNull('provider')->orWhere('provider', '!=', 'forge');
+            })->orderBy('id')->chunk(100, function ($servers)
             {
                 foreach ($servers as $server)
                 {
@@ -43,7 +46,10 @@ class UpdateServerDomainInfo implements ShouldQueue
 
     protected function processSingleServer(int $serverId, DomainInfoService $domainInfoService)
     {
-        if ($server = Server::whereNotNull('server_url')->find($serverId))
+        if ($server = Server::whereNotNull('server_url')->where(function ($query)
+        {
+            $query->whereNull('provider')->orWhere('provider', '!=', 'forge');
+        })->find($serverId))
         {
             $domainInfo = $domainInfoService->getDomainInfo($server->server_url);
 

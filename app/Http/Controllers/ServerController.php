@@ -57,10 +57,10 @@ class ServerController extends Controller
         {
             $inventory->reboot($server);
 
-            return to_route('server.index')->with('success', 'Forge aceptó el reinicio de '.$server->name.'.');
+            return back()->with('success', 'Forge aceptó el reinicio de '.$server->name.'.');
         } catch (DomainException $exception)
         {
-            return to_route('server.index')->with('error', $exception->getMessage());
+            return back()->with('error', $exception->getMessage());
         }
     }
 
@@ -99,8 +99,32 @@ class ServerController extends Controller
             ->with('success', 'Server created successfully.');
     }
 
-    public function show(Server $server, ServerCpanelDomainDataTable $domainDataTable): View|JsonResponse
+    public function show(Server $server, ServerCpanelDomainDataTable $domainDataTable, ForgeInventory $inventory): View|JsonResponse
     {
+        if ($server->provider === 'forge' && $server->external_id)
+        {
+            abort_unless(auth()->user()->hasRole('root'), 404);
+
+            try
+            {
+                $detail = $inventory->details($server);
+                $server->update(['data' => ['monitors' => $detail['monitors']]]);
+
+                return view('server.forge-show', [
+                    'server' => $server,
+                    'detail' => $detail,
+                    'forgeError' => null,
+                ]);
+            } catch (DomainException $exception)
+            {
+                return view('server.forge-show', [
+                    'server' => $server,
+                    'detail' => ['attributes' => [], 'sites' => [], 'monitors' => []],
+                    'forgeError' => $exception->getMessage(),
+                ]);
+            }
+        }
+
         $activeDomains = $server->domains()->where('suspended', false)->count();
         $suspendedDomains = $server->domains()->where('suspended', true)->count();
 

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\ReverseDns;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Spatie\Permission\Models\Role;
@@ -21,6 +22,18 @@ class ForgeInventoryTest extends TestCase
         parent::setUp();
         Http::preventStrayRequests();
         config(['services.forge.token' => 'fake', 'services.forge.organization' => 'demo']);
+        $this->mock(ReverseDns::class, function ($mock): void
+        {
+            $mock->shouldReceive('lookup')->zeroOrMoreTimes()->andReturnUsing(function (?string $ip): ?string
+            {
+                return match ($ip)
+                {
+                    '192.0.2.1' => 'alpha.example.test',
+                    '192.0.2.2' => 'gamma.example.test',
+                    default => null,
+                };
+            });
+        });
     }
 
     private function loginAs(string $role): void
@@ -34,41 +47,126 @@ class ForgeInventoryTest extends TestCase
 
     public function test_sync_is_global_paginated_and_repeatable(): void
     {
-        $first = ['id' => '42', 'attributes' => ['name' => 'alpha', 'ip_address' => '192.0.2.1']];
-        Http::fake([self::URL.'*' => Http::sequence()
+        $ready = ['is_ready' => true, 'connection_status' => 'successful', 'revoked' => false];
+        $first = ['id' => '42', 'attributes' => ['name' => 'alpha', 'ip_address' => '192.0.2.1'] + $ready];
+        $servers = Http::sequence()
             ->push(['data' => [$first], 'meta' => ['next_cursor' => 'next']])
-            ->push(['data' => [['id' => '43', 'attributes' => ['name' => 'beta']]]])
-            ->push(['data' => [['id' => '42', 'attributes' => ['name' => 'gamma', 'ip_address' => '192.0.2.2']]]])
-            ->push([], 202)]);
+            ->push(['data' => [['id' => '43', 'attributes' => ['name' => 'beta'] + $ready]]])
+            ->push(['data' => [['id' => '42', 'attributes' => ['name' => 'gamma', 'ip_address' => '192.0.2.2'] + $ready]]]);
+        Http::fake(function ($request) use ($servers)
+        {
+            if (str_contains($request->url(), '/42/monitors'))
+            {
+                return Http::response(['data' => [['id' => '1', 'attributes' => [
+                    'type' => 'disk', 'operator' => 'gte', 'threshold' => 90, 'minutes' => 5,
+                    'status' => 'installed', 'state' => 'ALERT', 'state_changed_at' => '2026-12-26T10:00:00Z',
+                ]]]]);
+            }
+            if (str_contains($request->url(), '/monitors'))
+            {
+                return Http::response(['data' => []]);
+            }
+            if (str_ends_with($request->url(), '/actions'))
+            {
+                return Http::response([], 202);
+            }
+
+            return $servers($request, []);
+        });
         $this->artisan('servers:sync-forge')->assertSuccessful();
         $this->assertDatabaseHas('servers', [
             'provider' => 'forge', 'external_id' => '43', 'team_id' => null,
             'server_url' => null, 'username' => null,
         ]);
         $this->loginAs('root');
-        $this->get(route('server.index'))->assertSee('Sincronizar Forge');
+        $this->get(route('server.index'))->assertSee('Sincronizar Forge')->assertSee('Alertas activas en alpha');
         $this->post(route('server.sync-forge'))->assertSessionHas('success');
         $this->assertDatabaseCount('servers', 2);
         $server = Server::withoutGlobalScopes()->where('provider', 'forge')->where('external_id', '42')->firstOrFail();
         $this->assertSame('192.0.2.2', $server->ip);
+        $this->assertSame('gamma.example.test', $server->server_url);
+        $this->assertSame(\App\Enums\ServerStatus::Active, $server->status_id);
         $this->getJson(route('server.index', ['draw' => 1]), ['X-Requested-With' => 'XMLHttpRequest'])
-            ->assertOk()->assertJsonPath('recordsTotal', 2)->assertSee('gamma')->assertSee('Reiniciar');
+            ->assertOk()->assertJsonPath('recordsTotal', 2)->assertSee('gamma')->assertSee('Forge')
+            ->assertSee('gamma.example.test')->assertSee('Reiniciar')->assertSee('Activo')->assertSee('Disco')
+            ->assertSee('ti-eye ti-sm me-2', false)->assertSee('ti-refresh ti-sm', false)
+            ->assertDontSee('btn-icon', false);
         $this->post(route('server.reboot', $server))->assertSessionHas('success');
         Http::assertSent(fn ($request): bool => $request->url() === self::URL.'/42/actions'
             && $request->hasHeader('Authorization', 'Bearer fake') && $request['action'] === 'reboot');
-        Http::assertSentCount(4);
+        Http::assertSentCount(7);
+    }
+
+    public function test_sync_does_not_reuse_a_hostname_owned_by_another_server(): void
+    {
+        Server::factory()->create(['server_url' => 'alpha.example.test']);
+        Http::fake([
+            self::URL.'/42/monitors*' => Http::response(['data' => []]),
+            self::URL => Http::response(['data' => [['id' => '42', 'attributes' => [
+                'name' => 'alpha', 'ip_address' => '192.0.2.1',
+            ]]]]),
+        ]);
+        $this->artisan('servers:sync-forge')->assertSuccessful();
+        $this->assertDatabaseHas('servers', [
+            'provider' => 'forge', 'external_id' => '42', 'server_url' => null,
+        ]);
+        $this->assertDatabaseHas('servers', ['server_url' => 'alpha.example.test', 'provider' => null]);
     }
 
     public function test_matching_external_ids_do_not_mix_providers(): void
     {
         $other = Server::factory()->create(['team_id' => null, 'provider' => 'ovh', 'external_id' => '42']);
-        Http::fake([self::URL => Http::response(['data' => [['id' => '42', 'attributes' => ['name' => 'alpha']]]])]);
+        Http::fake([
+            self::URL.'/42/monitors*' => Http::response(['data' => []]),
+            self::URL => Http::response(['data' => [['id' => '42', 'attributes' => ['name' => 'alpha']]]]),
+        ]);
         $this->loginAs('root');
         $this->post(route('server.sync-forge'))->assertSessionHas('success');
         $this->assertDatabaseHas('servers', ['provider' => 'forge', 'external_id' => '42', 'name' => 'alpha']);
         $this->assertDatabaseHas('servers', ['id' => $other->id, 'provider' => 'ovh', 'name' => $other->name]);
         $this->post(route('server.reboot', $other))->assertNotFound();
-        Http::assertSentCount(1);
+        Http::assertSentCount(2);
+    }
+
+    public function test_root_can_open_the_forge_server_detail(): void
+    {
+        $server = Server::factory()->create([
+            'team_id' => null, 'provider' => 'forge', 'external_id' => '42',
+            'name' => 'palacio', 'ip' => '192.0.2.8', 'server_url' => 'palacio.example.test',
+        ]);
+        Http::fake([
+            self::URL.'/42' => Http::response(['data' => ['id' => '42', 'attributes' => [
+                'name' => 'palacio', 'type' => 'app', 'provider' => 'hetzner', 'region' => 'fsn1',
+                'size' => 'cx22', 'ubuntu_version' => '24.04', 'php_version' => 'php84',
+                'ip_address' => '192.0.2.8', 'private_ip_address' => '10.0.0.8', 'is_ready' => true,
+                'connection_status' => 'successful',
+            ]]]),
+            self::URL.'/42/sites*' => Http::response(['data' => [['id' => '7', 'attributes' => [
+                'name' => 'cms8.test', 'status' => 'installed', 'url' => 'https://cms8.test',
+                'php_version' => 'php84', 'https' => true,
+                'repository' => ['url' => 'idoneo/cms8', 'branch' => 'main'],
+            ]]]]),
+            self::URL.'/42/monitors*' => Http::response(['data' => [['id' => '9', 'attributes' => [
+                'type' => 'disk', 'operator' => 'gte', 'threshold' => 90, 'minutes' => 5,
+                'status' => 'installed', 'state' => 'ALERT', 'state_changed_at' => '2026-12-26T10:00:00Z',
+            ]]]]),
+        ]);
+        $this->loginAs('root');
+        $this->get(route('server.show', $server))
+            ->assertOk()
+            ->assertSee('Detalle del servidor en Forge')
+            ->assertSee('fsn1')
+            ->assertSee('php84')
+            ->assertSee('10.0.0.8')
+            ->assertSee('palacio.example.test')
+            ->assertSee('cms8.test')
+            ->assertSee('idoneo/cms8')
+            ->assertSee('Este servidor tiene alertas activas.')
+            ->assertSee('Disco')
+            ->assertSee('Alerta');
+        $this->loginAs('admin');
+        $this->get(route('server.show', $server))->assertNotFound();
+        Http::assertSentCount(3);
     }
 
     public function test_admin_cannot_access_global_servers_or_invoke_forge(): void
@@ -91,9 +189,22 @@ class ForgeInventoryTest extends TestCase
         $this->artisan('servers:sync-forge')->assertFailed();
         Http::assertNothingSent();
         config(['services.forge.token' => 'fake']);
-        Http::fake([self::URL.'*' => Http::sequence()
+        $servers = Http::sequence()
             ->push(['data' => [['id' => '99', 'attributes' => ['name' => 'alpha']]], 'meta' => ['next_cursor' => 'next']])
-            ->push([], 503)->push([], 503)]);
+            ->push([], 503);
+        Http::fake(function ($request) use ($servers)
+        {
+            if (str_contains($request->url(), '/monitors'))
+            {
+                return Http::response(['data' => []]);
+            }
+            if (str_ends_with($request->url(), '/actions'))
+            {
+                return Http::response([], 503);
+            }
+
+            return $servers($request, []);
+        });
         $this->post(route('server.sync-forge'))->assertSessionHas('error');
         $this->assertDatabaseMissing('servers', ['provider' => 'forge', 'external_id' => '99']);
         $server = Server::factory()->create(['team_id' => null, 'provider' => 'forge', 'external_id' => '42']);
