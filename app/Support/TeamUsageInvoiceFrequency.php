@@ -91,7 +91,7 @@ class TeamUsageInvoiceFrequency
      *
      * @return array{0: Carbon, 1: Carbon}
      */
-    public static function window(Team $team, ?TeamBillingFrequency $frequency = null, ?Carbon $now = null): array
+    public static function window(Team $team, ?TeamBillingFrequency $frequency = null, ?Carbon $now = null, bool $seedCycle = true): array
     {
         $frequency ??= self::for($team);
         $now = ($now ?? now())->copy();
@@ -107,7 +107,10 @@ class TeamUsageInvoiceFrequency
             return self::calendarWindow($frequency, $now);
         }
 
-        self::ensureCycleSeeded($team);
+        if ($seedCycle)
+        {
+            self::ensureCycleSeeded($team);
+        }
 
         $cycleStart = self::periodStartsAt($team);
         if ($cycleStart !== null)
@@ -227,12 +230,12 @@ class TeamUsageInvoiceFrequency
      *
      * @return list<array{from: Carbon, closes_on: Carbon, frequency: TeamBillingFrequency}>
      */
-    public static function closedWindows(Team $team, ?Carbon $now = null, ?Carbon $since = null): array
+    public static function closedWindows(Team $team, ?Carbon $now = null, ?Carbon $since = null, bool $seedCycle = true): array
     {
         $now = ($now ?? now())->copy();
         $frequency = self::for($team);
         $since = ($since ?? $now->copy()->subMonthsNoOverflow(3))->copy()->startOfDay();
-        [$openFrom, $openTo] = self::window($team, $frequency, $now);
+        [$openFrom, $openTo] = self::window($team, $frequency, $now, $seedCycle);
         $windows = [];
 
         if ($openTo->lte($now) && $openFrom->gte($since))

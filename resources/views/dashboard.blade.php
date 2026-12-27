@@ -533,6 +533,18 @@
             showPanel('interactions-breakdown');
         });
     </script>
+    <script>
+        document.querySelectorAll('[id^="usage-tab-"]').forEach(function (tab) {
+            tab.addEventListener('shown.bs.tab', function () {
+                document.querySelectorAll('[id^="usage-tab-"]').forEach(function (item) {
+                    const color = item.getAttribute('data-color');
+                    const active = item === tab;
+                    item.classList.toggle('bg-' + color, active);
+                    item.classList.toggle('bg-label-' + color, !active);
+                });
+            });
+        });
+    </script>
 @endsection
 
 @section('content')
@@ -1105,42 +1117,48 @@
                     <div class="d-flex align-items-start justify-content-between gap-2">
                         <div class="card-title mb-0">
                             <h5 class="mb-0">{{ __('Cobros de consumo') }}</h5>
-                            <small class="text-muted">{{ __('Borradores de Stripe (todos los equipos)') }}</small>
+                            <small class="text-muted">{{ __('Todos los equipos') }}</small>
                         </div>
                         <a href="{{ route('invoice.index', ['summary_filter' => 'draft']) }}" class="btn btn-sm btn-label-secondary text-nowrap">
                             <i class="ti ti-file-invoice ti-xs me-1"></i>{{ __('View drafts') }}
                         </a>
                     </div>
-                    <div class="d-flex flex-wrap gap-2 mt-3">
-                        <span class="badge bg-label-warning">
-                            {{ $usageBillingAttentions['draft_count'] }} {{ __('borrador') }}{{ $usageBillingAttentions['draft_count'] === 1 ? '' : 'es' }}
-                        </span>
-                        <span class="badge bg-label-danger">
-                            {{ $usageBillingAttentions['open_count'] }} {{ __('sin cobrar') }}
-                        </span>
-                        @if (($usageBillingAttentions['overdue_count'] ?? 0) > 0)
-                            <span class="badge bg-label-danger">
-                                {{ $usageBillingAttentions['overdue_count'] }} {{ __('vencida') }}{{ $usageBillingAttentions['overdue_count'] === 1 ? '' : 's' }}
-                            </span>
-                        @endif
+                    @php
+                        $usageTabs = [
+                            'live' => [__('En curso'), __('Consumos en curso y cierres sin borrador'), 'live_items', 'live_total_label', 'info'],
+                            'draft' => [__('Borradores'), __('Borradores de Stripe (todos los equipos)'), 'items', 'total_label', 'warning'],
+                            'overdue' => [__('Vencidos'), __('Facturas de consumo vencidas'), 'overdue_items', 'overdue_total_label', 'danger'],
+                            'paid' => [__('Cobrados'), __('Cobros del mes pasado'), 'paid_items', 'paid_total_label', 'success'],
+                        ];
+                    @endphp
+                    <div class="nav d-flex flex-wrap gap-2 mt-3" role="tablist">
+                        @foreach ($usageTabs as $key => [$label, $description, $itemsKey, $totalKey, $color])
+                            <button type="button"
+                                class="nav-link badge border-0 {{ $loop->first ? 'active bg-'.$color : 'bg-label-'.$color }}"
+                                id="usage-tab-{{ $key }}" data-bs-toggle="pill" data-bs-target="#usage-{{ $key }}"
+                                data-color="{{ $color }}"
+                                role="tab" aria-controls="usage-{{ $key }}" aria-selected="{{ $loop->first ? 'true' : 'false' }}">
+                                {{ $label }} · {{ count($usageBillingAttentions[$itemsKey] ?? []) }}
+                            </button>
+                        @endforeach
                         @if (($usageBillingAttentions['uncollectible_count'] ?? 0) > 0)
                             <span class="badge bg-label-dark">
                                 {{ $usageBillingAttentions['uncollectible_count'] }} {{ __('incobrable') }}{{ $usageBillingAttentions['uncollectible_count'] === 1 ? '' : 's' }}
                             </span>
                         @endif
-                        <span class="badge bg-label-secondary">
-                            {{ number_format($usageBillingAttentions['total_cents'] / 100, 2, ',', '.') }}
-                            {{ strtoupper($usageBillingAttentions['currency'] ?? 'EUR') }}
-                        </span>
                     </div>
                 </div>
                 <div class="card-body pt-3">
-                    @if (empty($usageBillingAttentions['items']))
-                        <div class="text-center text-muted py-4">
-                            <i class="ti ti-circle-check ti-lg d-block mb-2 text-success"></i>
-                            {{ __('No hay borradores de Stripe pendientes.') }}
-                        </div>
-                    @else
+                    <div class="tab-content p-0">
+                    @foreach ($usageTabs as $key => [$label, $description, $itemsKey, $totalKey, $color])
+                    <div class="tab-pane fade {{ $loop->first ? 'show active' : '' }}" id="usage-{{ $key }}" role="tabpanel" aria-labelledby="usage-tab-{{ $key }}">
+                        <small class="text-muted">{{ $description }}</small>
+                        @if (filled($usageBillingAttentions[$totalKey]))
+                            <h5 class="my-2">{{ $usageBillingAttentions[$totalKey] }}</h5>
+                        @endif
+                        @if (empty($usageBillingAttentions[$itemsKey]))
+                            <p class="text-muted text-center py-3">{{ __('Sin registros') }}</p>
+                        @else
                         <div class="table-responsive" style="max-height: 360px;">
                             <table class="table table-sm table-borderless mb-0">
                                 <thead>
@@ -1151,20 +1169,22 @@
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    @foreach ($usageBillingAttentions['items'] as $item)
+                                    @foreach ($usageBillingAttentions[$itemsKey] as $item)
                                         <tr>
                                             <td class="align-middle">
-                                                <a href="{{ $item['account_url'] }}" class="text-body fw-medium d-block">{{ $item['team_name'] }}</a>
-                                                <span class="small text-muted text-nowrap">{{ $item['period_from'] }} – {{ $item['period_to'] }}</span>
+                                                <a href="{{ route('account.edit', $item['team_id']) }}" class="text-body fw-medium d-block">{{ $item['team_name'] }}</a>
+                                                <span class="small text-muted text-nowrap">{{ $item['period'] }}</span>
+                                                @if ($key === 'live' && $item['status'] === 'Sin borrador')
+                                                    <span class="badge bg-label-warning">{{ __('Sin borrador') }}</span>
+                                                @endif
                                             </td>
                                             <td class="align-middle text-end text-nowrap">
-                                                {{ number_format($item['billed_cents'] / 100, 2, ',', '.') }}
-                                                {{ strtoupper($item['currency']) }}
+                                                {{ $item['amount'] }}
                                             </td>
                                             <td class="align-middle text-end text-nowrap">
-                                                @if (! empty($item['stripe_url']))
-                                                    <a href="{{ $item['stripe_url'] }}" target="_blank" rel="noopener" class="btn btn-sm btn-icon btn-label-secondary" title="{{ __('Abrir en Stripe') }}">
-                                                        <i class="ti ti-external-link ti-xs"></i>
+                                                @if (filled($item['invoice_url'] ?? null))
+                                                    <a href="{{ $item['invoice_url'] }}" @if (str_starts_with((string) $item['invoice_url'], 'http')) target="_blank" rel="noopener" @endif class="btn btn-sm btn-icon btn-label-secondary" title="{{ __('Ver factura') }}">
+                                                        <i class="ti ti-file-invoice ti-xs"></i>
                                                     </a>
                                                 @endif
                                             </td>
@@ -1173,7 +1193,10 @@
                                 </tbody>
                             </table>
                         </div>
-                    @endif
+                        @endif
+                    </div>
+                    @endforeach
+                    </div>
                 </div>
             </div>
         </div>

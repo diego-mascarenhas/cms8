@@ -23,11 +23,11 @@ use App\Models\ServiceSync;
 use App\Models\Task;
 use App\Models\TaskStatus;
 use App\Models\Team;
-use App\Models\TeamUsageInvoice;
 use App\Models\Time;
 use App\Models\User;
 use App\Models\UserDailyPerformanceInsight;
 use App\Services\AgentConversationContextService;
+use App\Services\Billing\UsageBillingDashboard;
 use App\Services\ContactDailySentimentService;
 use App\Services\DashboardAnalyticsService;
 use App\Services\Finance\PaymentReportingCurrencyService;
@@ -1288,95 +1288,30 @@ class DashboardController extends Controller
             return null;
         }
 
-        $drafts = TeamUsageInvoice::query()
-            ->with(['team:id,name'])
-            ->where('status', TeamUsageInvoice::STATUS_DRAFT)
-            ->whereNotNull('stripe_invoice_id')
-            ->whereHas('team', function ($query)
-            {
-                $query->where('personal_team', false)
-                    ->where('name', '!=', DemoTeam::TEAM_NAME);
-            })
-            ->orderByDesc('period_to')
-            ->orderByDesc('id');
-
-        $currency = strtolower((string) ($drafts->clone()->value('currency') ?: 'eur'));
-        $billableTeams = function ($query)
+        $summary = app(UsageBillingDashboard::class)->summary(businessOnly: true);
+        $keys = ['items', 'overdue_items', 'paid_items', 'live_items'];
+        $enterpriseIds = $this->draftEnterpriseIds($user, collect($keys)->flatMap(fn (string $key): array => $summary[$key]));
+        foreach ($keys as $key)
         {
-            $query->where('personal_team', false)
-                ->where('name', '!=', DemoTeam::TEAM_NAME);
-        };
-        $openCount = TeamUsageInvoice::query()
-            ->where('status', TeamUsageInvoice::STATUS_OPEN)
-            ->whereHas('team', $billableTeams)
-            ->count();
-        $overdue = $this->overdueUsageInvoicesQuery($billableTeams);
-        $overdueCurrency = strtolower((string) ($overdue->clone()->value('currency') ?: $currency));
-
-        $items = $drafts->clone()->limit(6)->get();
-        $overdueItems = $overdue->clone()->limit(6)->get();
-        $enterpriseIds = $this->draftEnterpriseIds($user, $items->concat($overdueItems));
-
-        return [
-            'draft_count' => $drafts->clone()->count(),
-            'open_count' => $openCount,
-            'overdue_count' => $overdue->clone()->count(),
-            'total_label' => $this->moneyLabel((int) $drafts->clone()->sum('billed_cents'), $currency),
-            'overdue_total_label' => $this->moneyLabel((int) $overdue->clone()->sum('billed_cents'), $overdueCurrency),
-            'items' => $this->usageInvoiceWidgetItems($items, $enterpriseIds, 'Borrador'),
-            'overdue_items' => $this->usageInvoiceWidgetItems($overdueItems, $enterpriseIds, 'Vencida'),
-        ];
-    }
-
-    /**
-     * @param  callable(Builder): mixed  $billableTeams
-     */
-    private function overdueUsageInvoicesQuery(callable $billableTeams): Builder
-    {
-        $overdueCutoff = now()->subDays(7);
-
-        return TeamUsageInvoice::query()
-            ->with(['team:id,name'])
-            ->where('status', TeamUsageInvoice::STATUS_OPEN)
-            ->whereHas('team', $billableTeams)
-            ->where(function ($query) use ($overdueCutoff)
+            $summary[$key] = array_map(static function (array $row) use ($enterpriseIds): array
             {
-                $query->where(function ($inner) use ($overdueCutoff)
+                $row['enterprise_id'] = $enterpriseIds[$row['team_id']] ?? null;
+                unset($row['team_id'], $row['stripe_invoice_id']);
+
+                if (isset($row['invoice_url']) && str_contains((string) $row['invoice_url'], '/account-management/'))
                 {
-                    $inner->whereNotNull('issued_at')->where('issued_at', '<', $overdueCutoff);
-                })->orWhere(function ($inner) use ($overdueCutoff)
-                {
-                    $inner->whereNull('issued_at')
-                        ->whereNotNull('period_to')
-                        ->where('period_to', '<', $overdueCutoff);
-                });
-            })
-            ->orderBy('issued_at')
-            ->orderBy('period_to')
-            ->orderBy('id');
+                    $row['invoice_url'] = null;
+                }
+
+                return $row;
+            }, $summary[$key]);
+        }
+
+        return $summary;
     }
 
     /**
-     * @param  Collection<int, TeamUsageInvoice>  $items
-     * @param  array<int, int>  $enterpriseIds
-     * @return list<array{id: int, team_name: string, enterprise_id: int|null, amount: string, status: string}>
-     */
-    private function usageInvoiceWidgetItems(Collection $items, array $enterpriseIds, string $status): array
-    {
-        return $items->map(function (TeamUsageInvoice $invoice) use ($enterpriseIds, $status): array
-        {
-            return [
-                'id' => $invoice->id,
-                'team_name' => $invoice->team?->name ?? ('Team #'.$invoice->team_id),
-                'enterprise_id' => $enterpriseIds[(int) $invoice->team_id] ?? null,
-                'amount' => $this->moneyLabel((int) $invoice->billed_cents, (string) ($invoice->currency ?: 'eur')),
-                'status' => $status,
-            ];
-        })->values()->all();
-    }
-
-    /**
-     * @param  Collection<int, TeamUsageInvoice>  $items
+     * @param  Collection<int, array<string, mixed>>  $items
      * @return array<int, int>
      */
     private function draftEnterpriseIds(User $user, Collection $items): array
@@ -1437,11 +1372,6 @@ class DashboardController extends Controller
         $value = preg_replace('/\b(s l|s a|s r l|s l u|llc|ltd|inc|sa|sl|srl|slu)\b/', ' ', $value) ?? $value;
 
         return trim(preg_replace('/\s+/', ' ', $value) ?? $value);
-    }
-
-    private function moneyLabel(int $cents, string $currency): string
-    {
-        return number_format($cents / 100, 2, ',', '.').' '.strtoupper($currency);
     }
 
     /**
