@@ -7,17 +7,15 @@ use App\Models\CalendarEvent;
 use App\Models\Contact;
 use App\Models\ContactStatus;
 use App\Models\Enterprise;
-use App\Models\Invoice;
-use App\Models\InvoiceSync;
 use App\Models\List60;
 use App\Models\Project;
 use App\Models\ProjectStatus;
 use App\Models\SubscriptionProduct;
 use App\Models\Task;
 use App\Models\TaskStatus;
-use App\Models\TeamUsageInvoice;
 use App\Models\Time;
 use App\Models\UserContactAction;
+use App\Services\Billing\UsageBillingDashboard;
 use App\Services\ContactDailySentimentService;
 use App\Services\ContactInteractionChartDataService;
 use App\Services\DailyTeamDigestMetricsCollector;
@@ -146,7 +144,9 @@ class DashboardController extends Controller
 
         $dashboardCalendarData = $this->buildDashboardCalendarData($activeTeam);
 
-        $usageBillingAttentions = $this->buildUsageBillingAttentions();
+        $usageBillingAttentions = auth()->user()?->canSeeCrossTeamUsageBilling()
+            ? app(UsageBillingDashboard::class)->summary(businessOnly: false)
+            : null;
 
         return view('dashboard', compact(
             'activeTeam',
@@ -493,215 +493,6 @@ class DashboardController extends Controller
     }
 
     /**
-     * Root-only: all Stripe draft usage invoices across teams (plus open/uncollectible counts).
-     *
-     * @return array{
-     *     draft_count: int,
-     *     open_count: int,
-     *     overdue_count: int,
-     *     uncollectible_count: int,
-     *     total_cents: int,
-     *     currency: string,
-     *     items: list<array{
-     *         id: int,
-     *         team_id: int,
-     *         team_name: string,
-     *         status: string,
-     *         status_label: string,
-     *         status_badge: string,
-     *         billed_cents: int,
-     *         currency: string,
-     *         period_label: string,
-     *         period_from: string,
-     *         period_to: string,
-     *         stripe_invoice_id: ?string,
-     *         stripe_url: ?string,
-     *         account_url: ?string
-     *     }>
-     * }|null
-     */
-    private function buildUsageBillingAttentions(): ?array
-    {
-        if (! auth()->user()?->canSeeCrossTeamUsageBilling())
-        {
-            return null;
-        }
-
-        $this->reconcileFinalizedUsageDrafts();
-
-        $draftCount = TeamUsageInvoice::query()
-            ->where('status', TeamUsageInvoice::STATUS_DRAFT)
-            ->whereNotNull('stripe_invoice_id')
-            ->count();
-        $openCount = TeamUsageInvoice::query()
-            ->where('status', TeamUsageInvoice::STATUS_OPEN)
-            ->count();
-        $uncollectibleCount = TeamUsageInvoice::query()
-            ->where('status', TeamUsageInvoice::STATUS_UNCOLLECTIBLE)
-            ->count();
-
-        $invoices = TeamUsageInvoice::query()
-            ->with(['team' => fn ($q) => $q->select('id', 'name')])
-            ->where('status', TeamUsageInvoice::STATUS_DRAFT)
-            ->whereNotNull('stripe_invoice_id')
-            ->orderByDesc('period_to')
-            ->orderByDesc('id')
-            ->get();
-
-        $currency = strtolower((string) ($invoices->first()?->currency ?: 'eur'));
-        $stripeBase = str_starts_with((string) config('cashier.key'), 'pk_test_')
-            ? 'https://dashboard.stripe.com/test/'
-            : 'https://dashboard.stripe.com/';
-
-        $items = $invoices->map(function (TeamUsageInvoice $invoice) use ($stripeBase): array
-        {
-            $from = $invoice->period_from?->format('d/m/Y') ?? '—';
-            $to = $invoice->period_to?->format('d/m/Y') ?? '—';
-            $stripeId = $invoice->stripe_invoice_id;
-            [$statusLabel, $statusBadge] = $this->usageInvoiceAttentionPresentation($invoice);
-
-            return [
-                'id' => (int) $invoice->id,
-                'team_id' => (int) $invoice->team_id,
-                'team_name' => $invoice->team?->name ?? ('Team #'.$invoice->team_id),
-                'status' => (string) $invoice->status,
-                'status_label' => $statusLabel,
-                'status_badge' => $statusBadge,
-                'billed_cents' => (int) $invoice->billed_cents,
-                'currency' => strtolower((string) ($invoice->currency ?: 'eur')),
-                'period_label' => $from.' – '.$to,
-                'period_from' => $from,
-                'period_to' => $to,
-                'stripe_invoice_id' => $stripeId,
-                'stripe_url' => $stripeId ? $stripeBase.'invoices/'.$stripeId : null,
-                'account_url' => route('account.edit', $invoice->team_id),
-            ];
-        })->values()->all();
-
-        $overdueCutoff = now()->subDays(7);
-        $overdueCount = TeamUsageInvoice::query()
-            ->where('status', TeamUsageInvoice::STATUS_OPEN)
-            ->where(function ($query) use ($overdueCutoff)
-            {
-                $query->where(function ($q) use ($overdueCutoff)
-                {
-                    $q->whereNotNull('issued_at')->where('issued_at', '<', $overdueCutoff);
-                })->orWhere(function ($q) use ($overdueCutoff)
-                {
-                    $q->whereNull('issued_at')
-                        ->whereNotNull('period_to')
-                        ->where('period_to', '<', $overdueCutoff);
-                });
-            })
-            ->count();
-
-        return [
-            'draft_count' => $draftCount,
-            'open_count' => $openCount,
-            'overdue_count' => $overdueCount,
-            'uncollectible_count' => $uncollectibleCount,
-            'total_cents' => (int) $invoices->sum('billed_cents'),
-            'currency' => $currency,
-            'items' => $items,
-        ];
-    }
-
-    /**
-     * Stripe drafts that were already finalized stay listed here until the local row is updated.
-     */
-    private function reconcileFinalizedUsageDrafts(): void
-    {
-        $drafts = TeamUsageInvoice::query()
-            ->where('status', TeamUsageInvoice::STATUS_DRAFT)
-            ->whereNotNull('stripe_invoice_id')
-            ->get(['id', 'stripe_invoice_id', 'status']);
-
-        if ($drafts->isEmpty())
-        {
-            return;
-        }
-
-        $stripeIds = $drafts->pluck('stripe_invoice_id')->filter()->unique()->values()->all();
-
-        $syncs = InvoiceSync::query()
-            ->where('provider', 'stripe')
-            ->whereIn('external_id', $stripeIds)
-            ->get(['external_id', 'status', 'paid', 'number'])
-            ->keyBy('external_id');
-
-        $invoices = Invoice::withoutGlobalScopes()
-            ->whereIn('source_reference_id', $stripeIds)
-            ->whereNull('deleted_at')
-            ->get(['source_reference_id', 'status', 'number'])
-            ->keyBy('source_reference_id');
-
-        foreach ($drafts as $draft)
-        {
-            $stripeId = (string) $draft->stripe_invoice_id;
-            $sync = $syncs->get($stripeId);
-            $status = $sync !== null
-                ? $this->usageStatusFromStripe((string) $sync->status, (bool) $sync->paid, $sync->number)
-                : TeamUsageInvoice::STATUS_DRAFT;
-
-            if ($status === TeamUsageInvoice::STATUS_DRAFT)
-            {
-                $invoice = $invoices->get($stripeId);
-                if ($invoice !== null)
-                {
-                    $status = $this->usageStatusFromLocalInvoice((int) $invoice->status, $invoice->number);
-                }
-            }
-
-            if ($status === TeamUsageInvoice::STATUS_DRAFT)
-            {
-                continue;
-            }
-
-            $draft->forceFill(['status' => $status])->save();
-        }
-    }
-
-    private function usageStatusFromStripe(string $status, bool $paid, ?string $number): string
-    {
-        $status = strtolower(trim($status));
-
-        if ($status === 'void')
-        {
-            return TeamUsageInvoice::STATUS_VOID;
-        }
-
-        if ($paid || $status === 'paid')
-        {
-            return TeamUsageInvoice::STATUS_PAID;
-        }
-
-        if ($status === 'uncollectible')
-        {
-            return TeamUsageInvoice::STATUS_UNCOLLECTIBLE;
-        }
-
-        if ($status === 'open' || ($status === 'draft' && filled($number)))
-        {
-            return TeamUsageInvoice::STATUS_OPEN;
-        }
-
-        return TeamUsageInvoice::STATUS_DRAFT;
-    }
-
-    private function usageStatusFromLocalInvoice(int $status, ?string $number): string
-    {
-        return match ($status)
-        {
-            2 => TeamUsageInvoice::STATUS_PAID,
-            3 => TeamUsageInvoice::STATUS_VOID,
-            7 => TeamUsageInvoice::STATUS_UNCOLLECTIBLE,
-            1 => TeamUsageInvoice::STATUS_OPEN,
-            9 => filled($number) ? TeamUsageInvoice::STATUS_OPEN : TeamUsageInvoice::STATUS_DRAFT,
-            default => TeamUsageInvoice::STATUS_DRAFT,
-        };
-    }
-
-    /**
      * Attach hours/task counters for the dashboard projects table (avoids N+1 accessors).
      *
      * @param  \Illuminate\Support\Collection<int, Project>  $projects
@@ -782,44 +573,6 @@ class DashboardController extends Controller
             $project->setAttribute('dashboard_open_tasks', (int) ($stats['open_tasks'] ?? 0));
             $project->setAttribute('dashboard_total_tasks', (int) ($stats['total_tasks'] ?? 0));
         }
-    }
-
-    /**
-     * @return array{0: string, 1: string, 2: bool}
-     */
-    private function usageInvoiceAttentionPresentation(TeamUsageInvoice $invoice): array
-    {
-        if ($invoice->status === TeamUsageInvoice::STATUS_UNCOLLECTIBLE)
-        {
-            return [__('Incobrable'), 'bg-label-dark', true];
-        }
-
-        if ($invoice->status === TeamUsageInvoice::STATUS_OPEN)
-        {
-            $reference = $invoice->issued_at ?? $invoice->period_to;
-            $isOverdue = $reference !== null && $reference->lt(now()->subDays(7));
-
-            if ($isOverdue)
-            {
-                return [__('Vencida / fallida'), 'bg-label-danger', true];
-            }
-
-            return [__('Sin cobrar'), 'bg-label-danger', false];
-        }
-
-        if ($invoice->status === TeamUsageInvoice::STATUS_DRAFT)
-        {
-            $isPastPeriod = $invoice->period_to !== null && $invoice->period_to->lt(now());
-
-            if ($isPastPeriod)
-            {
-                return [__('Borrador vencido'), 'bg-label-warning', true];
-            }
-
-            return [__('Borrador'), 'bg-label-warning', false];
-        }
-
-        return [__('Borrador'), 'bg-label-warning', false];
     }
 
     /**

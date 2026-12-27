@@ -52,7 +52,7 @@ class TeamUsageInvoiceDraftIssuer
     /**
      * @return list<array{kind: string, frequency: TeamBillingFrequency, from: Carbon, closes_on: Carbon, adjustment: ?TeamUsageInvoiceAdjustment}>
      */
-    public function dueJobs(Team $team, ?Carbon $now = null): array
+    public function dueJobs(Team $team, ?Carbon $now = null, bool $seedCycle = true): array
     {
         $now = ($now ?? now())->copy();
         $frequency = TeamUsageInvoiceFrequency::for($team);
@@ -61,7 +61,7 @@ class TeamUsageInvoiceDraftIssuer
             : $now->copy()->subMonthsNoOverflow(2);
         $jobs = [];
 
-        foreach (TeamUsageInvoiceFrequency::closedWindows($team, $now, $since) as $window)
+        foreach (TeamUsageInvoiceFrequency::closedWindows($team, $now, $since, $seedCycle) as $window)
         {
             if ($this->alreadyIssued($team, $window['from'], $window['closes_on']))
             {

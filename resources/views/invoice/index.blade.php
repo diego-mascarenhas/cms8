@@ -84,6 +84,16 @@
     .filter-invoice-summary.active-filter {
         box-shadow: 0 0 0 2px var(--bs-primary);
     }
+
+    #invoice-operation-filter-wrapper .form-group {
+        margin-bottom: 0;
+        min-width: 8rem;
+    }
+
+    #invoice-operation-filter-wrapper .select2-container {
+        width: 100% !important;
+        min-width: 8rem;
+    }
 </style>
 
 @section('content')
@@ -154,6 +164,18 @@
         <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
     </div>
 @endif
+
+<div id="invoice-operation-filter-wrapper" class="d-inline-flex align-items-center flex-shrink-0 text-start d-none">
+    <label for="invoice-filter-operation" class="form-label mb-0 me-2 text-nowrap">{{ __('Operation') }}</label>
+    <x-input-select
+        id="invoice-filter-operation"
+        :aria-label="__('Operation')"
+        :options="['all' => __('All'), 'sell' => __('Sale'), 'buy' => __('Purchase')]"
+        :value="$initialOperationFilter ?? 'all'"
+        :allow-clear="false"
+        :search="false"
+    />
+</div>
 
 <div class="card">
     <div class="card-body">

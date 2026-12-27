@@ -2,9 +2,15 @@
 
 namespace Tests\Feature\Api;
 
+use App\Models\Contact;
+use App\Models\ContactInteraction;
+use App\Models\ContactStatus;
 use App\Models\Team;
 use App\Models\User;
 use App\Models\UserProductPresence;
+use Database\Seeders\ContactStatusSeeder;
+use Database\Seeders\CountrySeeder;
+use Database\Seeders\LanguageSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -120,6 +126,109 @@ class DashboardOnlineUsersTest extends TestCase
         );
 
         $this->assertFalse($people->contains(fn (array $person): bool => $person['name'] === 'Usuario Idle'));
+    }
+
+    public function test_online_people_include_contact_avatar_and_last_interaction(): void
+    {
+        $this->seed([
+            CountrySeeder::class,
+            LanguageSeeder::class,
+            ContactStatusSeeder::class,
+        ]);
+
+        [$admin, $team] = $this->makeStaff('admin');
+        $client = User::factory()->create(['name' => 'Diego Mascarenhas']);
+        $client->teams()->attach($team->id, ['role' => 'client']);
+        $client->forceFill(['current_team_id' => $team->id])->save();
+
+        $status = ContactStatus::query()->where('name', 'Lead')->firstOrFail();
+        $contact = Contact::factory()->create([
+            'team_id' => $team->id,
+            'user_id' => $client->id,
+            'name' => 'Diego',
+            'surname' => 'Mascarenhas',
+            'responsible_id' => $admin->id,
+            'creator_id' => $admin->id,
+            'status_id' => $status->id,
+        ]);
+
+        $occurredAt = now()->subDay()->startOfHour();
+        ContactInteraction::factory()->create([
+            'contact_id' => $contact->id,
+            'user_id' => $admin->id,
+            'occurred_at' => $occurredAt,
+        ]);
+
+        UserProductPresence::query()->create([
+            'user_id' => $client->id,
+            'team_id' => $team->id,
+            'product' => 'growhit',
+            'role' => 'client',
+            'last_seen_at' => now()->subMinute(),
+        ]);
+
+        $people = collect(
+            $this->withHeader('Authorization', 'Bearer '.$admin->createToken('dashboard')->plainTextToken)
+                ->getJson('/api/dashboard?scope=crm')
+                ->assertOk()
+                ->json('online_users.people'),
+        );
+
+        $person = $people->first(fn (array $row): bool => (int) $row['id'] === (int) $client->id);
+        $this->assertIsArray($person);
+        $this->assertSame($contact->id, $person['contact_id']);
+        $this->assertNotEmpty($person['avatar_url']);
+        $this->assertSame($occurredAt->toIso8601String(), $person['last_interaction_at']);
+    }
+
+    public function test_root_online_people_keep_the_contact_from_the_person_team(): void
+    {
+        $this->seed([
+            CountrySeeder::class,
+            LanguageSeeder::class,
+            ContactStatusSeeder::class,
+        ]);
+
+        Role::firstOrCreate(['name' => 'root', 'guard_name' => 'web']);
+        [$root, $team] = $this->makeStaff('root');
+
+        $clientOwner = User::factory()->create();
+        $client = User::factory()->create(['name' => 'Cliente Remoto']);
+        $clientTeam = Team::factory()->create(['user_id' => $clientOwner->id, 'name' => 'Team Cliente']);
+        $client->teams()->attach($clientTeam->id, ['role' => 'client']);
+        $client->forceFill(['current_team_id' => $clientTeam->id])->save();
+
+        $status = ContactStatus::query()->where('name', 'Lead')->firstOrFail();
+        $contact = Contact::factory()->create([
+            'team_id' => $clientTeam->id,
+            'user_id' => $client->id,
+            'name' => 'Cliente',
+            'surname' => 'Remoto',
+            'responsible_id' => $clientOwner->id,
+            'creator_id' => $clientOwner->id,
+            'status_id' => $status->id,
+        ]);
+
+        UserProductPresence::query()->create([
+            'user_id' => $client->id,
+            'team_id' => $clientTeam->id,
+            'product' => 'mailer',
+            'role' => 'client',
+            'last_seen_at' => now(),
+        ]);
+
+        $people = collect(
+            $this->withHeader('Authorization', 'Bearer '.$root->createToken('dashboard')->plainTextToken)
+                ->withHeader('X-Idoneo-App', 'growhit')
+                ->getJson('/api/dashboard?scope=crm')
+                ->assertOk()
+                ->json('online_users.people'),
+        );
+
+        $person = $people->first(fn (array $row): bool => (int) $row['id'] === (int) $client->id);
+        $this->assertIsArray($person);
+        $this->assertSame($contact->id, $person['contact_id']);
+        $this->assertSame($team->id, $root->current_team_id);
     }
 
     /**

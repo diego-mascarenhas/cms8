@@ -79,6 +79,7 @@ class SharedWhatsAppTest extends TestCase
 
     public function test_only_current_absence_threads_are_visible_with_history_and_direct_access_expires(): void
     {
+        $this->source->setSetting('whatsapp_share_always', '0');
         $this->share();
         foreach ([$this->peer, '34600777888'] as $from)
         {
@@ -164,6 +165,48 @@ class SharedWhatsAppTest extends TestCase
         $this->staff->switchTeam($this->source);
         $this->actingAs($this->staff)->putJson($share)->assertForbidden();
         $this->assertDatabaseCount('team_whatsapp_shares', 0);
+    }
+
+    public function test_share_always_is_on_by_default_and_shows_threads_without_ausente(): void
+    {
+        $this->mode = 'unknown';
+        $this->share();
+        Conversation::query()->create([
+            'channel' => 'whatsapp', 'direction' => 'inbound', 'from' => '34600777888',
+            'to' => $this->number, 'body' => 'Untagged history', 'status' => 'read',
+        ]);
+        $this->owner->switchTeam($this->source);
+        $html = $this->actingAs($this->owner)->get(route('team-settings.edit', [$this->source, 'chat']))->assertOk()
+            ->assertSee('Compartir siempre, sin esperar Ausente')
+            ->getContent();
+        $this->assertMatchesRegularExpression('/id="whatsapp_share_always"[^>]*checked/', $html);
+        $this->assertTrue($this->source->fresh()->sharesWhatsAppAlways());
+        \Laravel\Sanctum\Sanctum::actingAs($this->staff);
+        $list = route('api.chat.whatsapp-list', ['include_shared' => 1]);
+        $this->getJson($list)->assertOk()->assertJsonCount(3, 'contacts')
+            ->assertJsonFragment(['from' => $this->peer, 'shared_number' => $this->number])
+            ->assertJsonFragment(['from' => '34600777888', 'shared_number' => $this->number]);
+        $this->getJson(route('api.chat.shared.show', [$this->workspace, $this->source, $this->number, '34600777888']))
+            ->assertOk()->assertJsonFragment(['body' => 'Untagged history']);
+    }
+
+    public function test_only_the_source_owner_can_require_ausente_before_sharing_threads(): void
+    {
+        $this->share();
+        $url = route('team-settings.chat.whatsapp-share-always', $this->source);
+        $this->actingAs($this->staff)->postJson($url, ['always' => 0])->assertForbidden();
+        $this->owner->switchTeam($this->source);
+        $this->actingAs($this->owner)->post($url, ['always' => 0])
+            ->assertRedirect(route('team-settings.edit', [$this->source, 'chat']));
+        $this->assertFalse($this->source->fresh()->sharesWhatsAppAlways());
+        $this->mode = 'unknown';
+        \Laravel\Sanctum\Sanctum::actingAs($this->staff);
+        $this->getJson(route('api.chat.whatsapp-list', ['include_shared' => 1]))->assertOk()->assertJsonCount(1, 'contacts');
+        $this->getJson(route('api.chat.shared.show', [$this->workspace, $this->source, $this->number, $this->peer]))->assertNotFound();
+        $this->actingAs($this->owner)->post($url, ['always' => 1])->assertRedirect();
+        $this->assertTrue($this->source->fresh()->sharesWhatsAppAlways());
+        \Laravel\Sanctum\Sanctum::actingAs($this->staff);
+        $this->getJson(route('api.chat.shared.show', [$this->workspace, $this->source, $this->number, $this->peer]))->assertOk();
     }
 
     public function test_only_the_selected_workspace_can_read_and_reply_until_revoked(): void
@@ -371,7 +414,7 @@ class SharedWhatsAppTest extends TestCase
         $args = [$this->workspace->id, $this->source->id, $this->number, $this->peer];
         $this->actingAs($this->staff)->post(route('chat.shared.reply', $args), ['message' => 'Blocked'])
             ->assertSessionHasErrors('message');
-        Http::assertSentCount(2);
+        Http::assertSentCount(1);
         $this->assertDatabaseMissing('conversations', ['body' => 'Blocked']);
     }
 

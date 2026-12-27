@@ -17,8 +17,8 @@ class HelpChatAssistantDocumentationTest extends TestCase
         $page->assertSeeText('Comparto con')->assertSeeText('Compartidos conmigo')
             ->assertSeeText('mensajes privados anteriores')->assertSeeText('Función en prueba')
             ->assertSeeText('Ausente')->assertSeeText('Disponible')
-            ->assertSeeText('Prompt: Ventas')->assertSeeText('Embudo: Presupuestos')
-            ->assertSeeText('no hay derivación')->assertSeeText('prefijo internacional');
+            ->assertSeeText('Compartir siempre')->assertSeeText('Prompt: Ventas')->assertSeeText('Embudo: Presupuestos')
+            ->assertSeeText('no hay derivación por ausencia')->assertSeeText('prefijo internacional');
     }
 
     public function test_chat_assistant_help_page_renders_config_help_hints_section(): void

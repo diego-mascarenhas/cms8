@@ -196,28 +196,17 @@ class InvoiceDataTable extends DataTable
 
     public function html(): HtmlBuilder
     {
-        $operationLabel = e(__('Operation'));
-        $allLabel = e(__('All'));
-        $saleLabel = e(__('Sale'));
-        $purchaseLabel = e(__('Purchase'));
-
         $initComplete = "function () {
             var api = this.api();
             window.invoiceSummaryFilter = window.invoiceSummaryFilter || '".InvoiceSummaryService::DEFAULT_LIST_FILTER."';
 
             var f = jQuery('#invoice-table_filter');
+            var operationWrapper = document.getElementById('invoice-operation-filter-wrapper');
             if (f.length) {
                 f.addClass('d-flex flex-wrap align-items-center justify-content-between column-gap-3 row-gap-2');
-                if (! jQuery('#invoice-filter-operation').length) {
-                    f.prepend(
-                        '<div class=\"d-inline-flex align-items-center flex-shrink-0\">' +
-                        '<label for=\"invoice-filter-operation\" class=\"form-label mb-0 me-2 text-nowrap\">{$operationLabel}</label>' +
-                        '<select id=\"invoice-filter-operation\" class=\"form-select form-select-sm\" style=\"min-width:8rem;max-width:10rem;\">' +
-                        '<option value=\"all\" selected>{$allLabel}</option>' +
-                        '<option value=\"sell\">{$saleLabel}</option>' +
-                        '<option value=\"buy\">{$purchaseLabel}</option>' +
-                        '</select></div>'
-                    );
+                if (operationWrapper) {
+                    f.prepend(operationWrapper);
+                    operationWrapper.classList.remove('d-none');
                 }
                 f.find('> label').addClass('ms-auto mb-0');
             }
@@ -236,12 +225,12 @@ class InvoiceDataTable extends DataTable
                     ? '".InvoiceSummaryService::DEFAULT_LIST_FILTER."'
                     : filter;
                 window.invoiceOperationFilter = 'all';
-                jQuery('#invoice-filter-operation').val('all');
+                jQuery('#invoice-filter-operation').val('all').trigger('change.select2');
                 syncInvoiceSummaryFilterUi();
                 api.ajax.reload();
             });
 
-            jQuery('#invoice-filter-operation').val(window.invoiceOperationFilter || 'all');
+            jQuery('#invoice-filter-operation').val(window.invoiceOperationFilter || 'all').trigger('change.select2');
 
             jQuery('#invoice-filter-operation').off('change.invoiceOperation').on('change.invoiceOperation', function () {
                 window.invoiceOperationFilter = jQuery(this).val() || 'all';

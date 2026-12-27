@@ -35,18 +35,18 @@
                         <li>{{ __('In Messages, check the team name before replying. Replies use the original number and record who answered. Only managers of the source team can change its contact prompt.') }}</li>
                         <li>{{ __('To revoke access, select Stop sharing in the source team. If the linked number changes, remove the inactive permission and authorize the new number.') }}</li>
                     </ol>
-                    <p class="alert alert-warning">{{ __('During a detected absence, authorized staff can read the full history of threads receiving new messages, including earlier private messages. Clients cannot access them. The phone still receives messages.') }}</p>
+                    <p class="alert alert-warning">{{ __('By default the assigned team always sees the shared line. Turn off Share always in Chat settings if access should wait for Ausente. Authorized staff can read earlier private messages. Clients cannot access them. The phone still receives messages.') }}</p>
 
                     <h6 class="mt-4" id="whatsapp-profile">{{ __('WhatsApp About') }}</h6>
                     <p>{{ __('Experimental for QR lines. On the phone open WhatsApp → Settings → Profile → About. Save one option below. This is not a Status post. Contacts may see the text; do not include private information.') }}</p>
                     <ul>
-                        <li><code>Ausente</code> — {{ __('With an authorized team, pause automatic replies and share only conversations receiving messages during this absence.') }}</li>
-                        <li><code>Disponible</code> — {{ __('End shared access. Empty or unreadable About text also keeps chats private. Normal assistant settings apply.') }}</li>
+                        <li><code>Ausente</code> — {{ __('With an authorized team, pause automatic replies. If Share always is off, only conversations receiving messages during this absence are shared.') }}</li>
+                        <li><code>Disponible</code> — {{ __('If Share always is off, end shared access. Empty or unreadable About text also keeps chats private in that mode. Normal assistant settings apply.') }}</li>
                         <li><code>Prompt: Ventas</code> — {{ __('Use an active customer prompt from the source team without sharing the chat.') }}</li>
                         <li><code>Embudo: Presupuestos</code> — {{ __('Use an active WhatsApp funnel from the source team without sharing the chat.') }}</li>
                     </ul>
                     <p>{{ __('Replace the example name with a unique name. A missing or ambiguous name does not select an automation. These commands do not enable a disabled assistant.') }}</p>
-                    <p>{{ __('Test with a non-private line: set Ausente, wait a few seconds, then send a new message from another phone. Check the destination inbox. Set Disponible and refresh to confirm access ends. If WhatsApp does not return the About text or its timestamp, handoff is unavailable.') }}</p>
+                    <p>{{ __('Share always is on by default: after sharing, the destination inbox shows the source line without changing About. To test absence-only sharing, turn Share always off, set Ausente, wait a few seconds, then send a new message from another phone. Set Disponible and refresh to confirm access ends. If WhatsApp does not return the About text or its timestamp, absence handoff is unavailable.') }}</p>
 
                     <h6 class="mt-4" id="whatsapp-blacklist">{{ __('WhatsApp blocklist') }}</h6>
                     <p>{{ __('In the source team, open Settings → Chat / Assistant → WhatsApp blocklist. Enter one number per line with its country code and save. Remove it and save to unblock. This ignores incoming messages in the system, not on the phone. To silence only AI, choose No assistant in that chat.') }}</p>

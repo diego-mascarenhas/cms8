@@ -431,6 +431,7 @@ Route::middleware(['auth'])->group(function ()
     Route::post('/team/{team}/settings/chat/site-assistant-prompt', [TeamSettingController::class, 'updateSiteAssistantPrompt'])->name('team-settings.chat.site-assistant-prompt');
     Route::put('/team/{team}/settings/chat/whatsapp-shares/{target}/{number}', [SharedWhatsAppController::class, 'share'])->whereNumber(['target', 'number'])->name('team-settings.chat.whatsapp-share');
     Route::delete('/team/{team}/settings/chat/whatsapp-shares/{target}', [SharedWhatsAppController::class, 'revoke'])->whereNumber('target')->name('team-settings.chat.whatsapp-revoke');
+    Route::post('/team/{team}/settings/chat/whatsapp-share-always', [SharedWhatsAppController::class, 'updateAlways'])->name('team-settings.chat.whatsapp-share-always');
     Route::post('/team/{team}/settings/chat/vision-assistant', [TeamSettingController::class, 'updateVisionAssistant'])->name('team-settings.chat.vision-assistant');
     Route::post('/team/{team}/settings/chat/site-assistant-prompt/create', [TeamSettingController::class, 'storeSiteAssistantPrompt'])->name('team-settings.chat.site-assistant-prompt.store');
     Route::post('/team/{team}/test-smtp', [TeamSettingController::class, 'testSmtpConnection'])->name('team-settings.test-smtp');

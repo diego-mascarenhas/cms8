@@ -104,6 +104,13 @@ class InvoiceIndexSummaryFilterTest extends TestCase
         $response->assertOk();
         $response->assertSee('window.invoiceSummaryFilter = "draft"', false);
         $response->assertSee(__('app.invoice_summary_draft_title'), false);
+        $response->assertSee('id="invoice-operation-filter-wrapper"', false);
+        $response->assertSee('id="invoice-filter-operation"', false);
+        $response->assertSee('class="form-control select2', false);
+        $response->assertSee('invoice-operation-filter-wrapper', false);
+        $response->assertDontSee('form-select form-select-sm', false);
+        $response->assertSee('Compra', false);
+        $response->assertDontSee('>Purchase</option>', false);
     }
 
     public function test_invoice_index_restores_search_from_query_string(): void

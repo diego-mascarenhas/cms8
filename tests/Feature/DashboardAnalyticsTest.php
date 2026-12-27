@@ -893,11 +893,41 @@ class DashboardAnalyticsTest extends TestCase
             'period_to' => now()->subMonths(2)->startOfMonth(),
         ]);
 
+        \App\Models\TeamUsageInvoice::factory()->create([
+            'team_id' => $otherTeam->id,
+            'status' => \App\Models\TeamUsageInvoice::STATUS_OPEN,
+            'billed_cents' => 4200,
+            'currency' => 'EUR',
+            'stripe_invoice_id' => 'in_test_overdue_attention',
+            'issued_at' => now()->subDays(10),
+            'period_from' => now()->subMonths(3)->startOfMonth(),
+            'period_to' => now()->subDays(10),
+        ]);
+
         $this->actingAs($user);
         $response = $this->get(route('dashboard'));
 
         $response->assertOk();
         $response->assertSee('Cobros de consumo', false);
+        $response->assertSee('id="usage-live"', false);
+        $response->assertSee('En curso ·', false);
+        $response->assertDontSee('Live ·', false);
+        $response->assertSee('nav-link badge border-0', false);
+        $response->assertDontSee('nav nav-pills gap-1', false);
+        $response->assertSeeInOrder([
+            'id="usage-tab-live"',
+            'id="usage-tab-draft"',
+            'id="usage-tab-overdue"',
+            'id="usage-tab-paid"',
+        ], false);
+        $response->assertSee('Vencidos ·', false);
+        $response->assertDontSee('sin cobrar', false);
+        $response->assertSee('bg-label-warning', false);
+        $response->assertSee('bg-label-danger', false);
+        $response->assertSee('bg-label-success', false);
+        $response->assertSee('Cobros del mes pasado');
+        $response->assertSee('id="usage-draft"', false);
+        $response->assertSee('id="usage-overdue"', false);
         $response->assertSee('Borradores de Stripe (todos los equipos)', false);
         $response->assertSee(__('View drafts'), false);
         $response->assertSee(route('invoice.index', ['summary_filter' => 'draft'], false), false);
@@ -907,6 +937,9 @@ class DashboardAnalyticsTest extends TestCase
         $response->assertSee('45,00', false);
         $response->assertSee('in_test_draft_attention', false);
         $response->assertSee('in_test_draft_second', false);
+        $response->assertSee('Ver factura', false);
+        $response->assertSee('in_test_overdue_attention', false);
+        $response->assertSee('42,00', false);
         $response->assertDontSee('in_test_open_hidden', false);
         $response->assertDontSee('9,99', false);
     }

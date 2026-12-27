@@ -264,17 +264,17 @@ final class TeamBillingUsageSummaryService
      *
      * @return array<string, mixed>
      */
-    public function forOpenWindow(Team $team, ?Carbon $closesOn = null): array
+    public function forOpenWindow(Team $team, ?Carbon $closesOn = null, ?Carbon $from = null): array
     {
         $frequency = TeamUsageInvoiceFrequency::for($team);
 
         if ($closesOn === null)
         {
             [$from, $closesOn] = TeamUsageInvoiceFrequency::calendarWindow($frequency);
-        } elseif ($frequency === TeamBillingFrequency::Weekly)
+        } elseif ($from === null && $frequency === TeamBillingFrequency::Weekly)
         {
             $from = $closesOn->copy()->subWeek();
-        } else
+        } elseif ($from === null)
         {
             $from = TeamUsageInvoiceFrequency::previousMonthlyAnniversary($closesOn, $closesOn->day);
         }
