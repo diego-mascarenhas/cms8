@@ -74,6 +74,10 @@ class StripeInvoiceDraftDiscardService
         {
             if ($outcome === 'soft_deleted')
             {
+                TeamUsageInvoice::query()
+                    ->where('stripe_invoice_id', $stripeInvoiceId)
+                    ->update(['status' => TeamUsageInvoice::STATUS_VOID]);
+
                 $invoice->delete();
 
                 return;

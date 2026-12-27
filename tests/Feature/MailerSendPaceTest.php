@@ -45,6 +45,7 @@ class MailerSendPaceTest extends TestCase
 
     public function test_each_plan_schedules_at_its_own_pace(): void
     {
+        $this->travelTo(now()->startOfSecond());
         $basic = $this->messageWithContacts(EmailPlan::BASIC, 'basic');
         $foundation = $this->messageWithContacts(EmailPlan::FOUNDATION, 'foundation');
         $scale = $this->messageWithContacts(EmailPlan::SCALE, 'scale');
@@ -110,6 +111,46 @@ class MailerSendPaceTest extends TestCase
         $message->update(['status_id' => 0]);
 
         $this->assertNull($message->fresh()->currentSendPaceText());
+    }
+
+    public function test_creation_and_rescheduling_prioritize_confirmed_delivery_then_clean_history(): void
+    {
+        $message = $this->messageWithContacts(EmailPlan::SCALE, 'priority');
+        [$failed, $unconfirmed] = Contact::query()->where('team_id', $message->team_id)->orderBy('id')->get();
+        $mixed = $failed->replicate()->fill(['email' => 'mixed@example.test']);
+        $mixed->save();
+        $received = $failed->replicate()->fill(['email' => 'received@example.test']);
+        $received->save();
+        $prior = $message->replicate()->fill(['status_id' => 0]);
+        $prior->save();
+        $older = $prior->replicate();
+        $older->save();
+        foreach ([
+            [$failed, $prior, ['status_id' => 4, 'delivered_at' => now()->subDays(3)]],
+            [$unconfirmed, $prior, []],
+            [$mixed, $older, ['error_type' => 'bounce', 'bounced_at' => now()->subDays(3)]],
+            [$mixed, $prior, ['opened_at' => now()->subDay()]],
+            [$received, $prior, ['delivered_at' => now()->subDay()]],
+        ] as [$contact, $previous, $attributes])
+        {
+            MessageDelivery::query()->create($attributes + [
+                'team_id' => $message->team_id,
+                'message_id' => $previous->id,
+                'contact_id' => $contact->id,
+                'status_id' => 2,
+                'sent_at' => now()->subDays(3),
+                'scheduled_for' => now()->subDays(3),
+            ]);
+        }
+
+        $this->artisan('campaigns:process-active', ['--message' => $message->id])->assertSuccessful();
+        $pending = MessageDelivery::query()->where('message_id', $message->id);
+        $expected = [$received->id, $mixed->id, $unconfirmed->id, $failed->id];
+        $this->assertSame($expected, (clone $pending)->orderBy('scheduled_for')->pluck('contact_id')->all());
+
+        $pending->update(['scheduled_for' => now()]);
+        $message->reschedulePendingDeliveries();
+        $this->assertSame($expected, $pending->orderBy('scheduled_for')->pluck('contact_id')->all());
     }
 
     public function test_scale_starts_known_contacts_slowly_and_keeps_the_gap(): void

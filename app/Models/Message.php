@@ -337,32 +337,39 @@ class Message extends Model
     }
 
     /**
-     * Contacts who already received, opened, or clicked a message from this team.
+     * Confirmed recipients first, then unconfirmed contacts. Within each group,
+     * prefer clean histories. A send attempt alone does not confirm receipt.
      *
      * @param  array<int>  $contactIds
-     * @return array<int, true>
+     * @return array<int, int> Priority by contact ID, lowest first.
      */
-    public function previouslyReachedContactIds(array $contactIds): array
+    public function deliveryPriorities(array $contactIds): array
     {
         if ($contactIds === [])
         {
             return [];
         }
 
-        return MessageDelivery::query()
+        $priorities = array_fill_keys($contactIds, 2);
+        $history = MessageDelivery::query()
             ->where('team_id', $this->team_id)
+            ->where('message_id', '!=', $this->id)
             ->whereIn('contact_id', $contactIds)
-            ->where(function (Builder $query): void
-            {
-                $query->whereNotNull('sent_at')
-                    ->orWhereNotNull('delivered_at')
-                    ->orWhereNotNull('opened_at')
-                    ->orWhereNotNull('clicked_at');
-            })
-            ->distinct()
-            ->pluck('contact_id')
-            ->mapWithKeys(fn ($id): array => [(int) $id => true])
-            ->all();
+            ->groupBy('contact_id')
+            ->select('contact_id')
+            ->selectRaw('MAX(CASE WHEN opened_at IS NOT NULL OR clicked_at IS NOT NULL
+                OR (delivered_at IS NOT NULL AND status_id <> 4 AND bounced_at IS NULL AND NULLIF(error_type, ?) IS NULL)
+                THEN 1 ELSE 0 END) AS received', [''])
+            ->selectRaw('MAX(CASE WHEN status_id = 4 OR bounced_at IS NOT NULL
+                OR NULLIF(error_type, ?) IS NOT NULL THEN 1 ELSE 0 END) AS had_error', [''])
+            ->get();
+
+        foreach ($history as $row)
+        {
+            $priorities[$row->contact_id] = ($row->received ? 0 : 2) + (int) $row->had_error;
+        }
+
+        return $priorities;
     }
 
     /**
@@ -560,12 +567,9 @@ class Message extends Model
         $rawSpacing = max(1, (int) round($spacingSeconds));
         $spacingCap = $team?->mailerMaxAverageSpacingSeconds() ?? 300;
         $slowSteps = ! $fast && $rawSpacing >= $spacingCap;
-        $reached = $fast
-            ? $this->previouslyReachedContactIds($pending->pluck('contact_id')->map(fn ($id): int => (int) $id)->all())
-            : [];
-        $available = $this->nextAvailableByContactId(
-            $pending->pluck('contact_id')->map(fn ($id): int => (int) $id)->unique()->values()->all(),
-        );
+        $contactIds = $pending->pluck('contact_id')->map(fn ($id): int => (int) $id)->unique()->values()->all();
+        $priorities = $this->deliveryPriorities($contactIds);
+        $available = $this->nextAvailableByContactId($contactIds);
 
         $ready = [];
         $waiting = [];
@@ -585,21 +589,14 @@ class Message extends Model
             }
         }
 
-        usort($ready, function (array $left, array $right) use ($fast, $reached): int
+        $byPriority = static function (array $left, array $right) use ($priorities): int
         {
-            if ($fast)
-            {
-                $leftRank = isset($reached[$left['delivery']->contact_id]) ? 0 : 1;
-                $rightRank = isset($reached[$right['delivery']->contact_id]) ? 0 : 1;
-                if ($leftRank !== $rightRank)
-                {
-                    return $leftRank <=> $rightRank;
-                }
-            }
+            $rank = $priorities[(int) $left['delivery']->contact_id] <=> $priorities[(int) $right['delivery']->contact_id];
 
-            return $left['delivery']->id <=> $right['delivery']->id;
-        });
-        usort($waiting, function (array $left, array $right): int
+            return $rank ?: $left['delivery']->id <=> $right['delivery']->id;
+        };
+        usort($ready, $byPriority);
+        usort($waiting, function (array $left, array $right) use ($byPriority): int
         {
             $byTime = $left['not_before']->getTimestamp() <=> $right['not_before']->getTimestamp();
             if ($byTime !== 0)
@@ -607,7 +604,7 @@ class Message extends Model
                 return $byTime;
             }
 
-            return $left['delivery']->id <=> $right['delivery']->id;
+            return $byPriority($left, $right);
         });
 
         return [

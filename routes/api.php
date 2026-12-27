@@ -814,6 +814,8 @@ Route::middleware('auth.api')->group(function ()
     // Invoices - for user-based authentication (Sanctum tokens)
     Route::get('invoices', [InvoiceController::class, 'index']);
     Route::get('invoices/{id}', [InvoiceController::class, 'show']);
+    Route::post('invoices/{id}/finalize-draft', [InvoiceController::class, 'finalizeDraft']);
+    Route::post('invoices/{id}/discard-draft', [InvoiceController::class, 'discardDraft']);
     Route::post('invoices', [InvoiceController::class, 'store']);
     Route::put('invoices/{id}', [InvoiceController::class, 'update']);
     Route::delete('invoices/{id}', [InvoiceController::class, 'destroy']);

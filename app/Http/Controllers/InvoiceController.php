@@ -28,6 +28,7 @@ use App\Services\Billing\MercadoPagoPaymentImportService;
 use App\Services\Billing\MercadoPagoPaymentSyncSearch;
 use App\Services\Billing\StripeInvoiceCreditNoteService;
 use App\Services\Billing\StripeInvoiceDraftDiscardService;
+use App\Services\Billing\StripeInvoiceDraftFinalizeService;
 use App\Services\ExpenseDuplicateDocumentService;
 use App\Services\ExpenseSupplierService;
 use App\Services\Finance\EnterpriseVatRateResolver;
@@ -71,6 +72,7 @@ class InvoiceController extends Controller
         private readonly StripeInvoiceCreditNoteService $stripeInvoiceCreditNoteService,
         private readonly MercadoPagoPaymentImportService $mercadoPagoPaymentImportService,
         private readonly StripeInvoiceDraftDiscardService $stripeInvoiceDraftDiscardService,
+        private readonly StripeInvoiceDraftFinalizeService $stripeInvoiceDraftFinalizeService,
         private readonly InvoiceDeletionService $invoiceDeletionService,
     ) {
         // Note: Manual authorization in each method due to non-standard route parameter names
@@ -606,6 +608,7 @@ class InvoiceController extends Controller
         $originalInvoice = $invoice->isCreditNote() ? $invoice->originalInvoice() : null;
         $existingCreditNote = (! $invoice->isCreditNote()) ? $invoice->existingCreditNote() : null;
         $canDiscardDraft = $this->stripeInvoiceDraftDiscardService->canDiscard(auth()->user(), $invoice);
+        $canFinalizeDraft = $this->stripeInvoiceDraftFinalizeService->canFinalize(auth()->user(), $invoice);
         $invoiceListState = InvoiceListState::fromArray(request()->query());
         $storedSupplierDocument = app(ManualInvoiceDocumentService::class)->storedRelativePath($invoice);
         $supplierDocumentName = is_string($storedSupplierDocument) ? basename($storedSupplierDocument) : '';
@@ -633,6 +636,7 @@ class InvoiceController extends Controller
             'originalInvoice',
             'existingCreditNote',
             'canDiscardDraft',
+            'canFinalizeDraft',
             'invoiceListState',
             'supplierDocumentName',
             'billTo',
@@ -756,6 +760,31 @@ class InvoiceController extends Controller
         return redirect()
             ->route('invoice.index', $listState)
             ->with('success', $message);
+    }
+
+    public function finalizeDraft(Invoice $invoice): RedirectResponse
+    {
+        $this->authorize('view', $invoice);
+
+        $listState = InvoiceListState::fromArray(request()->only([
+            'summary_filter',
+            'operation_filter',
+            'search',
+        ]));
+
+        try
+        {
+            $this->stripeInvoiceDraftFinalizeService->finalize(auth()->user(), $invoice);
+        } catch (ValidationException $exception)
+        {
+            return redirect()
+                ->route('invoice.show', array_merge(['id' => $invoice->id], $listState))
+                ->with('error', collect($exception->errors())->flatten()->first() ?: __('Could not create the invoice from the draft.'));
+        }
+
+        return redirect()
+            ->route('invoice.show', array_merge(['id' => $invoice->id], $listState))
+            ->with('success', __('Invoice created from the draft.'));
     }
 
     public function exportFiscal(Invoice $invoice, FiscalExportService $service): RedirectResponse

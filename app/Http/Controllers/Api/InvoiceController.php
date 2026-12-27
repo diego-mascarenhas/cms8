@@ -5,8 +5,13 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Invoice;
 use App\Policies\InvoicePolicy;
+use App\Services\Billing\StripeInvoiceDraftDiscardService;
+use App\Services\Billing\StripeInvoiceDraftFinalizeService;
 use App\Services\Finance\InvoiceDeletionService;
+use App\Services\Finance\InvoiceDisplayLineItemService;
 use App\Support\SearchNormalizer;
+use App\Support\StripeInvoiceBillTo;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
@@ -127,7 +132,14 @@ class InvoiceController extends Controller
     public function show(string $id)
     {
         $user = auth()->user();
-        $invoice = Invoice::with(['enterprise:id,name', 'type:id,name', 'currency:id,code', 'stripeInvoiceSync'])->find($id);
+        $invoice = Invoice::with([
+            'enterprise:id,name',
+            'type:id,name',
+            'currency:id,code',
+            'stripeInvoiceSync',
+            'items.category',
+            'team:id,name',
+        ])->find($id);
 
         if (! $invoice)
         {
@@ -148,7 +160,7 @@ class InvoiceController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Invoice retrieved successfully',
-            'data' => $this->present($invoice),
+            'data' => $this->presentDetail($invoice),
             'user_info' => [
                 'id' => $user->id,
                 'name' => $user->name,
@@ -156,6 +168,48 @@ class InvoiceController extends Controller
                 'role' => $user->effectiveRoleName('No role'),
             ],
         ]);
+    }
+
+    public function finalizeDraft(
+        string $id,
+        StripeInvoiceDraftFinalizeService $finalizeService,
+    ): JsonResponse {
+        return $this->runDraftAction($id, function (Invoice $invoice) use ($finalizeService): array
+        {
+            $updated = $finalizeService->finalize(auth()->user(), $invoice);
+
+            return [
+                'message' => __('Invoice created from the draft.'),
+                'data' => $this->presentDetail($updated->load([
+                    'enterprise:id,name',
+                    'type:id,name',
+                    'currency:id,code',
+                    'stripeInvoiceSync',
+                    'items.category',
+                    'team:id,name',
+                ])),
+            ];
+        });
+    }
+
+    public function discardDraft(
+        string $id,
+        StripeInvoiceDraftDiscardService $discardService,
+    ): JsonResponse {
+        return $this->runDraftAction($id, function (Invoice $invoice) use ($discardService): array
+        {
+            $outcome = $discardService->discard(auth()->user(), $invoice);
+
+            return [
+                'message' => $outcome === 'soft_deleted'
+                    ? __('Stripe does not allow deleting this draft, so it was archived in Humano.')
+                    : __('Draft invoice deleted from Humano and Stripe.'),
+                'data' => [
+                    'id' => $invoice->id,
+                    'outcome' => $outcome,
+                ],
+            ];
+        });
     }
 
     /**
@@ -275,6 +329,54 @@ class InvoiceController extends Controller
         }
     }
 
+    /**
+     * @param  callable(Invoice): array{message: string, data: mixed}  $action
+     */
+    private function runDraftAction(string $id, callable $action): JsonResponse
+    {
+        $user = auth()->user();
+        $invoice = Invoice::with(['enterprise:id,name', 'stripeInvoiceSync'])->find($id);
+
+        if (! $invoice)
+        {
+            return response()->json([
+                'success' => false,
+                'message' => 'Invoice not found',
+            ], 404);
+        }
+
+        if (! $user->can('view', $invoice))
+        {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized to view this invoice',
+            ], 403);
+        }
+
+        try
+        {
+            $result = $action($invoice);
+
+            return response()->json([
+                'success' => true,
+                'message' => $result['message'],
+                'data' => $result['data'],
+                'user_info' => [
+                    'id' => $user->id,
+                    'name' => $user->name,
+                    'email' => $user->email,
+                    'role' => $user->effectiveRoleName('No role'),
+                ],
+            ]);
+        } catch (ValidationException $exception)
+        {
+            return response()->json([
+                'success' => false,
+                'message' => collect($exception->errors())->flatten()->first() ?: __('Could not update the draft invoice.'),
+            ], 422);
+        }
+    }
+
     private function present(Invoice $invoice): Invoice
     {
         $invoice->setAttribute('status_label', $invoice->status_label);
@@ -284,5 +386,59 @@ class InvoiceController extends Controller
         $invoice->setAttribute('is_credit_note', $invoice->isCreditNote());
 
         return $invoice;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function presentDetail(Invoice $invoice): array
+    {
+        $user = auth()->user();
+        $billTo = StripeInvoiceBillTo::forInvoice($invoice);
+        $discardService = app(StripeInvoiceDraftDiscardService::class);
+        $finalizeService = app(StripeInvoiceDraftFinalizeService::class);
+        $lineItems = app(InvoiceDisplayLineItemService::class)->forInvoice($invoice);
+        $presented = $this->present($invoice)->toArray();
+
+        return array_merge($presented, [
+            'id' => $invoice->id,
+            'number' => $invoice->number,
+            'date' => $invoice->date,
+            'due_date' => $invoice->due_date
+                ?? optional($invoice->stripeInvoiceSync?->invoice_due_date)->toDateString(),
+            'operation' => $invoice->operation,
+            'status' => (int) $invoice->status,
+            'status_label' => $invoice->status_label,
+            'gross_amount' => (float) $invoice->gross_amount,
+            'discount' => (float) ($invoice->discount ?? 0),
+            'total_amount' => (float) $invoice->total_amount,
+            'balance' => (float) $invoice->balance,
+            'currency_code' => $invoice->currency_code,
+            'enterprise_id' => $invoice->enterprise_id,
+            'enterprise' => $invoice->enterprise
+                ? ['id' => $invoice->enterprise->id, 'name' => $invoice->enterprise->name]
+                : null,
+            'issuer' => [
+                'name' => $invoice->team?->name,
+                'email' => $user?->email,
+            ],
+            'bill_to' => $billTo === null ? null : [
+                'name' => $billTo->name,
+                'tax_id' => $billTo->taxId,
+                'fiscal_condition' => $billTo->fiscalCondition,
+                'address' => $billTo->address,
+                'locality_line' => $billTo->localityLine,
+                'country' => $billTo->country,
+                'phone' => $billTo->phone,
+                'email' => $billTo->email,
+            ],
+            'line_items' => $lineItems->values()->all(),
+            'payment_url' => $invoice->stripeHostedInvoiceUrl(),
+            'pdf_url' => $invoice->stripeInvoicePdfUrl(),
+            'stripe_dashboard_url' => $invoice->stripeDashboardUrl(),
+            'is_credit_note' => $invoice->isCreditNote(),
+            'can_finalize_draft' => $user ? $finalizeService->canFinalize($user, $invoice) : false,
+            'can_discard_draft' => $user ? $discardService->canDiscard($user, $invoice) : false,
+        ]);
     }
 }
