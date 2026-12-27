@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Enterprise;
 use App\Models\Invoice;
 use App\Models\InvoiceSync;
+use App\Models\TeamUsageInvoice;
 use App\Models\User;
 use App\Services\Billing\StripeInvoiceDraftDiscardService;
 use App\Services\Billing\TeamUsageInvoiceStripeGateway;
@@ -217,6 +218,41 @@ class InvoiceDiscardDraftTest extends TestCase
             ->assertSessionHas('success', __('Stripe does not allow deleting this draft, so it was archived in Humano.'));
 
         $this->assertSoftDeleted('invoices', ['id' => $invoice->id]);
+    }
+
+    public function test_archived_usage_draft_is_voided_when_stripe_cannot_delete_it(): void
+    {
+        [$user, $invoice] = $this->createOwnerWithDraftInvoice('in_usage_soft_delete');
+        $team = $user->currentTeam;
+        $team->setSetting('stripe_secret', 'sk_test_example', [
+            'type' => 'string',
+            'group' => 'stripe',
+            'is_encrypted' => false,
+        ]);
+
+        $usage = TeamUsageInvoice::factory()->create([
+            'team_id' => $team->id,
+            'status' => TeamUsageInvoice::STATUS_OPEN,
+            'stripe_invoice_id' => 'in_usage_soft_delete',
+            'billed_cents' => 41668,
+            'currency' => 'USD',
+        ]);
+
+        $this->mock(TeamUsageInvoiceStripeGateway::class, function ($mock): void
+        {
+            $mock->shouldReceive('deleteDraftInvoice')
+                ->once()
+                ->with('in_usage_soft_delete')
+                ->andThrow(InvalidRequestException::factory('No such invoice: in_usage_soft_delete', 404, null, null, null, 'resource_missing'));
+        });
+
+        $this->actingAs($user)
+            ->post(route('invoice.discard-draft', $invoice))
+            ->assertRedirect(route('invoice.index'))
+            ->assertSessionHas('success', __('Stripe does not allow deleting this draft, so it was archived in Humano.'));
+
+        $this->assertSoftDeleted('invoices', ['id' => $invoice->id]);
+        $this->assertSame(TeamUsageInvoice::STATUS_VOID, $usage->fresh()->status);
     }
 
     public function test_team_admin_can_discard_draft(): void

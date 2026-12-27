@@ -137,6 +137,8 @@ class UsageBillingDashboard
             'amount' => $this->money((int) $invoice->billed_cents, $invoice->currency),
             'status' => $status ?? $invoice->status,
             'period' => $invoice->period_from?->format('d/m/Y').' – '.$invoice->period_to?->format('d/m/Y'),
+            'period_from' => $invoice->period_from?->toIso8601String(),
+            'period_to' => $invoice->period_to?->toIso8601String(),
             'stripe_invoice_id' => $invoice->stripe_invoice_id,
             'invoice_url' => $this->invoiceUrl($invoice),
         ])->all();
@@ -217,21 +219,21 @@ class UsageBillingDashboard
     }
 
     /**
-     * Stripe drafts that were already finalized stay listed here until the local row is updated.
+     * Align usage rows with Stripe and the local invoice, including numbered drafts and archived invoices.
      */
     private function reconcileFinalizedUsageDrafts(): void
     {
-        $drafts = TeamUsageInvoice::query()
-            ->where('status', TeamUsageInvoice::STATUS_DRAFT)
+        $rows = TeamUsageInvoice::query()
+            ->whereIn('status', [TeamUsageInvoice::STATUS_DRAFT, TeamUsageInvoice::STATUS_OPEN])
             ->whereNotNull('stripe_invoice_id')
             ->get(['id', 'stripe_invoice_id', 'status']);
 
-        if ($drafts->isEmpty())
+        if ($rows->isEmpty())
         {
             return;
         }
 
-        $stripeIds = $drafts->pluck('stripe_invoice_id')->filter()->unique()->values()->all();
+        $stripeIds = $rows->pluck('stripe_invoice_id')->filter()->unique()->values()->all();
 
         $syncs = InvoiceSync::query()
             ->where('provider', 'stripe')
@@ -245,33 +247,52 @@ class UsageBillingDashboard
             ->get(['source_reference_id', 'status', 'number'])
             ->keyBy('source_reference_id');
 
-        foreach ($drafts as $draft)
-        {
-            $stripeId = (string) $draft->stripe_invoice_id;
-            $sync = $syncs->get($stripeId);
-            $status = $sync !== null
-                ? $this->usageStatusFromStripe((string) $sync->status, (bool) $sync->paid, $sync->number)
-                : TeamUsageInvoice::STATUS_DRAFT;
+        $archivedIds = Invoice::withoutGlobalScopes()
+            ->onlyTrashed()
+            ->whereIn('source_reference_id', $stripeIds)
+            ->pluck('source_reference_id')
+            ->unique();
 
-            if ($status === TeamUsageInvoice::STATUS_DRAFT)
+        foreach ($rows as $row)
+        {
+            $stripeId = (string) $row->stripe_invoice_id;
+            $invoice = $invoices->get($stripeId);
+            $status = TeamUsageInvoice::STATUS_DRAFT;
+
+            if ($invoice === null && $archivedIds->contains($stripeId))
             {
-                $invoice = $invoices->get($stripeId);
-                if ($invoice !== null)
+                $status = TeamUsageInvoice::STATUS_VOID;
+            } else
+            {
+                $sync = $syncs->get($stripeId);
+
+                if ($sync !== null)
                 {
-                    $status = $this->usageStatusFromLocalInvoice((int) $invoice->status, $invoice->number);
+                    $status = $this->usageStatusFromStripe((string) $sync->status, (bool) $sync->paid);
+                } elseif ($invoice !== null)
+                {
+                    $status = $this->usageStatusFromLocalInvoice((int) $invoice->status);
+                } else
+                {
+                    $status = (string) $row->status;
+                }
+
+                if ($status === TeamUsageInvoice::STATUS_DRAFT && $invoice !== null)
+                {
+                    $status = $this->usageStatusFromLocalInvoice((int) $invoice->status);
                 }
             }
 
-            if ($status === TeamUsageInvoice::STATUS_DRAFT)
+            if ($status === $row->status)
             {
                 continue;
             }
 
-            $draft->forceFill(['status' => $status])->save();
+            $row->forceFill(['status' => $status])->save();
         }
     }
 
-    private function usageStatusFromStripe(string $status, bool $paid, ?string $number): string
+    private function usageStatusFromStripe(string $status, bool $paid): string
     {
         $status = strtolower(trim($status));
 
@@ -290,7 +311,7 @@ class UsageBillingDashboard
             return TeamUsageInvoice::STATUS_UNCOLLECTIBLE;
         }
 
-        if ($status === 'open' || ($status === 'draft' && filled($number)))
+        if ($status === 'open')
         {
             return TeamUsageInvoice::STATUS_OPEN;
         }
@@ -298,7 +319,7 @@ class UsageBillingDashboard
         return TeamUsageInvoice::STATUS_DRAFT;
     }
 
-    private function usageStatusFromLocalInvoice(int $status, ?string $number): string
+    private function usageStatusFromLocalInvoice(int $status): string
     {
         return match ($status)
         {
@@ -306,7 +327,6 @@ class UsageBillingDashboard
             3 => TeamUsageInvoice::STATUS_VOID,
             7 => TeamUsageInvoice::STATUS_UNCOLLECTIBLE,
             1 => TeamUsageInvoice::STATUS_OPEN,
-            9 => filled($number) ? TeamUsageInvoice::STATUS_OPEN : TeamUsageInvoice::STATUS_DRAFT,
             default => TeamUsageInvoice::STATUS_DRAFT,
         };
     }

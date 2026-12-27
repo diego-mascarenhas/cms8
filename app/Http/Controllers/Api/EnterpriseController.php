@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\EnterpriseUsageRequest;
 use App\Http\Requests\UpdateEnterpriseContactAccessRequest;
 use App\Http\Requests\UpdateEnterpriseContactRoleRequest;
 use App\Models\Contact;
@@ -331,7 +332,7 @@ class EnterpriseController extends Controller
     /**
      * Live period usage for the SaaS team linked to this client's Stripe customer.
      */
-    public function usage(Request $request, string $id, AssistantWhatsAppUsageByLineService $usage): JsonResponse
+    public function usage(EnterpriseUsageRequest $request, string $id, AssistantWhatsAppUsageByLineService $usage): JsonResponse
     {
         $user = $request->user();
 
@@ -375,11 +376,14 @@ class EnterpriseController extends Controller
             ], 404);
         }
 
+        $from = $request->filled('from') ? $request->date('from') : null;
+        $to = $request->filled('to') ? $request->date('to') : null;
+
         return response()->json([
             'success' => true,
             'linked' => true,
             'team_id' => (int) $customerTeam->id,
-            'data' => $usage->forTeam($customerTeam),
+            'data' => $usage->forTeam($customerTeam, $from, $to),
         ]);
     }
 

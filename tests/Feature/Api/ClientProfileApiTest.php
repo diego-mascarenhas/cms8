@@ -209,6 +209,64 @@ class ClientProfileApiTest extends TestCase
             ]);
     }
 
+    public function test_usage_honors_the_requested_period(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create();
+        $user->assignRole('admin');
+        $team = $user->ownedTeams()->first();
+        $user->forceFill(['current_team_id' => $team->id])->save();
+
+        $client = Enterprise::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => 'Cliente Uso Período',
+            'code' => 'cus_usage_period',
+            'type_id' => 1,
+            'status_id' => 1,
+        ]);
+
+        Team::factory()->create([
+            'user_id' => User::factory()->create()->id,
+            'stripe_id' => 'cus_usage_period',
+        ]);
+
+        $from = '2026-10-24T00:00:00+00:00';
+        $to = '2026-11-24T00:00:00+00:00';
+
+        $response = $this->withHeader('Authorization', 'Bearer '.$user->createToken('client-usage-period')->plainTextToken)
+            ->getJson('/api/enterprises/'.$client->id.'/usage?from='.urlencode($from).'&to='.urlencode($to))
+            ->assertOk();
+
+        $this->assertSame(
+            \Carbon\Carbon::parse($from)->timestamp,
+            \Carbon\Carbon::parse((string) $response->json('data.period_start'))->timestamp,
+        );
+        $this->assertSame(
+            \Carbon\Carbon::parse($to)->timestamp,
+            \Carbon\Carbon::parse((string) $response->json('data.period_end'))->timestamp,
+        );
+    }
+
+    public function test_usage_rejects_an_incomplete_period(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create();
+        $user->assignRole('admin');
+        $team = $user->ownedTeams()->first();
+        $user->forceFill(['current_team_id' => $team->id])->save();
+
+        $client = Enterprise::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => 'Cliente Uso Inválido',
+            'code' => 'cus_usage_invalid',
+            'type_id' => 1,
+            'status_id' => 1,
+        ]);
+
+        $this->withHeader('Authorization', 'Bearer '.$user->createToken('client-usage-invalid')->plainTextToken)
+            ->getJson('/api/enterprises/'.$client->id.'/usage?from=2026-10-24')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['to']);
+    }
+
     public function test_usage_returns_404_when_client_has_no_linked_team(): void
     {
         $user = User::factory()->withPersonalTeam()->create();

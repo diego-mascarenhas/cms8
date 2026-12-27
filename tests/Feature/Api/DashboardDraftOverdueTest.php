@@ -74,6 +74,8 @@ class DashboardDraftOverdueTest extends TestCase
         $overdueItems = collect($response->json('widgets.drafts.overdue_items'));
 
         $this->assertTrue($overdueItems->contains(fn (array $item): bool => (int) $item['id'] === (int) $overdue->id && $item['team_name'] === 'Cliente Vencido' && $item['status'] === 'Vencida'));
+        $this->assertSame($overdue->period_from?->toIso8601String(), $overdueItems->first()['period_from'] ?? null);
+        $this->assertSame($overdue->period_to?->toIso8601String(), $overdueItems->first()['period_to'] ?? null);
         $this->assertFalse($overdueItems->contains(fn (array $item): bool => $item['team_name'] === 'Cliente Reciente'));
         $this->assertFalse($overdueItems->contains(fn (array $item): bool => $item['team_name'] === 'Cliente Borrador'));
         $this->assertSame('42,00 EUR', $response->json('widgets.drafts.overdue_total_label'));
