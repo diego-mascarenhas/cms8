@@ -982,7 +982,7 @@ class DashboardController extends Controller
     /**
      * Contacts grouped by status: leads, follow-up, clients and the rest.
      *
-     * @return list<array{name: string, count: int, label_class: string}>
+     * @return list<array{id: int, name: string, count: int, label_class: string}>
      */
     private function audienceWidgets(User $user, Team $team): array
     {
@@ -1006,12 +1006,12 @@ class DashboardController extends Controller
             ->map(function (ContactStatus $status) use ($counts): array
             {
                 return [
+                    'id' => (int) $status->id,
                     'name' => $status->name,
                     'count' => (int) ($counts[$status->id] ?? 0),
                     'label_class' => (string) $status->label_class,
                 ];
             })
-            ->filter(fn (array $row): bool => $row['count'] > 0)
             ->sortBy(fn (array $row): int => $order[$row['name']] ?? 99)
             ->values()
             ->all();
@@ -1020,7 +1020,7 @@ class DashboardController extends Controller
     /**
      * Latest purchase intent of each contact.
      *
-     * @return list<array{key: string, name: string, emoji: string, count: int}>
+     * @return list<array{id: int, key: string, name: string, emoji: string, count: int}>
      */
     private function intentWidgets(User $user, Team $team): array
     {
@@ -1053,6 +1053,7 @@ class DashboardController extends Controller
             ->map(function (ContactIntent $intent) use ($counts): array
             {
                 return [
+                    'id' => (int) $intent->id,
                     'key' => $intent->key,
                     'name' => $intent->displayName(),
                     'emoji' => $intent->emoji,
