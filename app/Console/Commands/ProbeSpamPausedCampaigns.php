@@ -51,7 +51,7 @@ class ProbeSpamPausedCampaigns extends Command
             return false;
         }
 
-        $delivery = MessageDelivery::query()
+        $pending = MessageDelivery::query()
             ->where('message_id', $message->id)
             ->whereNull('campaign_id')
             ->whereNull('sent_at')
@@ -61,8 +61,11 @@ class ProbeSpamPausedCampaigns extends Command
                 $query->withMailableEmail();
             })
             ->orderBy('scheduled_for')
-            ->orderBy('id')
-            ->first();
+            ->orderBy('id');
+        $due = (clone $pending)->where('scheduled_for', '<=', now())->pluck('contact_id', 'id');
+        $priorities = $message->deliveryPriorities($due->all());
+        $firstId = $due->sortBy(fn ($contactId): int => $priorities[$contactId])->keys()->first();
+        $delivery = $firstId ? $pending->find($firstId) : $pending->first();
         if (! $delivery)
         {
             return false;

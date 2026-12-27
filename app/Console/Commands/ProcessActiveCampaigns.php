@@ -129,19 +129,6 @@ class ProcessActiveCampaigns extends Command
         $slowSteps = ! $fast && $rawSpacing >= $spacingCap;
         $slowCursor = $baseTime->copy()->addSeconds($slowSteps ? $deliveryIndex * $spacingCap : 0);
         $slowPlaced = 0;
-        $reached = $fast
-            ? $message->previouslyReachedContactIds($validContactIds)
-            : [];
-        if ($fast)
-        {
-            $validContacts = $validContacts
-                ->sortBy(fn ($contact): string => sprintf(
-                    '%d-%08d',
-                    isset($reached[$contact->id]) ? 0 : 1,
-                    $contact->id,
-                ))
-                ->values();
-        }
         $cursor = $baseTime->copy();
         if ($fast && $deliveryIndex > 0)
         {
@@ -168,6 +155,15 @@ class ProcessActiveCampaigns extends Command
                 ->whereIn('contact_id', $validContactIds)
                 ->get()
                 ->keyBy('contact_id');
+        }
+
+        $newIds = array_diff($validContactIds, $existingByContact->keys()->all());
+        if ($newIds !== [])
+        {
+            $priorities = $message->deliveryPriorities($newIds);
+            $validContacts = $validContacts
+                ->sortBy(fn ($contact): array => [$priorities[$contact->id] ?? -1, $contact->id])
+                ->values();
         }
 
         foreach ($validContacts as $contact)

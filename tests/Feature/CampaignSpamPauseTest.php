@@ -209,17 +209,28 @@ class CampaignSpamPauseTest extends TestCase
             'sent_at' => now()->subHours(2),
             'scheduled_for' => now()->subHours(2),
         ]);
-        $first = MessageDelivery::query()->create([
+        MessageDelivery::query()->create([
             'team_id' => $team->id,
             'message_id' => $message->id,
             'contact_id' => $this->contact($user, 'first-person@acme.test')->id,
             'status_id' => 1,
             'scheduled_for' => now()->subHour(),
         ]);
+        $known = $this->contact($user, 'second-person@acme.test');
+        $prior = $this->spamPausedMessage($team->id);
         MessageDelivery::query()->create([
             'team_id' => $team->id,
+            'message_id' => $prior->id,
+            'contact_id' => $known->id,
+            'status_id' => 2,
+            'sent_at' => now()->subWeek(),
+            'delivered_at' => now()->subWeek(),
+            'scheduled_for' => now()->subWeek(),
+        ]);
+        $first = MessageDelivery::query()->create([
+            'team_id' => $team->id,
             'message_id' => $message->id,
-            'contact_id' => $this->contact($user, 'second-person@acme.test')->id,
+            'contact_id' => $known->id,
             'status_id' => 1,
             'scheduled_for' => now()->subMinutes(30),
         ]);
