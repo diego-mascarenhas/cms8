@@ -140,6 +140,7 @@ class UsageBillingDashboard
             'period_from' => $invoice->period_from?->toIso8601String(),
             'period_to' => $invoice->period_to?->toIso8601String(),
             'stripe_invoice_id' => $invoice->stripe_invoice_id,
+            'cms_invoice_id' => $this->visibleInvoiceId($invoice),
             'invoice_url' => $this->invoiceUrl($invoice),
         ])->all();
     }
@@ -176,6 +177,19 @@ class UsageBillingDashboard
                 return $url === '' ? [] : [(string) $sync->external_id => $url];
             })
             ->all();
+    }
+
+    private function visibleInvoiceId(TeamUsageInvoice $invoice): ?int
+    {
+        $stripeId = trim((string) $invoice->stripe_invoice_id);
+        $visible = $stripeId === '' ? null : ($this->visibleInvoices[$stripeId] ?? null);
+
+        if ($visible instanceof Invoice && auth()->user()?->can('view', $visible))
+        {
+            return (int) $visible->id;
+        }
+
+        return null;
     }
 
     private function invoiceUrl(TeamUsageInvoice $invoice): ?string
