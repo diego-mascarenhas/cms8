@@ -36,7 +36,17 @@
             @endphp
             @if ($number)
                 <p>{{ __('Línea de :team: +:number', ['team' => $team->name, 'number' => $number]) }}</p>
-                <p class="text-muted">{{ __('During a detected absence, authorized staff can read the full history of threads receiving new messages, including earlier private messages. Clients cannot access them. The phone still receives messages.') }}</p>
+                <form method="POST" action="{{ route('team-settings.chat.whatsapp-share-always', $team) }}" class="mb-3">
+                    @csrf
+                    <input type="hidden" name="always" value="0">
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" role="switch" id="whatsapp_share_always" name="always" value="1" @checked($team->sharesWhatsAppAlways())>
+                        <label class="form-check-label" for="whatsapp_share_always">{{ __('Share always, without waiting for Ausente') }}</label>
+                    </div>
+                    <p class="text-muted">{{ __('When this is on, the assigned team sees this line even if About is not Ausente. It is on by default. Turn it off to share only during a detected absence.') }}</p>
+                    <button type="submit" class="btn btn-primary">{{ __('Guardar') }}</button>
+                </form>
+                <p class="text-muted">{{ __('Authorized staff of the assigned team can read the shared threads, including earlier private messages. Clients cannot access them. The phone still receives messages.') }}</p>
             @else
                 <p class="text-muted mb-0">{{ __('Para compartir, vinculá el WhatsApp de este equipo por QR en Mensajes.') }}</p>
             @endif

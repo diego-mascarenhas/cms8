@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Exceptions\WhatsAppSessionWindowClosedException;
 use App\Http\Requests\SharedWhatsAppReplyRequest;
 use App\Http\Requests\UpdateWhatsAppContactAssistantRequest;
+use App\Http\Requests\UpdateWhatsAppShareAlwaysRequest;
 use App\Models\Conversation;
 use App\Models\Team;
 use App\Services\UserResolverService;
@@ -42,6 +43,17 @@ class SharedWhatsAppController extends Controller
     {
         $this->authorizeSource($team);
         $team->whatsappTargets()->detach($target);
+
+        return to_route('team-settings.edit', [$team, 'chat']);
+    }
+
+    public function updateAlways(UpdateWhatsAppShareAlwaysRequest $request, Team $team): RedirectResponse
+    {
+        $this->authorizeSource($team);
+        $team->setSetting('whatsapp_share_always', $request->boolean('always') ? '1' : '0', [
+            'group' => 'chat',
+            'type' => 'checkbox',
+        ]);
 
         return to_route('team-settings.edit', [$team, 'chat']);
     }

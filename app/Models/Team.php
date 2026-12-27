@@ -91,6 +91,11 @@ class Team extends JetstreamTeam
         return preg_replace('/\D/', '', (string) $this->getSetting('whatsapp_from')) ?: null;
     }
 
+    public function sharesWhatsAppAlways(): bool
+    {
+        return filter_var($this->getSetting('whatsapp_share_always', '1'), FILTER_VALIDATE_BOOLEAN);
+    }
+
     public function eligibleWhatsAppTargets(): Builder
     {
         return self::query()->whereKeyNot($this->id)
@@ -120,6 +125,11 @@ class Team extends JetstreamTeam
     public function sharedWhatsAppPeers(): Collection
     {
         $number = $this->pivot->line_number;
+        if ($this->sharesWhatsAppAlways())
+        {
+            return $this->whatsAppLinePeers($number);
+        }
+
         $gateway = new LocalWhatsAppGateway($this->getWhatsAppServiceBaseUrl(), config('whatsapp.local.webhook_secret'), $this->id);
         $absence = $gateway->profileDirective($number)['absence'] ?? null;
         if ($absence === null)
@@ -140,6 +150,19 @@ class Team extends JetstreamTeam
         return $messages->distinct()->pluck('from');
     }
 
+    /** @return Collection<int, string> */
+    private function whatsAppLinePeers(string $number): Collection
+    {
+        $inbound = Conversation::query()->where('channel', 'whatsapp')->where('direction', 'inbound')
+            ->where('to', $number)->whereNull('deleted_at')->where('status', '!=', 'deleted')
+            ->distinct()->pluck('from');
+        $outbound = Conversation::query()->where('channel', 'whatsapp')->where('direction', 'outbound')
+            ->where('from', $number)->whereNull('deleted_at')->where('status', '!=', 'deleted')
+            ->distinct()->pluck('to');
+
+        return $inbound->merge($outbound)->filter(fn ($peer): bool => ctype_digit((string) $peer))->unique()->values();
+    }
+
     public function sharedWhatsAppLines(): Collection
     {
         $members = $this->users()->wherePivot('role', '!=', 'client')->select('users.id');
@@ -148,7 +171,7 @@ class Team extends JetstreamTeam
             ->withPivot('line_number')
             ->whereColumn('team_whatsapp_shares.shared_by', 'teams.user_id')
             ->where(fn (Builder $query) => $query->where('teams.user_id', $this->user_id)->orWhereIn('teams.user_id', $members))
-            ->with(['settings' => fn ($query) => $query->whereIn('key', ['whatsapp_from', 'whatsapp_driver', 'whatsapp_service_url'])])
+            ->with(['settings' => fn ($query) => $query->whereIn('key', ['whatsapp_from', 'whatsapp_driver', 'whatsapp_service_url', 'whatsapp_share_always'])])
             ->get()->filter(fn (self $source): bool => $source->shareableWhatsAppNumber() === $source->pivot->line_number);
     }
 
