@@ -9,6 +9,7 @@ use App\Models\MessageDelivery;
 use App\Models\MessageDeliveryStat;
 use App\Models\Team;
 use App\Services\MailerCategoryService;
+use App\Support\MessageSubjectRotation;
 use App\Support\SearchNormalizer;
 use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -73,6 +74,9 @@ class CampaignMessageApiService
 
         return [
             'id' => $delivery->id,
+            'message_version_id' => $delivery->message_version_id,
+            'subject_variant' => $delivery->subject_variant,
+            'subject' => $delivery->subject,
             'contact_id' => $delivery->contact?->id,
             'contact_name' => $delivery->contact?->name ?: '—',
             'contact_email' => trim((string) ($delivery->contact?->email ?? '')),
@@ -342,10 +346,15 @@ class CampaignMessageApiService
 
         $status = $this->listStatus($message);
 
+        $subjects = MessageSubjectRotation::validatedMap($message->metadata, (string) $message->name);
+        $alternatives = array_slice(array_values($subjects), 1);
+
         return [
             'id' => $message->id,
             'name' => $message->name,
             'text' => $message->text,
+            'subject_alternatives' => $alternatives,
+            'subject_rotation' => $alternatives !== [] && ($message->metadata['subject_rotation'] ?? false) === true,
             'type_id' => (int) $message->type_id,
             'mail_html' => $message->mail_html,
             'template_id' => $message->template_id,

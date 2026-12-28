@@ -164,6 +164,101 @@ class MessageSpamCheckApiTest extends TestCase
     public function test_guest_cannot_analyze_spam(): void
     {
         $this->postJson('/api/message/1/spam-check', ['name' => 'Hola'])->assertUnauthorized();
+        $this->postJson('/api/message/spam-check', ['name' => 'Hola'])->assertUnauthorized();
+    }
+
+    public function test_analyzes_an_unsaved_draft_and_only_offers_plain_text_edits(): void
+    {
+        [, $token] = $this->adminWithToken();
+        AnonymousAgent::fake([json_encode([
+            'score' => 4,
+            'subjects' => [
+                'Enero para {{name}}', 'ENERO PARA {{name}}', 'Noticias, {{name}}',
+                "Hola\n{{name}}", '<b>{{name}}</b>', 'Sin variable', 'Hola {{name}}!!!',
+            ],
+            'suggestions' => [
+                ['area' => 'subject', 'title' => 'Signos', 'original' => 'Hola {{name}}!!!', 'replacement' => 'Hola {{name}}'],
+                ['area' => 'html', 'title' => 'Precisión', 'original' => 'GRATIS', 'replacement' => 'Sin coste'],
+                ['area' => 'text', 'title' => 'Tono', 'original' => 'YA', 'replacement' => 'hoy'],
+                ['area' => 'text', 'title' => 'Código', 'original' => 'YA', 'replacement' => '<img src=x>'],
+                ['area' => 'subject', 'title' => 'Variable', 'original' => '{{name}}', 'replacement' => 'Ana'],
+                ['area' => 'html', 'title' => 'Ausente', 'original' => 'otro texto', 'replacement' => 'Oferta'],
+            ],
+        ])]);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/message/spam-check', [
+                'name' => 'Hola {{name}}!!!',
+                'text' => 'Leelo YA',
+                'mail_html' => '<p>GRATIS</p>',
+            ])->assertOk()
+            ->assertJsonPath('data.subjects', ['Enero para {{name}}', 'Noticias, {{name}}'])
+            ->assertJsonPath('data.suggestions.0.replacement', 'Hola {{name}}')
+            ->assertJsonPath('data.suggestions.1.original', 'GRATIS')
+            ->assertJsonPath('data.suggestions.2.replacement', 'hoy')
+            ->assertJsonMissingPath('data.suggestions.3.replacement')
+            ->assertJsonMissingPath('data.suggestions.4.replacement')
+            ->assertJsonMissingPath('data.suggestions.5.replacement');
+        $this->assertDatabaseMissing('messages', ['name' => 'Hola {{name}}!!!']);
+    }
+
+    public function test_saves_and_restores_only_approved_subjects_without_replacing_other_metadata(): void
+    {
+        [, $token] = $this->adminWithToken();
+        $this->withHeader('Authorization', 'Bearer '.$token);
+        $draft = ['name' => 'Principal', 'text' => 'Contenido', 'subject_alternatives' => ['Hola {{name}}', 'Otra opción']];
+        $id = $this->postJson('/api/message', $draft + ['subject_rotation' => false])
+            ->assertCreated()
+            ->assertJsonPath('data.subject_rotation', false)
+            ->json('data.id');
+        $message = Message::findOrFail($id);
+        $this->assertSame(['A' => 'Principal', 'B' => 'Hola {{name}}', 'C' => 'Otra opción'], $message->metadata['subjects']);
+        $message->update(['metadata' => $message->metadata + ['other' => ['keep' => 42]]]);
+
+        $this->putJson("/api/message/{$id}", $draft + ['subject_rotation' => true, 'metadata' => ['other' => 'ignored']])
+            ->assertOk()->assertJsonPath('data.subject_rotation', true);
+        $this->putJson("/api/message/{$id}", ['text' => 'Otro texto'])->assertOk();
+        $this->getJson("/api/message/{$id}")->assertOk()
+            ->assertJsonPath('data.subject_alternatives', $draft['subject_alternatives'])
+            ->assertJsonPath('data.subject_rotation', true)
+            ->assertJsonMissingPath('data.metadata');
+        $this->assertTrue($message->refresh()->metadata['subject_rotation']);
+
+        $this->putJson("/api/message/{$id}", ['name' => 'Principal', 'subject_alternatives' => [], 'subject_rotation' => false])
+            ->assertOk()->assertJsonPath('data.subject_alternatives', []);
+        $this->assertSame(['other' => ['keep' => 42]], $message->refresh()->metadata);
+    }
+
+    public function test_rejects_invalid_or_unapproved_rotation(): void
+    {
+        [$team, $token] = $this->adminWithToken();
+        $message = $this->message($team);
+        $this->withHeader('Authorization', 'Bearer '.$token);
+        foreach ([[], ['hola', 'HOLA'], [' principal '], ['ab'], [str_repeat('a', 51)], ["bad\r\nline"], ['Uno', 'Dos', 'Tres', 'Cuatro', 'Cinco'], ['B' => 'Otro'], ['Otro', ['nested']]] as $alternatives)
+        {
+            $this->putJson("/api/message/{$message->id}", [
+                'name' => 'Principal',
+                'subject_rotation' => true,
+                'subject_alternatives' => $alternatives,
+            ])->assertUnprocessable();
+        }
+        $this->putJson("/api/message/{$message->id}", ['name' => 'Principal', 'subject_alternatives' => ['Otro']])
+            ->assertUnprocessable();
+        $this->assertNull($message->fresh()->metadata);
+    }
+
+    public function test_cross_team_updates_cannot_change_the_rotation(): void
+    {
+        [$otherTeam] = $this->adminWithToken();
+        $message = $this->message($otherTeam);
+        [, $token] = $this->adminWithToken();
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->putJson("/api/message/{$message->id}", [
+                'name' => 'Principal',
+                'subject_rotation' => true,
+                'subject_alternatives' => ['Otra opción'],
+            ])->assertNotFound();
+        $this->assertNull($message->fresh()->metadata);
     }
 
     public function test_parse_clamps_the_score_and_normalizes_suggestions(): void

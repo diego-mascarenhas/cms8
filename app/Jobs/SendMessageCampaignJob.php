@@ -9,6 +9,7 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Log;
@@ -65,6 +66,15 @@ class SendMessageCampaignJob implements ShouldQueue
         }
     }
 
+    /** @return array<int, WithoutOverlapping> */
+    public function middleware(): array
+    {
+        return [
+            (new WithoutOverlapping('mailer-delivery-'.$this->messageDelivery->id, $this->timeout + 30))
+                ->expireAfter($this->timeout + 30),
+        ];
+    }
+
     /**
      * Execute the job.
      */
@@ -94,7 +104,10 @@ class SendMessageCampaignJob implements ShouldQueue
                 return;
             }
 
-            $this->messageDelivery->update(['status_id' => 2]);
+            if (! $this->messageDelivery->prepareForSending())
+            {
+                return;
+            }
 
             $this->sendEmail();
         } catch (\Exception $e)
@@ -294,7 +307,7 @@ class SendMessageCampaignJob implements ShouldQueue
             $email,
             null,
             $status,
-            (string) ($this->messageDelivery->message?->name ?? ''),
+            (string) ($this->messageDelivery->subject ?? $this->messageDelivery->message?->name ?? ''),
         );
     }
 

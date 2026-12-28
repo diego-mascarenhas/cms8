@@ -516,7 +516,7 @@ class MessageController extends Controller
             $record = app(MailBabyService::class)->findDeliveryRecord(
                 $row->provider_message_id,
                 $row->contact?->email,
-                (string) $message->name,
+                (string) ($row->subject ?? $message->name),
                 $sentAt?->copy()->subDay()->format('Y-m-d'),
             );
         }
@@ -531,7 +531,8 @@ class MessageController extends Controller
                 'response' => $record['response'] ?? null,
                 'created' => $record['created'] ?? null,
                 'user' => $record['user'] ?? null,
-                'subject' => $record['subject'] ?? null,
+                'subject' => $record['subject'] ?? $row->subject,
+                'subject_variant' => $row->subject_variant,
                 'from' => $record['from'] ?? null,
                 'to' => $record['to'] ?? $row->contact?->email,
                 'email_provider' => $row->email_provider,
@@ -818,10 +819,35 @@ class MessageController extends Controller
 
         DB::transaction(function () use ($request, $validated, $team, $existing, $typeId, $templateId, $weekdays, $mailHtml, &$messageModel): void
         {
+            if ($existing)
+            {
+                $existing = Message::query()->where('team_id', $team->id)->lockForUpdate()->findOrFail($existing->id);
+            }
+
             $payload = [
                 'team_id' => $team->id,
                 'type_id' => $typeId,
             ];
+
+            $metadata = $existing?->metadata ?? [];
+            if (isset($validated['subject_alternatives']))
+            {
+                $alternatives = $validated['subject_alternatives'];
+                if ($alternatives === [])
+                {
+                    unset($metadata['subjects'], $metadata['subject_rotation']);
+                } else
+                {
+                    $subjects = [$validated['name'], ...$alternatives];
+                    $metadata['subjects'] = array_combine(array_slice(range('A', 'E'), 0, count($subjects)), $subjects);
+                    $metadata['subject_rotation'] = $request->boolean('subject_rotation');
+                }
+                $payload['metadata'] = $metadata ?: null;
+            } elseif (isset($validated['name'], $metadata['subjects']['A']) && $validated['name'] !== $existing?->name)
+            {
+                $metadata['subjects']['A'] = $validated['name'];
+                $payload['metadata'] = $metadata;
+            }
 
             foreach (['name', 'text', 'contact_status_id', 'contact_country_id', 'send_window_start', 'send_window_end'] as $field)
             {
@@ -912,7 +938,7 @@ class MessageController extends Controller
         return $messageModel->fresh();
     }
 
-    public function spamCheck(AnalyzeMessageSpamApiRequest $request, int $id, MailerSpamAnalysisService $analyzer): JsonResponse
+    public function spamCheck(AnalyzeMessageSpamApiRequest $request, MailerSpamAnalysisService $analyzer, ?int $id = null): JsonResponse
     {
         $team = $this->teamOrError($request);
         if ($team instanceof JsonResponse)
@@ -925,12 +951,12 @@ class MessageController extends Controller
             return $denied;
         }
 
-        $message = Message::query()
+        $message = $id === null ? null : Message::query()
             ->with(['template', 'team.settings'])
             ->where('team_id', $team->id)
             ->find($id);
 
-        if (! $message)
+        if ($id !== null && ! $message)
         {
             return response()->json([
                 'success' => false,
@@ -940,14 +966,14 @@ class MessageController extends Controller
 
         $validated = $request->validated();
         $content = [
-            'name' => (string) (array_key_exists('name', $validated) ? $validated['name'] : $message->name),
-            'text' => (string) (array_key_exists('text', $validated) ? $validated['text'] : $message->text),
-            'mail_html' => (string) (array_key_exists('mail_html', $validated) ? $validated['mail_html'] : $message->resolveMailHtml()),
+            'name' => (string) (array_key_exists('name', $validated) ? $validated['name'] : $message?->name),
+            'text' => (string) (array_key_exists('text', $validated) ? $validated['text'] : $message?->text),
+            'mail_html' => (string) (array_key_exists('mail_html', $validated) ? $validated['mail_html'] : $message?->resolveMailHtml()),
         ];
 
         try
         {
-            $data = $analyzer->analyze($team, $content, $message->allowsUnsubscribe());
+            $data = $analyzer->analyze($team, $content, $message?->allowsUnsubscribe() ?? $team->mailerShowsUnsubscribe());
         } catch (RuntimeException $exception)
         {
             return response()->json([

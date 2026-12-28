@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\MessageSubjectRotation;
 use App\Support\MessageTemplateMergeFields;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -465,9 +466,69 @@ class MessageDelivery extends Model
         return '<span class="badge bg-warning">Pending</span>';
     }
 
+    /**
+     * Prefer the campaign's round-robin slot. For older pending rows and
+     * manual sends without a slot, use the delivery id, never queue order.
+     */
+    public function prepareForSending(): bool
+    {
+        $version = $this->messageVersion;
+        if ($this->message_version_id !== null && ! $version)
+        {
+            return false;
+        }
+
+        if ($this->subject !== null)
+        {
+            return $this->update(['status_id' => 2]);
+        }
+
+        $message = $this->message;
+        $subjects = $version
+            ? MessageSubjectRotation::subjects($version->metadata, $version->subject)
+            : MessageSubjectRotation::subjects($message->metadata, $message->name);
+        $variant = null;
+        if ($subjects !== [])
+        {
+            $version ??= MessageVersion::forSending($message);
+            $variant = isset($subjects[$this->subject_variant])
+                ? $this->subject_variant
+                : array_keys($subjects)[($this->id - 1) % count($subjects)];
+        }
+
+        $attributes = [
+            'message_version_id' => $version?->id,
+            'subject_variant' => $variant,
+            'subject' => $variant === null
+                ? $this->getSubjectForContact()
+                : MessageTemplateMergeFields::replace($subjects[$variant], $this->contact),
+            'status_id' => 2,
+        ];
+
+        $claimed = self::query()->whereKey($this->id)
+            ->where('message_version_id', $this->message_version_id)
+            ->whereNull('subject')
+            ->whereNull('delivered_at')
+            ->update($attributes);
+        if (! $claimed)
+        {
+            return false;
+        }
+
+        $this->fill($attributes)->syncOriginalAttributes(array_keys($attributes));
+        $this->setRelation('messageVersion', $version);
+
+        return true;
+    }
+
     public function getSubjectForContact(): string
     {
-        $subject = $this->message?->name ?? 'Newsletter';
+        if ($this->subject !== null)
+        {
+            return $this->subject;
+        }
+
+        $subject = $this->messageVersion?->subject ?? $this->message?->name ?? 'Newsletter';
 
         if (! $this->contact)
         {
@@ -494,15 +555,11 @@ class MessageDelivery extends Model
      */
     public function getHtmlForContact(bool $includeOpenPixel = true): string
     {
-        $templateHtml = '';
-        if ($this->message)
-        {
-            $templateHtml = $this->message->resolveMailHtml();
-        }
+        $templateHtml = $this->messageVersion?->mail_html ?? $this->message?->resolveMailHtml() ?? '';
 
         if (trim($templateHtml) === '')
         {
-            $rawText = (string) ($this->message?->text ?? '');
+            $rawText = (string) ($this->messageVersion?->metadata['fallback_text'] ?? $this->message?->text ?? '');
             $personalizedText = $rawText !== '' && $this->contact
                 ? MessageTemplateMergeFields::replace($rawText, $this->contact)
                 : $rawText;

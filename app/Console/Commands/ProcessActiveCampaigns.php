@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\Message;
 use App\Models\MessageDelivery;
+use App\Support\MessageSubjectRotation;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
@@ -119,6 +120,7 @@ class ProcessActiveCampaigns extends Command
         $deliveryIndex = MessageDelivery::where('message_id', $message->id)
             ->whereNull('campaign_id')
             ->count();
+        $variantKeys = array_keys(MessageSubjectRotation::subjects($message->metadata, (string) $message->name));
         $message->loadMissing('team');
         $team = $message->team;
         $fast = (bool) $team?->sendsMailerWithoutSpacing();
@@ -230,6 +232,7 @@ class ProcessActiveCampaigns extends Command
                     'team_id' => $message->team_id,
                     'message_id' => $message->id,
                     'contact_id' => $contact->id,
+                    'subject_variant' => $variantKeys === [] ? null : $variantKeys[$deliveryIndex % count($variantKeys)],
                     'status_id' => 1, // pending
                     'scheduled_for' => $scheduledTime, // When to send
                 ]);
