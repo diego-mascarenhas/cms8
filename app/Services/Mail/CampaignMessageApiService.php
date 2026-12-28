@@ -69,6 +69,8 @@ class CampaignMessageApiService
      */
     public function formatDelivery(MessageDelivery $delivery): array
     {
+        $status = $this->deliveryStatusKey($delivery);
+
         return [
             'id' => $delivery->id,
             'contact_id' => $delivery->contact?->id,
@@ -80,8 +82,8 @@ class CampaignMessageApiService
             'delivered_at' => $delivery->delivered_at?->toIso8601String(),
             'opened_at' => $delivery->opened_at?->toIso8601String(),
             'clicked_at' => $delivery->clicked_at?->toIso8601String(),
-            'status_key' => $this->deliveryStatusKey($delivery),
-            'status_text' => $this->deliveryStatusText($delivery),
+            'status_key' => $status,
+            'status_text' => $this->deliveryStatusText($status),
             'has_opened' => $delivery->opened_at !== null,
             'has_clicked' => $delivery->clicked_at !== null,
             'failed_at' => $delivery->countsAsSendFailure()
@@ -213,13 +215,12 @@ class CampaignMessageApiService
 
     private function deliveryFailureText(MessageDelivery $delivery): ?string
     {
-        $key = $this->deliveryStatusKey($delivery);
-        if ($key !== 'failed' && $key !== 'temporary')
+        if (! $delivery->countsAsSendFailure())
         {
             return null;
         }
 
-        $message = trim((string) $delivery->error_message);
+        $message = trim((string) $delivery->error_message) ?: trim((string) $delivery->bounce_reason);
         if ($message !== '')
         {
             return $message;
@@ -232,6 +233,12 @@ class CampaignMessageApiService
     {
         if ($delivery->countsAsSendFailure())
         {
+            if (Message::isProviderSpamRejection((string) $delivery->error_message)
+                || Message::isProviderSpamRejection((string) $delivery->bounce_reason))
+            {
+                return 'provider_blocked';
+            }
+
             return $delivery->isTemporaryFailure() ? 'temporary' : 'failed';
         }
         if ($delivery->countsAsDelivered())
@@ -254,10 +261,11 @@ class CampaignMessageApiService
         return 'pending';
     }
 
-    private function deliveryStatusText(MessageDelivery $delivery): string
+    private function deliveryStatusText(string $status): string
     {
-        return match ($this->deliveryStatusKey($delivery))
+        return match ($status)
         {
+            'provider_blocked' => 'Bloqueado por el proveedor',
             'temporary' => 'Error',
             'failed' => 'Fallido',
             'delivered' => 'Entregado',

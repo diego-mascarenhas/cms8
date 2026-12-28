@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Message extends Model
@@ -27,13 +28,16 @@ class Message extends Model
 
     public const PAUSE_REASON_SPAM = 'Se pausó porque el proveedor marcó el mensaje como spam.';
 
+    private const PROVIDER_SPAM_MARKERS = ['rspam', 'classified as spam'];
+
     public const PAUSE_REASON_ERRORS = 'Se pausó por errores seguidos al enviar.';
 
     public const PAUSE_REASON_MANUAL = 'La pausaste manualmente.';
 
-    protected $fillable = ['name', 'type_id', 'category_id', 'contact_status_id', 'contact_country_id', 'template_id', 'text', 'from_name', 'from_address', 'mail_html', 'status_id', 'pause_reason', 'show_unsubscribe', 'enable_open_tracking', 'enable_click_tracking', 'min_hours_between_emails', 'urgent', 'send_allowed_weekdays', 'send_window_start', 'send_window_end', 'team_id', 'started_at', 'scheduled_send_at'];
+    protected $fillable = ['name', 'type_id', 'category_id', 'contact_status_id', 'contact_country_id', 'template_id', 'text', 'from_name', 'from_address', 'mail_html', 'metadata', 'status_id', 'pause_reason', 'show_unsubscribe', 'enable_open_tracking', 'enable_click_tracking', 'min_hours_between_emails', 'urgent', 'send_allowed_weekdays', 'send_window_start', 'send_window_end', 'team_id', 'started_at', 'scheduled_send_at'];
 
     protected $casts = [
+        'metadata' => 'array',
         'status_id' => 'boolean',
         'show_unsubscribe' => 'boolean',
         'enable_open_tracking' => 'boolean',
@@ -216,6 +220,11 @@ class Message extends Model
         return $this->hasMany(MessageDelivery::class);
     }
 
+    public function versions(): HasMany
+    {
+        return $this->hasMany(MessageVersion::class)->orderByDesc('version');
+    }
+
     public function campaigns(): BelongsToMany
     {
         return $this->belongsToMany(Campaign::class, 'campaign_message')
@@ -351,6 +360,14 @@ class Message extends Model
         }
 
         $priorities = array_fill_keys($contactIds, 2);
+        $providerBlocks = [];
+        $bindings = [];
+        foreach (self::PROVIDER_SPAM_MARKERS as $marker)
+        {
+            $providerBlocks[] = 'LOWER(error_message) LIKE ? OR LOWER(bounce_reason) LIKE ?';
+            array_push($bindings, '%'.$marker.'%', '%'.$marker.'%');
+        }
+
         $history = MessageDelivery::query()
             ->where('team_id', $this->team_id)
             ->where('message_id', '!=', $this->id)
@@ -360,8 +377,9 @@ class Message extends Model
             ->selectRaw('MAX(CASE WHEN opened_at IS NOT NULL OR clicked_at IS NOT NULL
                 OR (delivered_at IS NOT NULL AND status_id <> 4 AND bounced_at IS NULL AND NULLIF(error_type, ?) IS NULL)
                 THEN 1 ELSE 0 END) AS received', [''])
-            ->selectRaw('MAX(CASE WHEN status_id = 4 OR bounced_at IS NOT NULL
-                OR NULLIF(error_type, ?) IS NOT NULL THEN 1 ELSE 0 END) AS had_error', [''])
+            ->selectRaw('MAX(CASE WHEN '.implode(' OR ', $providerBlocks).' THEN 0
+                WHEN status_id = 4 OR bounced_at IS NOT NULL OR NULLIF(error_type, ?) IS NOT NULL
+                THEN 1 ELSE 0 END) AS had_error', [...$bindings, ''])
             ->get();
 
         foreach ($history as $row)
@@ -1375,8 +1393,15 @@ class Message extends Model
     {
         $lower = mb_strtolower($errorMessage);
 
-        return str_contains($lower, 'rspam')
-            || str_contains($lower, 'classified as spam');
+        foreach (self::PROVIDER_SPAM_MARKERS as $marker)
+        {
+            if (str_contains($lower, $marker))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

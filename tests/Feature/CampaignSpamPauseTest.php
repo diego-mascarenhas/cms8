@@ -7,6 +7,7 @@ use App\Models\Contact;
 use App\Models\Message;
 use App\Models\MessageDelivery;
 use App\Models\User;
+use App\Services\Mail\CampaignMessageApiService;
 use Database\Seeders\ContactStatusSeeder;
 use Database\Seeders\CountrySeeder;
 use Database\Seeders\LanguageSeeder;
@@ -41,6 +42,58 @@ class CampaignSpamPauseTest extends TestCase
         $this->assertFalse(Message::isCriticalError(self::SPAM_ERROR));
         $this->assertFalse(Message::isProviderSpamRejection('Connection to "relay.outboundspamprotection.com:587" timed out.'));
         $this->assertTrue(Message::isCriticalError('Connection to "relay.outboundspamprotection.com:587" timed out.'));
+    }
+
+    public function test_provider_blocks_are_not_recipient_errors_or_proof_of_receipt(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create();
+        $team = $user->ownedTeams()->first();
+        $current = $this->spamPausedMessage($team->id);
+        $prior = $this->spamPausedMessage($team->id);
+        $known = $this->contact($user, 'known@acme.test');
+        $unknown = $this->contact($user, 'unknown@acme.test');
+        $ids = [$known->id, $unknown->id];
+
+        MessageDelivery::query()->create([
+            'team_id' => $team->id,
+            'message_id' => $prior->id,
+            'contact_id' => $known->id,
+            'status_id' => 2,
+            'delivered_at' => now()->subDay(),
+        ]);
+
+        $blocked = $this->spamPausedMessage($team->id);
+        foreach ([$known, $unknown] as $contact)
+        {
+            MessageDelivery::query()->create([
+                'team_id' => $team->id,
+                'message_id' => $blocked->id,
+                'contact_id' => $contact->id,
+                'status_id' => 4,
+                'sent_at' => now(),
+                'error_type' => 'smtp_error',
+                'error_message' => $contact->is($known) ? self::SPAM_ERROR : null,
+                'bounce_reason' => $contact->is($unknown) ? '550 Classified as SPAM' : null,
+            ]);
+        }
+
+        $this->assertSame([$known->id => 0, $unknown->id => 2], $current->deliveryPriorities($ids));
+
+        $bounce = $this->spamPausedMessage($team->id);
+        foreach ($ids as $id)
+        {
+            MessageDelivery::query()->create([
+                'team_id' => $team->id,
+                'message_id' => $bounce->id,
+                'contact_id' => $id,
+                'status_id' => 4,
+                'bounced_at' => now(),
+                'error_type' => 'bounce',
+                'error_message' => '550 5.1.1 User unknown',
+            ]);
+        }
+
+        $this->assertSame([$known->id => 1, $unknown->id => 3], $current->deliveryPriorities($ids));
     }
 
     public function test_a_relay_timeout_does_not_pause_the_campaign_as_spam(): void
@@ -111,6 +164,15 @@ class CampaignSpamPauseTest extends TestCase
         $this->assertSame(Message::PAUSE_REASON_SPAM, $message->fresh()->pause_reason);
         $this->assertSame(1, MessageDelivery::query()->where('message_id', $message->id)->count());
 
+        $api = app(CampaignMessageApiService::class);
+        $row = $api->paginateDeliveries($message, '', 1, 20, 'failed')->first();
+        $this->assertSame('provider_blocked', $row['status_key']);
+        $this->assertSame('Bloqueado por el proveedor', $row['status_text']);
+        $this->assertSame(self::SPAM_ERROR, $row['email_last_error']);
+        $this->assertNotNull($row['failed_at']);
+        $this->assertNotFalse($row['email_valid']);
+        $this->assertSame('delivered', $api->formatDelivery($delivery->forceFill(['opened_at' => now()]))['status_key']);
+
         $this->artisan('campaigns:process-active', ['--message' => $message->id])->assertSuccessful();
 
         $this->assertSame(1, MessageDelivery::query()->where('message_id', $message->id)->count());
@@ -141,6 +203,9 @@ class CampaignSpamPauseTest extends TestCase
 
         $delivery->markAsError('550 5.1.1 The email account that you tried to reach does not exist.');
 
+        $row = app(CampaignMessageApiService::class)->formatDelivery($delivery);
+        $this->assertSame('failed', $row['status_key']);
+        $this->assertSame('Fallido', $row['status_text']);
         $this->assertTrue((bool) $message->fresh()->status_id);
         $this->assertNull($message->fresh()->pause_reason);
     }

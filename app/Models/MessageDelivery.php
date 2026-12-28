@@ -15,8 +15,11 @@ class MessageDelivery extends Model
     protected $fillable = [
         'team_id',
         'message_id',
+        'message_version_id',
         'contact_id',
         'campaign_id',
+        'subject_variant',
+        'subject',
         'smtp_id',
         'sent_at',
         'delivered_at',
@@ -57,6 +60,11 @@ class MessageDelivery extends Model
     public function message()
     {
         return $this->belongsTo(Message::class);
+    }
+
+    public function messageVersion(): BelongsTo
+    {
+        return $this->belongsTo(MessageVersion::class);
     }
 
     public function contact()
