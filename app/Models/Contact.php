@@ -916,6 +916,11 @@ class Contact extends Model implements HasMedia
         return $query->whereNotNull('email')->whereRaw('TRIM(email) <> ?', ['']);
     }
 
+    public function hasMailableEmail(): bool
+    {
+        return trim((string) $this->email) !== '';
+    }
+
     /**
      * Scope to exclude collaborators removed from a specific project
      */

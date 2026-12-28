@@ -383,10 +383,6 @@ class Message extends Model
         }
 
         $this->loadMissing('team');
-        if ($this->team?->usesAdaptiveMailerPace())
-        {
-            return $this->team->mailerSendPaceText();
-        }
 
         $pendingAt = MessageDelivery::query()
             ->where('message_id', $this->id)
@@ -543,7 +539,7 @@ class Message extends Model
     }
 
     /**
-     * @return array{ready: list<array{delivery: MessageDelivery, not_before: Carbon}>, waiting: list<array{delivery: MessageDelivery, not_before: Carbon}>, fast: bool, spacingSeconds: float, spacingCap: int, slowSteps: bool}|null
+     * @return array{ready: list<array{delivery: MessageDelivery, not_before: Carbon, priority: int}>, waiting: list<array{delivery: MessageDelivery, not_before: Carbon, priority: int}>, fast: bool, spacingSeconds: float, spacingCap: int, slowSteps: bool}|null
      */
     private function pendingScheduleGroups(): ?array
     {
@@ -579,7 +575,11 @@ class Message extends Model
             $notBefore = $delivery->contact
                 ? ($available[$contactId] ?? now())->copy()
                 : now();
-            $item = ['delivery' => $delivery, 'not_before' => $notBefore];
+            $item = [
+                'delivery' => $delivery,
+                'not_before' => $notBefore,
+                'priority' => $priorities[$contactId] ?? 2,
+            ];
             if ($notBefore->lte(now()))
             {
                 $ready[] = $item;
@@ -634,7 +634,7 @@ class Message extends Model
     }
 
     /**
-     * @param  list<array{delivery: MessageDelivery, not_before: Carbon}>  $group
+     * @param  list<array{delivery: MessageDelivery, not_before: Carbon, priority?: int}>  $group
      */
     private function placeScheduleGroup(
         array $group,
@@ -670,7 +670,7 @@ class Message extends Model
 
             if ($fast)
             {
-                $gap = $team?->mailerFastGapSeconds($index) ?? 60;
+                $gap = $team?->mailerFastGapSeconds($index, (int) ($item['priority'] ?? 2)) ?? 60;
                 $cursor = $cursor->copy()->addSeconds($gap);
                 $ideal = $cursor->copy();
             } elseif ($slowSteps)

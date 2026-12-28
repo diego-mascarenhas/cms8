@@ -73,7 +73,7 @@ class CampaignMessageApiService
             'id' => $delivery->id,
             'contact_id' => $delivery->contact?->id,
             'contact_name' => $delivery->contact?->name ?: '—',
-            'contact_email' => $delivery->contact?->email ?: '—',
+            'contact_email' => trim((string) ($delivery->contact?->email ?? '')),
             'contact_photo_url' => $delivery->contact?->storedPhotoUrl(),
             'scheduled_for' => $delivery->scheduled_for?->toIso8601String(),
             'sent_at' => $delivery->sent_at?->toIso8601String(),

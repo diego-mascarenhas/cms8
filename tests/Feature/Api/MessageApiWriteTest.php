@@ -842,7 +842,7 @@ class MessageApiWriteTest extends TestCase
             ->getJson('/api/message/'.$message->id.'/deliveries?status=failed')
             ->assertOk()
             ->assertJsonPath('pagination.total', 1)
-            ->assertJsonPath('data.0.contact_email', '—');
+            ->assertJsonPath('data.0.contact_email', '');
     }
 
     public function test_an_api_send_counts_as_delivered_and_a_timeout_counts_as_an_error(): void
@@ -1754,6 +1754,42 @@ class MessageApiWriteTest extends TestCase
             ->assertJsonPath('message', 'Esa dirección no se puede enviar.');
 
         $this->assertNotNull($delivery->fresh()->error_message);
+        Bus::assertNothingDispatched();
+    }
+
+    public function test_send_refuses_a_delivery_whose_contact_has_no_email(): void
+    {
+        [$user, $team, $token] = $this->adminWithToken();
+        Bus::fake();
+
+        $contact = Contact::factory()->create([
+            'team_id' => $team->id,
+            'creator_id' => $user->id,
+            'responsible_id' => $user->id,
+            'email' => null,
+        ]);
+        $message = Message::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => 'Aviso',
+            'text' => 'Subject line here',
+            'type_id' => 1,
+            'status_id' => 1,
+            'mail_html' => '<p>Hi</p>',
+        ]);
+        $delivery = MessageDelivery::query()->create([
+            'team_id' => $team->id,
+            'message_id' => $message->id,
+            'contact_id' => $contact->id,
+            'status_id' => 1,
+            'scheduled_for' => now()->subMinute(),
+        ]);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/message/'.$message->id.'/deliveries/'.$delivery->id.'/send')
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Esa dirección no se puede enviar.');
+
+        $this->assertNull($delivery->fresh()->sent_at);
         Bus::assertNothingDispatched();
     }
 

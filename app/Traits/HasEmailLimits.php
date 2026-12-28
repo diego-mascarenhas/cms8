@@ -449,6 +449,28 @@ trait HasEmailLimits
         return max($this->mailerAdaptiveFloorSeconds(), (int) config('services.email.delay.adaptive_max_seconds', 900));
     }
 
+    /**
+     * Gap for a complimentary contact who already received a previous news.
+     */
+    public function mailerConfirmedSpacingSeconds(): int
+    {
+        return max(1, (int) config('services.email.delay.confirmed_spacing_seconds', 12));
+    }
+
+    /**
+     * Complimentary gap from delivery history. Lower priority is safer and faster.
+     */
+    public function mailerSpacingSecondsForPriority(int $priority): int
+    {
+        return match (max(0, min(3, $priority)))
+        {
+            0 => $this->mailerConfirmedSpacingSeconds(),
+            1 => max(1, (int) config('services.email.delay.confirmed_error_spacing_seconds', 20)),
+            2 => max(1, (int) config('services.email.delay.unconfirmed_spacing_seconds', 20)),
+            default => max(1, (int) config('services.email.delay.error_spacing_seconds', 60)),
+        };
+    }
+
     public function mailerAdaptiveSpacingSeconds(): int
     {
         $stored = $this->getSetting('mailer_adaptive_spacing_seconds');
@@ -515,11 +537,11 @@ trait HasEmailLimits
     /**
      * Gap before the next fast-plan send. The first sends of a start or resume wait longer.
      */
-    public function mailerFastGapSeconds(int $index): int
+    public function mailerFastGapSeconds(int $index, int $priority = 2): int
     {
         if ($this->usesAdaptiveMailerPace())
         {
-            return $this->mailerAdaptiveSpacingSeconds();
+            return $this->mailerSpacingSecondsForPriority($priority);
         }
 
         $steady = max(1, (int) round($this->mailerSpacingSecondsForContact(false)));
@@ -584,7 +606,7 @@ trait HasEmailLimits
     {
         if ($this->usesAdaptiveMailerPace())
         {
-            return $this->mailerPaceTextForSpacing($this->mailerAdaptiveSpacingSeconds());
+            return $this->mailerPaceTextForSpacing($this->mailerSpacingSecondsForPriority(2));
         }
 
         if ($this->sendsMailerWithoutSpacing())
@@ -699,9 +721,14 @@ trait HasEmailLimits
     {
         if ($this->usesAdaptiveMailerPace())
         {
-            $spacing = max(1, $this->mailerAdaptiveSpacingSeconds());
+            $spacing = min(
+                $this->mailerSpacingSecondsForPriority(0),
+                $this->mailerSpacingSecondsForPriority(1),
+                $this->mailerSpacingSecondsForPriority(2),
+                $this->mailerSpacingSecondsForPriority(3),
+            );
 
-            return max(1, (int) floor(60 / $spacing));
+            return max(1, (int) floor(60 / max(1, $spacing)));
         }
 
         if ($this->sendsMailerWithoutSpacing())

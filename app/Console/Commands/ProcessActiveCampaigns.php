@@ -158,9 +158,9 @@ class ProcessActiveCampaigns extends Command
         }
 
         $newIds = array_diff($validContactIds, $existingByContact->keys()->all());
+        $priorities = $newIds !== [] ? $message->deliveryPriorities($newIds) : [];
         if ($newIds !== [])
         {
-            $priorities = $message->deliveryPriorities($newIds);
             $validContacts = $validContacts
                 ->sortBy(fn ($contact): array => [$priorities[$contact->id] ?? -1, $contact->id])
                 ->values();
@@ -190,7 +190,7 @@ class ProcessActiveCampaigns extends Command
             {
                 if ($fast)
                 {
-                    $gap = $team?->mailerFastGapSeconds($deliveryIndex) ?? 60;
+                    $gap = $team?->mailerFastGapSeconds($deliveryIndex, $priorities[$contact->id] ?? 2) ?? 60;
                     $cursor = $cursor->copy()->addSeconds($gap);
                     $scheduledTime = $cursor->copy();
                     $extraSeconds = $gap;
