@@ -480,6 +480,7 @@ Route::middleware('auth.api')->group(function ()
     Route::post('message/{id}/start', [MessageController::class, 'start'])->whereNumber('id');
     Route::post('message/{id}/pause', [MessageController::class, 'pause'])->whereNumber('id');
     Route::post('message/{id}/test', [MessageController::class, 'test'])->whereNumber('id');
+    Route::post('message/{id}/spam-check', [MessageController::class, 'spamCheck'])->whereNumber('id')->middleware('throttle:10,1');
     Route::get('message/{id}/preview', [MessageController::class, 'preview'])->whereNumber('id');
     Route::get('message/{id}/deliveries', [MessageController::class, 'deliveries'])->whereNumber('id');
     Route::get('message/{id}/deliveries/{delivery}/log', [MessageController::class, 'deliveryLog'])->whereNumber('id')->whereNumber('delivery');
