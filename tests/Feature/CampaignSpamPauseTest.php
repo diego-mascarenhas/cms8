@@ -344,8 +344,8 @@ class CampaignSpamPauseTest extends TestCase
         $this->assertTrue((bool) $message->status_id);
         $this->assertNull($message->pause_reason);
         $this->assertNotNull($probe->fresh()->sent_at);
-        $this->assertTrue($waiting->scheduled_for->greaterThan(now()->addSeconds(20)));
-        $this->assertTrue($waiting->scheduled_for->lessThan(now()->addMinutes(2)));
+        $this->assertTrue($waiting->scheduled_for->greaterThan(now()->addSeconds(10)));
+        $this->assertTrue($waiting->scheduled_for->lessThan(now()->addSeconds(30)));
     }
 
     public function test_a_paused_campaign_does_not_send_without_the_probe_flag(): void

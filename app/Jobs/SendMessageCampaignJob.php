@@ -109,12 +109,12 @@ class SendMessageCampaignJob implements ShouldQueue
      */
     private function validateDelivery(): bool
     {
-        if (! $this->messageDelivery->contact || ! $this->messageDelivery->contact->email)
+        if (! $this->messageDelivery->contact?->hasMailableEmail())
         {
-            Log::warning('Message delivery skipped: No contact or email', [
+            Log::info('Message delivery skipped: No contact or email', [
                 'delivery_id' => $this->messageDelivery->id,
             ]);
-            $this->messageDelivery->markAsError('No contact or email address available');
+            $this->discardDeliveryWithoutEmail();
 
             return false;
         }
@@ -138,7 +138,7 @@ class SendMessageCampaignJob implements ShouldQueue
             return false;
         }
 
-        if (! filter_var($this->messageDelivery->contact->email, FILTER_VALIDATE_EMAIL))
+        if (! filter_var(trim((string) $this->messageDelivery->contact->email), FILTER_VALIDATE_EMAIL))
         {
             Log::warning('Message delivery skipped: Invalid email address', [
                 'delivery_id' => $this->messageDelivery->id,
@@ -318,6 +318,16 @@ class SendMessageCampaignJob implements ShouldQueue
         }
 
         return $sender;
+    }
+
+    private function discardDeliveryWithoutEmail(): void
+    {
+        if ($this->messageDelivery->sent_at || $this->messageDelivery->delivered_at)
+        {
+            return;
+        }
+
+        $this->messageDelivery->delete();
     }
 
     private function sendWhilePausedIsAllowed(): bool

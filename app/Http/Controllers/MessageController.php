@@ -947,12 +947,20 @@ class MessageController extends Controller
                 ->orderBy('id', 'asc')
                 ->get();
 
+            $priorities = $message->deliveryPriorities(
+                $allPending->pluck('contact_id')->map(fn ($id): int => (int) $id)->unique()->values()->all(),
+            );
+            $allPending = $allPending
+                ->sortBy(fn (MessageDelivery $delivery): array => [$priorities[(int) $delivery->contact_id] ?? 2, $delivery->id])
+                ->values();
+
             $cursor = $baseTime->copy();
             foreach ($allPending as $index => $delivery)
             {
                 if ($fast)
                 {
-                    $cursor = $cursor->copy()->addSeconds($message->team?->mailerFastGapSeconds($index) ?? 60);
+                    $priority = $priorities[(int) $delivery->contact_id] ?? 2;
+                    $cursor = $cursor->copy()->addSeconds($message->team?->mailerFastGapSeconds($index, $priority) ?? 60);
                     $scheduledFor = $cursor->copy();
                 } else
                 {

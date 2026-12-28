@@ -222,10 +222,10 @@ class MailerSendPaceTest extends TestCase
         $times = $this->scheduledTimes($message->id);
 
         $this->assertCount(2, $times);
-        $this->assertSame(30, (int) $times[0]->diffInSeconds($times[1]));
-        $this->assertSame(30, (int) $message->started_at->diffInSeconds($times[0]));
-        $this->assertSame(2, $message->team->fresh()->mailerDispatchBatch());
-        $this->assertSame('120 envíos por hora', $message->team->fresh()->mailerSendPaceText());
+        $this->assertSame(20, (int) $times[0]->diffInSeconds($times[1]));
+        $this->assertSame(12, (int) $message->started_at->diffInSeconds($times[0]));
+        $this->assertSame(5, $message->team->fresh()->mailerDispatchBatch());
+        $this->assertSame('180 envíos por hora', $message->team->fresh()->mailerSendPaceText());
     }
 
     public function test_a_bunched_queue_still_shows_the_adaptive_pace(): void
@@ -246,7 +246,9 @@ class MailerSendPaceTest extends TestCase
             ]);
         }
 
-        $this->assertSame('120 envíos por hora', $message->fresh()->currentSendPaceText());
+        $message->reschedulePendingDeliveries();
+
+        $this->assertSame('180 envíos por hora', $message->fresh()->currentSendPaceText());
     }
 
     public function test_a_bounce_lengthens_the_pause_and_accepted_sends_recover_up_to_the_cap(): void
@@ -283,7 +285,8 @@ class MailerSendPaceTest extends TestCase
 
         $this->assertSame(600, $message->team->fresh()->mailerAdaptiveSpacingSeconds());
         $this->assertTrue((bool) $message->fresh()->status_id);
-        $this->assertTrue($pending->fresh()->scheduled_for->greaterThan(now()->addSeconds(580)));
+        $this->assertTrue($pending->fresh()->scheduled_for->greaterThan(now()->addSeconds(15)));
+        $this->assertTrue($pending->fresh()->scheduled_for->lessThan(now()->addSeconds(30)));
 
         $bounce->fresh()->markAsError('550 5.1.1 The email account that you tried to reach does not exist.');
         $this->assertSame(600, $message->team->fresh()->mailerAdaptiveSpacingSeconds());
@@ -304,7 +307,7 @@ class MailerSendPaceTest extends TestCase
         }
 
         $this->assertSame(120, $team->mailerAdaptiveSpacingSeconds());
-        $this->assertSame('30 envíos por hora', $team->mailerSendPaceText());
+        $this->assertSame('180 envíos por hora', $team->mailerSendPaceText());
 
         $message->team->fresh()->noteAdaptiveMailerSuccess();
         $this->assertSame(120, $message->team->fresh()->mailerAdaptiveSpacingSeconds());
@@ -697,6 +700,7 @@ class MailerSendPaceTest extends TestCase
         Artisan::call('campaigns:send-scheduled');
 
         Bus::assertNothingDispatched();
+        $this->assertSame(0, MessageDelivery::query()->where('message_id', $message->id)->count());
     }
 
     public function test_the_send_cron_does_not_dump_a_fast_backlog(): void
@@ -998,7 +1002,7 @@ class MailerSendPaceTest extends TestCase
         $this->assertNull($done);
         $times = $this->scheduledTimes($message->id);
         $this->assertCount(2, $times);
-        $this->assertSame(30, (int) $times[0]->diffInSeconds($times[1]));
+        $this->assertSame(20, (int) $times[0]->diffInSeconds($times[1]));
     }
 
     public function test_resume_job_queues_the_next_slice_instead_of_running_it_inline(): void

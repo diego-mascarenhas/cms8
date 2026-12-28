@@ -30,6 +30,15 @@ class SendScheduledDeliveries extends Command
     {
         $this->info('📤 Checking for scheduled deliveries...');
 
+        MessageDelivery::query()
+            ->where('status_id', 1)
+            ->whereNull('sent_at')
+            ->whereDoesntHave('contact', function ($query): void
+            {
+                $query->withMailableEmail();
+            })
+            ->delete();
+
         // Get deliveries that are scheduled to be sent now or in the past
         $dueDeliveries = MessageDelivery::where('status_id', 1) // pending
             ->where('scheduled_for', '<=', now())
