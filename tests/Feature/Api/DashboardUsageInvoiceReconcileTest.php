@@ -8,6 +8,7 @@ use App\Models\InvoiceSync;
 use App\Models\Team;
 use App\Models\TeamUsageInvoice;
 use App\Models\User;
+use App\Services\Billing\UsageBillingDashboard;
 use Database\Seeders\CurrencySeeder;
 use Database\Seeders\EnterpriseStatusSeeder;
 use Database\Seeders\EnterpriseTypeSeeder;
@@ -63,6 +64,8 @@ class DashboardUsageInvoiceReconcileTest extends TestCase
 
         $this->createSellerInvoice($seller, $stripeId, 9, 'STR-YNUBF5SW');
 
+        app(UsageBillingDashboard::class)->capture();
+
         $response = $this->withToken($user->createToken('dashboard')->plainTextToken)
             ->getJson('/api/dashboard?scope=crm')
             ->assertOk()
@@ -95,6 +98,8 @@ class DashboardUsageInvoiceReconcileTest extends TestCase
         ]);
 
         $this->createSellerInvoice($seller, $stripeId, 9, 'STR-YNUBF5SW');
+
+        app(UsageBillingDashboard::class)->capture();
 
         $this->withToken($user->createToken('dashboard')->plainTextToken)
             ->getJson('/api/dashboard?scope=crm')
@@ -136,6 +141,8 @@ class DashboardUsageInvoiceReconcileTest extends TestCase
         $invoice = $this->createSellerInvoice($seller, $stripeId, 9, 'STR-OYFPLLPF');
         $invoice->delete();
 
+        app(UsageBillingDashboard::class)->capture();
+
         $this->withToken($user->createToken('dashboard')->plainTextToken)
             ->getJson('/api/dashboard?scope=crm')
             ->assertOk()
@@ -175,6 +182,8 @@ class DashboardUsageInvoiceReconcileTest extends TestCase
         ]);
 
         $this->createSellerInvoice($seller, $stripeId, 1, '0005-1299');
+
+        app(UsageBillingDashboard::class)->capture();
 
         $this->withToken($user->createToken('dashboard')->plainTextToken)
             ->getJson('/api/dashboard?scope=crm')
@@ -218,6 +227,8 @@ class DashboardUsageInvoiceReconcileTest extends TestCase
 
         $invoice = $this->createSellerInvoice($seller, $stripeId, 2, '0005-1299');
         $invoice->forceFill(['balance' => 0])->save();
+
+        app(UsageBillingDashboard::class)->capture();
 
         $response = $this->withToken($user->createToken('dashboard')->plainTextToken)
             ->getJson('/api/dashboard?scope=crm')

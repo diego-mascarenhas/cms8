@@ -4,7 +4,7 @@ namespace Tests\Unit;
 
 use App\Models\User;
 use App\Support\ChatMessageAvatar;
-use PHPUnit\Framework\TestCase;
+use Tests\TestCase;
 
 class ChatMessageAvatarTest extends TestCase
 {
@@ -18,6 +18,20 @@ class ChatMessageAvatarTest extends TestCase
         $avatar = ChatMessageAvatar::forUser($user);
 
         $this->assertSame('DM', $avatar['initials']);
+    }
+
+    public function test_for_user_keeps_initials_when_a_profile_photo_is_present(): void
+    {
+        $user = new User([
+            'name' => 'Diego Mascarenhas',
+            'email' => 'diego@example.com',
+            'profile_photo_path' => 'profile-photos/diego.jpg',
+        ]);
+
+        $avatar = ChatMessageAvatar::forUser($user);
+
+        $this->assertSame('DM', $avatar['initials']);
+        $this->assertArrayHasKey('label_class', $avatar);
     }
 
     public function test_for_assistant_uses_robot_icon(): void

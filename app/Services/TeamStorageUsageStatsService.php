@@ -21,6 +21,72 @@ use Illuminate\Support\Facades\DB;
 
 final class TeamStorageUsageStatsService
 {
+    /** @var array<int, int> */
+    private static array $bytesByTeam = [];
+
+    public static function flushBytesCache(): void
+    {
+        self::$bytesByTeam = [];
+    }
+
+    /**
+     * @param  list<int>  $teamIds
+     */
+    public static function preloadBytesForTeams(array $teamIds): void
+    {
+        $teamIds = array_values(array_unique(array_filter(array_map('intval', $teamIds), fn (int $id): bool => $id > 0)));
+
+        if ($teamIds === [])
+        {
+            return;
+        }
+
+        $totals = array_fill_keys($teamIds, 0);
+
+        foreach (self::directSources() as $modelClass => [$table, $softDeletes])
+        {
+            $query = DB::table('media')
+                ->join($table, function ($join) use ($table, $modelClass): void
+                {
+                    $join->on('media.model_id', '=', $table.'.id')
+                        ->where('media.model_type', '=', $modelClass);
+                })
+                ->whereIn($table.'.team_id', $teamIds);
+
+            if ($softDeletes)
+            {
+                $query->whereNull($table.'.deleted_at');
+            }
+
+            foreach ($query->groupBy($table.'.team_id')->selectRaw($table.'.team_id as team_id, COALESCE(SUM(media.size), 0) as bytes')->get() as $row)
+            {
+                $totals[(int) $row->team_id] += (int) $row->bytes;
+            }
+        }
+
+        $ticketRows = DB::table('media')
+            ->join('ticket_responses', function ($join): void
+            {
+                $join->on('media.model_id', '=', 'ticket_responses.id')
+                    ->where('media.model_type', '=', TicketResponse::class);
+            })
+            ->join('tickets', 'tickets.id', '=', 'ticket_responses.ticket_id')
+            ->whereIn('tickets.team_id', $teamIds)
+            ->groupBy('tickets.team_id')
+            ->selectRaw('tickets.team_id as team_id, COALESCE(SUM(media.size), 0) as bytes')
+            ->get();
+
+        foreach ($ticketRows as $row)
+        {
+            $totals[(int) $row->team_id] += (int) $row->bytes;
+        }
+
+        foreach ($totals as $teamId => $bytes)
+        {
+            self::$bytesByTeam[(int) $teamId] = (int) $bytes;
+        }
+    }
+
     /**
      * Occupied space is a snapshot (files still stored), billed per GiB at the rate in effect.
      *
@@ -71,6 +137,11 @@ final class TeamStorageUsageStatsService
 
     public static function bytesForTeam(int $teamId): int
     {
+        if (array_key_exists($teamId, self::$bytesByTeam))
+        {
+            return self::$bytesByTeam[$teamId];
+        }
+
         $bytes = 0;
 
         foreach (self::directSources() as $modelClass => [$table, $softDeletes])

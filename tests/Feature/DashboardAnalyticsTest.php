@@ -904,6 +904,8 @@ class DashboardAnalyticsTest extends TestCase
             'period_to' => now()->subDays(10),
         ]);
 
+        app(\App\Services\Billing\UsageBillingDashboard::class)->capture();
+
         $this->actingAs($user);
         $response = $this->get(route('dashboard'));
 

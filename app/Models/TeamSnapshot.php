@@ -10,6 +10,8 @@ class TeamSnapshot extends Model
 {
     public const TYPE_FINANCE_DASHBOARD = 'finance.dashboard';
 
+    public const TYPE_USAGE_BILLING_DASHBOARD = 'usage.billing.dashboard';
+
     public const TYPE_MAILER_STATS = 'mailer.stats';
 
     public const TYPE_GROWHIT_SIMULATION = 'growhit.game.v1';

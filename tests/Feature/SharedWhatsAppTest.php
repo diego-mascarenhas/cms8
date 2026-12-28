@@ -383,14 +383,16 @@ class SharedWhatsAppTest extends TestCase
             'channel' => 'whatsapp', 'direction' => 'outbound', 'from' => $this->number,
             'to' => $this->peer, 'body' => 'Owner reply', 'user_id' => $this->owner->id,
         ]);
+        $this->owner->forceFill(['profile_photo_path' => 'profile-photos/owner.jpg'])->save();
         \Laravel\Sanctum\Sanctum::actingAs($this->staff);
-        $this->getJson(route('api.chat.shared.show', [$this->workspace, $this->source, $this->number, $this->peer]))
+        $response = $this->getJson(route('api.chat.shared.show', [$this->workspace, $this->source, $this->number, $this->peer]))
             ->assertOk()
             ->assertJsonPath('messages.1.from_assistant', true)
             ->assertJsonPath('messages.1.sender_avatar.icon', 'robot')
             ->assertJsonPath('messages.2.from_assistant', false)
             ->assertJsonPath('messages.2.sender_name', $this->owner->name)
             ->assertJsonPath('messages.2.sender_avatar.initials', ChatMessageAvatar::initialsFromName((string) $this->owner->name));
+        $this->assertNotEmpty($response->json('messages.2.sender_avatar.photo_url'));
     }
 
     public function test_failed_text_can_be_retried_without_a_false_confirmation(): void

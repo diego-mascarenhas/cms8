@@ -2,13 +2,28 @@
 
 namespace App\Services\Billing;
 
+use App\Enums\MeetingTranscriptStatus;
+use App\Enums\TeamBillingFrequency;
+use App\Models\Conversation;
 use App\Models\Invoice;
 use App\Models\InvoiceSync;
+use App\Models\MailerUsageLog;
+use App\Models\MeetingTranscript;
+use App\Models\MessageDelivery;
+use App\Models\PaidAdUsageLog;
+use App\Models\ProspectUsageLog;
 use App\Models\Team;
+use App\Models\TeamSnapshot;
 use App\Models\TeamUsageInvoice;
+use App\Models\TeamUsageInvoiceAdjustment;
+use App\Models\TokenUsageLog;
+use App\Models\VoiceRecognitionUsageLog;
 use App\Services\TeamBillingUsageSummaryService;
+use App\Services\TeamSnapshotService;
+use App\Services\TeamStorageUsageStatsService;
 use App\Support\DemoTeam;
 use App\Support\TeamUsageInvoiceFrequency;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -23,11 +38,91 @@ class UsageBillingDashboard
 
     public function __construct(
         private readonly TeamBillingUsageSummaryService $usage,
-        private readonly TeamUsageInvoiceDraftIssuer $issuer,
+        private readonly TeamSnapshotService $snapshots,
     ) {}
 
-    /** @return array<string, mixed> */
+    /**
+     * Dashboard read path. Amounts come from the last capture; this does not
+     * recount tokens, WhatsApp, mail, storage, or any other live usage.
+     *
+     * @return array<string, mixed>
+     */
     public function summary(bool $businessOnly): array
+    {
+        $snapshot = $this->snapshots->latestOfType(
+            TeamSnapshot::TYPE_USAGE_BILLING_DASHBOARD,
+            $this->snapshotKey($businessOnly),
+        );
+        $payload = is_array($snapshot?->payload) ? $snapshot->payload : null;
+
+        return $this->normalizeSummary($payload);
+    }
+
+    public function capture(): void
+    {
+        $teamId = (int) Team::query()->orderBy('id')->value('id');
+
+        if ($teamId < 1)
+        {
+            return;
+        }
+
+        foreach ([true, false] as $businessOnly)
+        {
+            $key = $this->snapshotKey($businessOnly);
+            $this->snapshots->store(
+                teamId: $teamId,
+                type: TeamSnapshot::TYPE_USAGE_BILLING_DASHBOARD,
+                payload: $this->buildSummary($businessOnly),
+                key: $key,
+            );
+            $this->snapshots->prune($teamId, TeamSnapshot::TYPE_USAGE_BILLING_DASHBOARD, $key, 12);
+        }
+    }
+
+    private function snapshotKey(bool $businessOnly): string
+    {
+        return $businessOnly ? 'business' : 'all';
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $payload
+     * @return array<string, mixed>
+     */
+    private function normalizeSummary(?array $payload): array
+    {
+        $empty = [
+            'draft_count' => 0,
+            'open_count' => 0,
+            'uncollectible_count' => 0,
+            'overdue_count' => 0,
+            'live_count' => 0,
+            'paid_count' => 0,
+            'total_label' => '',
+            'overdue_total_label' => '',
+            'paid_total_label' => '',
+            'live_total_label' => '',
+            'items' => [],
+            'overdue_items' => [],
+            'paid_items' => [],
+            'live_items' => [],
+        ];
+
+        if ($payload === null)
+        {
+            return $empty;
+        }
+
+        foreach ($empty as $key => $default)
+        {
+            $empty[$key] = $payload[$key] ?? $default;
+        }
+
+        return $empty;
+    }
+
+    /** @return array<string, mixed> */
+    private function buildSummary(bool $businessOnly): array
     {
         $this->reconcileFinalizedUsageDrafts();
         $teams = static function (Builder $query) use ($businessOnly): void
@@ -88,44 +183,226 @@ class UsageBillingDashboard
         $teams->whereNotNull('stripe_id')->where('stripe_id', '!=', '')
             ->whereNotIn('id', config('humano_pricing.usage_invoices.access_team_ids', []))
             ->with('settings');
+        $teamModels = $teams->get();
         $rows = collect();
-        $now = now();
-        foreach ($teams->get() as $team)
-        {
-            $frequency = TeamUsageInvoiceFrequency::for($team);
-            [$from, $closes] = TeamUsageInvoiceFrequency::window($team, $frequency, $now, false);
-            $windows = $this->issuer->dueJobs($team, $now, false);
-            $windows[] = ['from' => $from, 'closes_on' => $closes, 'frequency' => $frequency];
-            foreach ($windows as $window)
-            {
-                $from = $window['from'];
-                $to = $window['closes_on'];
-                $closed = $to->lte($now);
-                $key = 'usage-dashboard:'.$team->id.':'.$from->timestamp.':'.$to->timestamp.':'.(int) $closed;
-                $amount = Cache::remember($key, $closed ? 900 : 90, function () use ($team, $window, $from, $to, $closed): array
-                {
-                    $usage = $closed
-                        ? $this->usage->forClosedWindow($team, $from, $to, $window['frequency'])
-                        : $this->usage->forOpenWindow($team, $to, $from);
 
-                    return ['billed_cents' => $usage['billed_cents'], 'currency' => $usage['currency']];
-                });
-                if ($amount['billed_cents'] <= 0)
+        if ($teamModels->isEmpty())
+        {
+            return $rows;
+        }
+
+        $teamIds = $teamModels->pluck('id')->map(fn ($id): int => (int) $id)->all();
+        TeamStorageUsageStatsService::preloadBytesForTeams($teamIds);
+
+        try
+        {
+            $now = now();
+            $issuedKeys = $this->issuedPeriodKeys($teamIds);
+            $adjustmentsByTeam = TeamUsageInvoiceAdjustment::query()
+                ->pending()
+                ->whereIn('team_id', $teamIds)
+                ->orderBy('period_from')
+                ->get()
+                ->groupBy('team_id');
+            $candidateIds = $this->teamIdsWithPossibleUsage($teamModels, $now->copy()->subMonthsNoOverflow(2));
+
+            foreach ($teamModels as $team)
+            {
+                if (! isset($candidateIds[(int) $team->id]))
                 {
                     continue;
                 }
-                $row = new TeamUsageInvoice($amount + [
-                    'team_id' => $team->id,
-                    'period_from' => $from,
-                    'period_to' => $to,
-                    'status' => $closed ? 'Sin borrador' : 'En curso',
-                ]);
-                $row->setRelation('team', $team);
-                $rows->push($row);
+
+                $frequency = TeamUsageInvoiceFrequency::for($team);
+                [$from, $closes] = TeamUsageInvoiceFrequency::window($team, $frequency, $now, false);
+                $windows = $this->dueWindows($team, $now, $issuedKeys, $adjustmentsByTeam->get($team->id, collect()));
+                $windows[] = ['from' => $from, 'closes_on' => $closes, 'frequency' => $frequency];
+                foreach ($windows as $window)
+                {
+                    $from = $window['from'];
+                    $to = $window['closes_on'];
+                    $closed = $to->lte($now);
+                    $key = 'usage-dashboard:'.$team->id.':'.$from->timestamp.':'.$to->timestamp.':'.(int) $closed;
+                    $amount = Cache::remember($key, $closed ? 900 : 90, function () use ($team, $window, $from, $to, $closed): array
+                    {
+                        $usage = $closed
+                            ? $this->usage->forClosedWindow($team, $from, $to, $window['frequency'])
+                            : $this->usage->forOpenWindow($team, $to, $from);
+
+                        return ['billed_cents' => $usage['billed_cents'], 'currency' => $usage['currency']];
+                    });
+                    if ($amount['billed_cents'] <= 0)
+                    {
+                        continue;
+                    }
+                    $row = new TeamUsageInvoice($amount + [
+                        'team_id' => $team->id,
+                        'period_from' => $from,
+                        'period_to' => $to,
+                        'status' => $closed ? 'Sin borrador' : 'En curso',
+                    ]);
+                    $row->setRelation('team', $team);
+                    $rows->push($row);
+                }
             }
+        } finally
+        {
+            TeamStorageUsageStatsService::flushBytesCache();
         }
 
         return $rows->sortBy('period_to');
+    }
+
+    /**
+     * @param  list<int>  $teamIds
+     * @return array<string, true>
+     */
+    private function issuedPeriodKeys(array $teamIds): array
+    {
+        $keys = [];
+
+        foreach (TeamUsageInvoice::query()->whereIn('team_id', $teamIds)->get(['team_id', 'period_from', 'period_to']) as $invoice)
+        {
+            if ($invoice->period_from === null || $invoice->period_to === null)
+            {
+                continue;
+            }
+
+            $keys[$this->periodKey((int) $invoice->team_id, $invoice->period_from, $invoice->period_to)] = true;
+        }
+
+        return $keys;
+    }
+
+    /**
+     * @param  array<string, true>  $issuedKeys
+     * @param  Collection<int, TeamUsageInvoiceAdjustment>  $adjustments
+     * @return list<array{kind: string, frequency: TeamBillingFrequency, from: Carbon, closes_on: Carbon, adjustment: ?TeamUsageInvoiceAdjustment}>
+     */
+    private function dueWindows(Team $team, Carbon $now, array $issuedKeys, Collection $adjustments): array
+    {
+        $frequency = TeamUsageInvoiceFrequency::for($team);
+        $since = $frequency === TeamBillingFrequency::Weekly
+            ? $now->copy()->subWeeks(2)
+            : $now->copy()->subMonthsNoOverflow(2);
+        $jobs = [];
+
+        foreach (TeamUsageInvoiceFrequency::closedWindows($team, $now, $since, false) as $window)
+        {
+            if (isset($issuedKeys[$this->periodKey((int) $team->id, $window['from'], $window['closes_on'])]))
+            {
+                continue;
+            }
+
+            $jobs[] = [
+                'kind' => TeamUsageInvoice::KIND_CYCLE,
+                'frequency' => $window['frequency'],
+                'from' => $window['from'],
+                'closes_on' => $window['closes_on'],
+                'adjustment' => null,
+            ];
+        }
+
+        foreach ($adjustments as $adjustment)
+        {
+            if (isset($issuedKeys[$this->periodKey((int) $team->id, $adjustment->period_from, $adjustment->period_to)]))
+            {
+                continue;
+            }
+
+            $jobs[] = [
+                'kind' => TeamUsageInvoice::KIND_ADJUSTMENT,
+                'frequency' => $adjustment->frequency,
+                'from' => $adjustment->period_from->copy(),
+                'closes_on' => $adjustment->period_to->copy(),
+                'adjustment' => $adjustment,
+            ];
+        }
+
+        return $jobs;
+    }
+
+    private function periodKey(int $teamId, Carbon $from, Carbon $to): string
+    {
+        return $teamId.'|'.$from->format('Y-m-d H:i:s').'|'.$to->format('Y-m-d H:i:s');
+    }
+
+    /**
+     * @param  Collection<int, Team>  $teams
+     * @return array<int, true>
+     */
+    private function teamIdsWithPossibleUsage(Collection $teams, Carbon $since): array
+    {
+        $teamIds = $teams->pluck('id')->map(fn ($id): int => (int) $id)->all();
+        $found = [];
+
+        foreach ($teamIds as $teamId)
+        {
+            if (TeamStorageUsageStatsService::bytesForTeam($teamId) > 0)
+            {
+                $found[$teamId] = true;
+            }
+        }
+
+        $this->rememberTeamIds($found, TokenUsageLog::withoutGlobalScopes()->whereIn('team_id', $teamIds)->where('created_at', '>=', $since)->distinct()->pluck('team_id'));
+        $this->rememberTeamIds($found, MessageDelivery::query()->whereIn('team_id', $teamIds)->whereNotNull('sent_at')->where('sent_at', '>=', $since)->distinct()->pluck('team_id'));
+        $this->rememberTeamIds($found, MailerUsageLog::query()->whereIn('team_id', $teamIds)->where('sent_at', '>=', $since)->distinct()->pluck('team_id'));
+        $this->rememberTeamIds($found, ProspectUsageLog::query()->whereIn('team_id', $teamIds)->where('consumed_at', '>=', $since)->distinct()->pluck('team_id'));
+        $this->rememberTeamIds($found, MeetingTranscript::withoutGlobalScope('team')->whereIn('team_id', $teamIds)->where('status', MeetingTranscriptStatus::Ready)->where('created_at', '>=', $since)->distinct()->pluck('team_id'));
+        $this->rememberTeamIds($found, VoiceRecognitionUsageLog::query()->whereIn('team_id', $teamIds)->where('recognized_at', '>=', $since)->distinct()->pluck('team_id'));
+        $this->rememberTeamIds($found, PaidAdUsageLog::query()->whereIn('team_id', $teamIds)->where('created_at', '>=', $since)->distinct()->pluck('team_id'));
+        $this->rememberTeamIds($found, TeamUsageInvoiceAdjustment::query()->pending()->whereIn('team_id', $teamIds)->distinct()->pluck('team_id'));
+
+        $numbersByTeam = [];
+        foreach ($teams as $team)
+        {
+            $digits = preg_replace('/\D+/', '', (string) $team->getWhatsAppFrom()) ?? '';
+            if ($digits !== '')
+            {
+                $numbersByTeam[(int) $team->id] = $digits;
+            }
+        }
+
+        if ($numbersByTeam !== [])
+        {
+            $fromValues = Conversation::query()
+                ->where('channel', 'whatsapp')
+                ->where('direction', 'outbound')
+                ->whereNotIn('status', ['failed', 'undelivered'])
+                ->where('created_at', '>=', $since)
+                ->distinct()
+                ->pluck('from');
+
+            foreach ($fromValues as $from)
+            {
+                $fromDigits = preg_replace('/\D+/', '', (string) $from) ?? '';
+                foreach ($numbersByTeam as $teamId => $number)
+                {
+                    if ($fromDigits === $number || str_starts_with((string) $from, $number.':'))
+                    {
+                        $found[$teamId] = true;
+                    }
+                }
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * @param  array<int, true>  $found
+     * @param  Collection<int, mixed>  $teamIds
+     */
+    private function rememberTeamIds(array &$found, Collection $teamIds): void
+    {
+        foreach ($teamIds as $teamId)
+        {
+            $id = (int) $teamId;
+            if ($id > 0)
+            {
+                $found[$id] = true;
+            }
+        }
     }
 
     private function rows(Collection $invoices, ?string $status = null): array
