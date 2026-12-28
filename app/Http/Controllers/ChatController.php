@@ -5219,6 +5219,28 @@ class ChatController extends Controller
             ->values();
     }
 
+    /**
+     * @param  \Illuminate\Support\Collection<int, User>  $messageUsers
+     * @return array{from_assistant: bool, sender_name: string|null, sender_avatar: array<string, mixed>|null}
+     */
+    public function whatsAppThreadSenderPresentation(object $message, $messageUsers): array
+    {
+        if ((string) ($message->direction ?? '') !== 'outbound')
+        {
+            return [
+                'from_assistant' => false,
+                'sender_name' => null,
+                'sender_avatar' => null,
+            ];
+        }
+
+        return [
+            'from_assistant' => $this->whatsAppMessageIsFromAssistant($message),
+            'sender_name' => $this->whatsAppSenderName($message, $messageUsers),
+            'sender_avatar' => $this->whatsAppMessageSenderAvatar($message, $messageUsers, auth()->user()),
+        ];
+    }
+
     private function whatsAppMessageIsFromAssistant(object $message): bool
     {
         $direction = (string) ($message->direction ?? '');

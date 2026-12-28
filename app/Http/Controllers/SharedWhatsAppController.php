@@ -8,6 +8,7 @@ use App\Http\Requests\UpdateWhatsAppContactAssistantRequest;
 use App\Http\Requests\UpdateWhatsAppShareAlwaysRequest;
 use App\Models\Conversation;
 use App\Models\Team;
+use App\Models\User;
 use App\Services\UserResolverService;
 use App\Services\WhatsApp\LocalWhatsAppGateway;
 use App\Services\WhatsApp\WhatsAppCustomerServiceWindow;
@@ -122,6 +123,9 @@ class SharedWhatsAppController extends Controller
 
         if (request()->expectsJson() || request()->routeIs('api.chat.shared.show'))
         {
+            $messageUsers = User::query()->whereIn('id', $messages->pluck('user_id')->filter()->unique())->get()->keyBy('id');
+            $chat = app(ChatController::class);
+
             return response()->json([
                 'thread_assistant' => $assistant,
                 'messages' => $messages->map(fn (Conversation $message): array => [
@@ -129,6 +133,7 @@ class SharedWhatsAppController extends Controller
                     'body' => $message->inboxPreview(),
                     'client_message_id' => $message->metadata['client_message_id'] ?? null,
                     'media' => $message->isDeleted() ? [] : ($message->media ?? []),
+                    ...$chat->whatsAppThreadSenderPresentation($message, $messageUsers),
                 ]),
                 'whatsapp_session' => $session,
                 'shared_team_name' => $line->name,
