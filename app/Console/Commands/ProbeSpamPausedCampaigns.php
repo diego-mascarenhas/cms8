@@ -64,7 +64,8 @@ class ProbeSpamPausedCampaigns extends Command
             ->orderBy('id');
         $due = (clone $pending)->where('scheduled_for', '<=', now())->pluck('contact_id', 'id');
         $priorities = $message->deliveryPriorities($due->all());
-        $firstId = $due->sortBy(fn ($contactId): int => $priorities[$contactId])->keys()->first();
+        $serviceRanks = $message->deliveryServiceRanks($due->all());
+        $firstId = $due->sortBy(fn ($contactId): array => [$serviceRanks[$contactId] ?? 2, $priorities[$contactId] ?? 2])->keys()->first();
         $delivery = $firstId ? $pending->find($firstId) : $pending->first();
         if (! $delivery)
         {

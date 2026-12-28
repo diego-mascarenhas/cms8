@@ -373,6 +373,75 @@ class Message extends Model
     }
 
     /**
+     * Active client services first, then contacts who already had a service.
+     *
+     * @param  array<int>  $contactIds
+     * @return array<int, int> Rank by contact ID, lowest first.
+     */
+    public function deliveryServiceRanks(array $contactIds): array
+    {
+        if ($contactIds === [])
+        {
+            return [];
+        }
+
+        $ranks = array_fill_keys($contactIds, 2);
+        $formerIds = $this->contactIdsWithClientServices($contactIds, false);
+        foreach ($formerIds as $contactId)
+        {
+            $ranks[$contactId] = 1;
+        }
+
+        foreach ($this->contactIdsWithClientServices($contactIds, true) as $contactId)
+        {
+            $ranks[$contactId] = 0;
+        }
+
+        return $ranks;
+    }
+
+    /**
+     * @param  array<int>  $contactIds
+     * @return list<int>
+     */
+    private function contactIdsWithClientServices(array $contactIds, bool $activeOnly): array
+    {
+        $serviceFilter = function ($service) use ($activeOnly): void
+        {
+            $service->withoutGlobalScopes()
+                ->where('operation', 'sell');
+            if ($activeOnly)
+            {
+                $service->where('status', '>=', 4);
+            } else
+            {
+                $service->withTrashed();
+            }
+        };
+
+        $linked = Contact::query()
+            ->where('team_id', $this->team_id)
+            ->whereIn('id', $contactIds)
+            ->where(function (Builder $query) use ($serviceFilter): void
+            {
+                $query->whereHas('enterprises', function (Builder $enterprise) use ($serviceFilter): void
+                {
+                    $enterprise->where('team_id', $this->team_id)
+                        ->whereHas('services', $serviceFilter);
+                })->orWhereHas('currentEnterprise', function (Builder $enterprise) use ($serviceFilter): void
+                {
+                    $enterprise->where('team_id', $this->team_id)
+                        ->whereHas('services', $serviceFilter);
+                });
+            })
+            ->pluck('id')
+            ->map(fn ($id): int => (int) $id)
+            ->all();
+
+        return array_values($linked);
+    }
+
+    /**
      * Pace of the last sends, while the campaign is actually sending.
      */
     public function currentSendPaceText(): ?string
@@ -565,6 +634,7 @@ class Message extends Model
         $slowSteps = ! $fast && $rawSpacing >= $spacingCap;
         $contactIds = $pending->pluck('contact_id')->map(fn ($id): int => (int) $id)->unique()->values()->all();
         $priorities = $this->deliveryPriorities($contactIds);
+        $serviceRanks = $this->deliveryServiceRanks($contactIds);
         $available = $this->nextAvailableByContactId($contactIds);
 
         $ready = [];
@@ -589,9 +659,17 @@ class Message extends Model
             }
         }
 
-        $byPriority = static function (array $left, array $right) use ($priorities): int
+        $byPriority = static function (array $left, array $right) use ($priorities, $serviceRanks): int
         {
-            $rank = $priorities[(int) $left['delivery']->contact_id] <=> $priorities[(int) $right['delivery']->contact_id];
+            $leftId = (int) $left['delivery']->contact_id;
+            $rightId = (int) $right['delivery']->contact_id;
+            $rank = ($serviceRanks[$leftId] ?? 2) <=> ($serviceRanks[$rightId] ?? 2);
+            if ($rank !== 0)
+            {
+                return $rank;
+            }
+
+            $rank = ($priorities[$leftId] ?? 2) <=> ($priorities[$rightId] ?? 2);
 
             return $rank ?: $left['delivery']->id <=> $right['delivery']->id;
         };
