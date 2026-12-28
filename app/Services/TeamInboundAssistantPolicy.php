@@ -212,7 +212,7 @@ class TeamInboundAssistantPolicy
             return false;
         }
 
-        $rawBlacklist = $team->getSetting('assistant_whatsapp_blacklist_numbers', '');
+        $rawBlacklist = $this->whatsAppBlacklistNumbers($team);
         if (! is_string($rawBlacklist) || trim($rawBlacklist) === '')
         {
             return false;
@@ -243,6 +243,16 @@ class TeamInboundAssistantPolicy
         }
 
         return false;
+    }
+
+    private function whatsAppBlacklistNumbers(Team $team): mixed
+    {
+        if ($team->relationLoaded('settings') && $team->settings->firstWhere('key', 'assistant_whatsapp_blacklist_numbers') === null)
+        {
+            return $team->settings()->where('key', 'assistant_whatsapp_blacklist_numbers')->value('value') ?? '';
+        }
+
+        return $team->getSetting('assistant_whatsapp_blacklist_numbers', '');
     }
 
     /**

@@ -11,6 +11,7 @@ use App\Models\Prompt;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\AssistantAutomationRunner;
+use App\Support\ChatMessageAvatar;
 use Database\Seeders\ContactStatusSeeder;
 use Database\Seeders\CountrySeeder;
 use Database\Seeders\LanguageSeeder;
@@ -167,6 +168,41 @@ class SharedWhatsAppTest extends TestCase
         $this->assertDatabaseCount('team_whatsapp_shares', 0);
     }
 
+    public function test_source_team_blacklist_hides_shared_threads_from_the_destination_inbox(): void
+    {
+        $visiblePeer = '34600777888';
+        Conversation::query()->create([
+            'channel' => 'whatsapp', 'direction' => 'inbound', 'from' => $visiblePeer,
+            'to' => $this->number, 'body' => 'Visible shared history', 'status' => 'read',
+        ]);
+        $this->source->setSetting('assistant_whatsapp_blacklist_numbers', $this->peer);
+        $this->share();
+        $args = [$this->workspace->id, $this->source->id, $this->number, $this->peer];
+        \Laravel\Sanctum\Sanctum::actingAs($this->staff);
+        $contacts = collect($this->getJson(route('api.chat.whatsapp-list', ['include_shared' => 1]))->assertOk()->json('contacts'));
+        $this->assertNotNull($contacts->first(fn (array $contact): bool => ($contact['from'] ?? null) === $visiblePeer && ($contact['shared_number'] ?? null) === $this->number));
+        $this->assertNull($contacts->first(fn (array $contact): bool => ($contact['from'] ?? null) === $this->peer && ($contact['shared_number'] ?? null) === $this->number));
+        $this->assertNotNull($contacts->first(fn (array $contact): bool => ($contact['from'] ?? null) === $this->peer && empty($contact['shared_number'])));
+        $this->getJson(route('api.chat.shared.show', $args))->assertNotFound();
+        $this->postJson(route('api.chat.shared.reply', $args), [
+            'message' => 'Blocked',
+            'client_message_id' => (string) \Illuminate\Support\Str::uuid(),
+        ])->assertNotFound();
+        $this->actingAs($this->staff)->get(route('chat.shared.show', $args))->assertNotFound();
+        $this->actingAs($this->staff)->get(route('chat.index'))->assertOk()
+            ->assertDontSee(route('chat.shared.show', $args), false)
+            ->assertSee(route('chat.shared.show', [$this->workspace->id, $this->source->id, $this->number, $visiblePeer]), false);
+
+        $this->source->setSetting('assistant_whatsapp_blacklist_numbers', '');
+        $this->workspace->setSetting('assistant_whatsapp_blacklist_numbers', $this->peer);
+        \Laravel\Sanctum\Sanctum::actingAs($this->staff);
+        $contacts = collect($this->getJson(route('api.chat.whatsapp-list', ['include_shared' => 1]))->assertOk()->json('contacts'));
+        $this->assertNotNull($contacts->first(fn (array $contact): bool => ($contact['from'] ?? null) === $this->peer && ($contact['shared_number'] ?? null) === $this->number));
+        $this->assertNull($contacts->first(fn (array $contact): bool => ($contact['from'] ?? null) === $this->peer && empty($contact['shared_number'])));
+        $this->getJson(route('api.chat.shared.show', $args))->assertOk();
+        $this->actingAs($this->staff)->get(route('chat.shared.show', $args))->assertOk();
+    }
+
     public function test_share_always_is_on_by_default_and_shows_threads_without_ausente(): void
     {
         $this->mode = 'unknown';
@@ -314,7 +350,8 @@ class SharedWhatsAppTest extends TestCase
             ]);
         $this->getJson($url)->assertOk()->assertJsonCount(1, 'messages')
             ->assertJsonPath('shared_team_name', $this->source->name)
-            ->assertJsonPath('messages.0.body', 'Personal history')->assertJsonPath('whatsapp_session.allow_override', false);
+            ->assertJsonPath('messages.0.body', 'Personal history')->assertJsonPath('whatsapp_session.allow_override', false)
+            ->assertJsonPath('messages.0.sender_avatar', null);
         Http::fake([
             'personal.test/status*' => Http::response(['status' => 'connected', 'number' => $this->number]),
             'personal.test/send-message' => Http::response(['id' => 'shared-api-reply']),
@@ -323,13 +360,37 @@ class SharedWhatsAppTest extends TestCase
         $this->postJson($url, ['client_message_id' => 'invalid'] + $payload)->assertUnprocessable();
         $this->postJson($url, $payload)->assertOk()->assertJsonPath('success', true);
         $this->postJson($url, $payload)->assertOk()->assertJsonPath('success', true);
-        $this->getJson($url)->assertJsonCount(2, 'messages')->assertJsonPath('messages.1.client_message_id', $payload['client_message_id']);
+        $this->getJson($url)->assertJsonCount(2, 'messages')->assertJsonPath('messages.1.client_message_id', $payload['client_message_id'])
+            ->assertJsonPath('messages.1.from_assistant', false)
+            ->assertJsonPath('messages.1.sender_name', $this->staff->name)
+            ->assertJsonPath('messages.1.sender_avatar.initials', ChatMessageAvatar::initialsFromName((string) $this->staff->name));
         $this->assertCount(1, Http::recorded(fn (Request $request): bool => $request->url() === 'https://personal.test/send-message'));
         Http::assertSent(fn (Request $request): bool => $request->url() === 'https://personal.test/send-message'
             && $request['team_id'] === $this->source->id && $request['to'] === $this->peer);
         $this->source->whatsappTargets()->detach($this->workspace);
         $this->getJson($url)->assertNotFound();
         $this->postJson($url, ['message' => 'Blocked'])->assertNotFound();
+    }
+
+    public function test_shared_thread_shows_the_replying_agent_avatar_and_the_assistant_robot(): void
+    {
+        $this->share();
+        Conversation::query()->create([
+            'channel' => 'whatsapp', 'direction' => 'outbound', 'from' => $this->number,
+            'to' => $this->peer, 'body' => 'Assistant reply', 'user_id' => null,
+        ]);
+        Conversation::query()->create([
+            'channel' => 'whatsapp', 'direction' => 'outbound', 'from' => $this->number,
+            'to' => $this->peer, 'body' => 'Owner reply', 'user_id' => $this->owner->id,
+        ]);
+        \Laravel\Sanctum\Sanctum::actingAs($this->staff);
+        $this->getJson(route('api.chat.shared.show', [$this->workspace, $this->source, $this->number, $this->peer]))
+            ->assertOk()
+            ->assertJsonPath('messages.1.from_assistant', true)
+            ->assertJsonPath('messages.1.sender_avatar.icon', 'robot')
+            ->assertJsonPath('messages.2.from_assistant', false)
+            ->assertJsonPath('messages.2.sender_name', $this->owner->name)
+            ->assertJsonPath('messages.2.sender_avatar.initials', ChatMessageAvatar::initialsFromName((string) $this->owner->name));
     }
 
     public function test_failed_text_can_be_retried_without_a_false_confirmation(): void
