@@ -13,7 +13,10 @@ return new class extends Migration
             $table->id();
             $table->unsignedBigInteger('team_id');
             $table->unsignedBigInteger('message_id');
+            $table->unsignedBigInteger('message_version_id')->nullable();
             $table->unsignedBigInteger('contact_id');
+            $table->string('subject_variant', 64)->nullable();
+            $table->text('subject')->nullable();
             $table->string('smtp_id')->nullable();
             $table->timestamp('sent_at')->nullable();
             $table->timestamp('delivered_at')->nullable();
@@ -35,6 +38,7 @@ return new class extends Migration
             $table->timestamps();
 
             $table->index(['message_id', 'status_id']);
+            $table->index(['message_version_id', 'subject_variant'], 'md_version_variant_idx');
             $table->index(['message_id', 'created_at']); // For ORDER BY in listings
             $table->index(['contact_id']);
             $table->index(['team_id']);
