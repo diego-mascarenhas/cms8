@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\TeamInboundAssistantPolicy;
 use App\Services\WhatsApp\LocalWhatsAppGateway;
 use App\Services\WhatsApp\WhatsAppCustomerServiceWindow;
 use App\Support\WhatsAppDriver;
@@ -127,7 +128,7 @@ class Team extends JetstreamTeam
         $number = $this->pivot->line_number;
         if ($this->sharesWhatsAppAlways())
         {
-            return $this->whatsAppLinePeers($number);
+            return $this->sharedWhatsAppPeersWithoutBlacklist($this->whatsAppLinePeers($number));
         }
 
         $gateway = new LocalWhatsAppGateway($this->getWhatsAppServiceBaseUrl(), config('whatsapp.local.webhook_secret'), $this->id);
@@ -147,7 +148,23 @@ class Team extends JetstreamTeam
             $messages->where('metadata->whatsapp_absence', $absence);
         }
 
-        return $messages->distinct()->pluck('from');
+        return $this->sharedWhatsAppPeersWithoutBlacklist($messages->distinct()->pluck('from'));
+    }
+
+    /**
+     * Shared inboxes keep the source team's WhatsApp blocklist.
+     *
+     * @param  Collection<int, mixed>  $peers
+     * @return Collection<int, string>
+     */
+    private function sharedWhatsAppPeersWithoutBlacklist(Collection $peers): Collection
+    {
+        $policy = app(TeamInboundAssistantPolicy::class);
+
+        return $peers
+            ->reject(fn ($peer): bool => $policy->isBlacklistedWhatsAppPhone($this, (string) $peer))
+            ->map(fn ($peer): string => (string) $peer)
+            ->values();
     }
 
     /** @return Collection<int, string> */
@@ -171,7 +188,7 @@ class Team extends JetstreamTeam
             ->withPivot('line_number')
             ->whereColumn('team_whatsapp_shares.shared_by', 'teams.user_id')
             ->where(fn (Builder $query) => $query->where('teams.user_id', $this->user_id)->orWhereIn('teams.user_id', $members))
-            ->with(['settings' => fn ($query) => $query->whereIn('key', ['whatsapp_from', 'whatsapp_driver', 'whatsapp_service_url', 'whatsapp_share_always'])])
+            ->with(['settings' => fn ($query) => $query->whereIn('key', ['whatsapp_from', 'whatsapp_driver', 'whatsapp_service_url', 'whatsapp_share_always', 'assistant_whatsapp_blacklist_numbers'])])
             ->get()->filter(fn (self $source): bool => $source->shareableWhatsAppNumber() === $source->pivot->line_number);
     }
 

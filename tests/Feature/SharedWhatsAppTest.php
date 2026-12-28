@@ -167,6 +167,41 @@ class SharedWhatsAppTest extends TestCase
         $this->assertDatabaseCount('team_whatsapp_shares', 0);
     }
 
+    public function test_source_team_blacklist_hides_shared_threads_from_the_destination_inbox(): void
+    {
+        $visiblePeer = '34600777888';
+        Conversation::query()->create([
+            'channel' => 'whatsapp', 'direction' => 'inbound', 'from' => $visiblePeer,
+            'to' => $this->number, 'body' => 'Visible shared history', 'status' => 'read',
+        ]);
+        $this->source->setSetting('assistant_whatsapp_blacklist_numbers', $this->peer);
+        $this->share();
+        $args = [$this->workspace->id, $this->source->id, $this->number, $this->peer];
+        \Laravel\Sanctum\Sanctum::actingAs($this->staff);
+        $contacts = collect($this->getJson(route('api.chat.whatsapp-list', ['include_shared' => 1]))->assertOk()->json('contacts'));
+        $this->assertNotNull($contacts->first(fn (array $contact): bool => ($contact['from'] ?? null) === $visiblePeer && ($contact['shared_number'] ?? null) === $this->number));
+        $this->assertNull($contacts->first(fn (array $contact): bool => ($contact['from'] ?? null) === $this->peer && ($contact['shared_number'] ?? null) === $this->number));
+        $this->assertNotNull($contacts->first(fn (array $contact): bool => ($contact['from'] ?? null) === $this->peer && empty($contact['shared_number'])));
+        $this->getJson(route('api.chat.shared.show', $args))->assertNotFound();
+        $this->postJson(route('api.chat.shared.reply', $args), [
+            'message' => 'Blocked',
+            'client_message_id' => (string) \Illuminate\Support\Str::uuid(),
+        ])->assertNotFound();
+        $this->actingAs($this->staff)->get(route('chat.shared.show', $args))->assertNotFound();
+        $this->actingAs($this->staff)->get(route('chat.index'))->assertOk()
+            ->assertDontSee(route('chat.shared.show', $args), false)
+            ->assertSee(route('chat.shared.show', [$this->workspace->id, $this->source->id, $this->number, $visiblePeer]), false);
+
+        $this->source->setSetting('assistant_whatsapp_blacklist_numbers', '');
+        $this->workspace->setSetting('assistant_whatsapp_blacklist_numbers', $this->peer);
+        \Laravel\Sanctum\Sanctum::actingAs($this->staff);
+        $contacts = collect($this->getJson(route('api.chat.whatsapp-list', ['include_shared' => 1]))->assertOk()->json('contacts'));
+        $this->assertNotNull($contacts->first(fn (array $contact): bool => ($contact['from'] ?? null) === $this->peer && ($contact['shared_number'] ?? null) === $this->number));
+        $this->assertNull($contacts->first(fn (array $contact): bool => ($contact['from'] ?? null) === $this->peer && empty($contact['shared_number'])));
+        $this->getJson(route('api.chat.shared.show', $args))->assertOk();
+        $this->actingAs($this->staff)->get(route('chat.shared.show', $args))->assertOk();
+    }
+
     public function test_share_always_is_on_by_default_and_shows_threads_without_ausente(): void
     {
         $this->mode = 'unknown';

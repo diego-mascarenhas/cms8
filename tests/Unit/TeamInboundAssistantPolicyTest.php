@@ -285,6 +285,19 @@ class TeamInboundAssistantPolicyTest extends TestCase
         $this->assertTrue($policy->allowsWhatsAppAutoReply($team, null, (int) $team->id, '34699999999'));
     }
 
+    public function test_blacklist_is_read_when_team_settings_are_partially_loaded(): void
+    {
+        $team = Team::factory()->create();
+        $team->setSetting('whatsapp_from', '34600111222');
+        $team->setSetting('assistant_whatsapp_blacklist_numbers', '34600000000');
+        $team->load(['settings' => fn ($query) => $query->where('key', 'whatsapp_from')]);
+
+        $policy = app(TeamInboundAssistantPolicy::class);
+
+        $this->assertTrue($policy->isBlacklistedWhatsAppPhone($team, '34600000000'));
+        $this->assertFalse($policy->isBlacklistedWhatsAppPhone($team, '34699999999'));
+    }
+
     public function test_missing_paid_plan_blocks_auto_reply_when_required(): void
     {
         config([

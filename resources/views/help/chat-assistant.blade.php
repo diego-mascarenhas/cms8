@@ -49,7 +49,7 @@
                     <p>{{ __('Share always is on by default: after sharing, the destination inbox shows the source line without changing About. To test absence-only sharing, turn Share always off, set Ausente, wait a few seconds, then send a new message from another phone. Set Disponible and refresh to confirm access ends. If WhatsApp does not return the About text or its timestamp, absence handoff is unavailable.') }}</p>
 
                     <h6 class="mt-4" id="whatsapp-blacklist">{{ __('WhatsApp blocklist') }}</h6>
-                    <p>{{ __('In the source team, open Settings → Chat / Assistant → WhatsApp blocklist. Enter one number per line with its country code and save. Remove it and save to unblock. This ignores incoming messages in the system, not on the phone. To silence only AI, choose No assistant in that chat.') }}</p>
+                    <p>{{ __('In the source team, open Settings → Chat / Assistant → WhatsApp blocklist. Enter one number per line with its country code and save. Remove it and save to unblock. This ignores incoming messages in the system, not on the phone. Teams that receive the shared line also stop seeing those conversations. To silence only AI, choose No assistant in that chat.') }}</p>
 
                     <h6 class="mt-4">{{ __('Assistant view') }}</h6>
                     <p>{{ __('When you open the assistant chat (without selecting a specific client), the conversation is unified: the messages you see are the same as those in the terminal session.') }}</p>

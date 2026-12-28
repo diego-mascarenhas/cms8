@@ -1014,7 +1014,7 @@ class ChatController extends Controller
         {
             $selectedPhone = null;
         }
-        if ($selectedPhone !== null && auth()->check() && auth()->user()->currentTeam)
+        if ($selectedPhone !== null && ! $sharedThread && auth()->check() && auth()->user()->currentTeam)
         {
             $currentTeam = auth()->user()->currentTeam;
             if (app(TeamInboundAssistantPolicy::class)->isBlacklistedWhatsAppPhone($currentTeam, $selectedPhone))
