@@ -159,10 +159,11 @@ class ProcessActiveCampaigns extends Command
 
         $newIds = array_diff($validContactIds, $existingByContact->keys()->all());
         $priorities = $newIds !== [] ? $message->deliveryPriorities($newIds) : [];
+        $serviceRanks = $newIds !== [] ? $message->deliveryServiceRanks($newIds) : [];
         if ($newIds !== [])
         {
             $validContacts = $validContacts
-                ->sortBy(fn ($contact): array => [$priorities[$contact->id] ?? -1, $contact->id])
+                ->sortBy(fn ($contact): array => [$serviceRanks[$contact->id] ?? 2, $priorities[$contact->id] ?? -1, $contact->id])
                 ->values();
         }
 

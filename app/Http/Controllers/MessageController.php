@@ -947,11 +947,15 @@ class MessageController extends Controller
                 ->orderBy('id', 'asc')
                 ->get();
 
-            $priorities = $message->deliveryPriorities(
-                $allPending->pluck('contact_id')->map(fn ($id): int => (int) $id)->unique()->values()->all(),
-            );
+            $pendingContactIds = $allPending->pluck('contact_id')->map(fn ($id): int => (int) $id)->unique()->values()->all();
+            $priorities = $message->deliveryPriorities($pendingContactIds);
+            $serviceRanks = $message->deliveryServiceRanks($pendingContactIds);
             $allPending = $allPending
-                ->sortBy(fn (MessageDelivery $delivery): array => [$priorities[(int) $delivery->contact_id] ?? 2, $delivery->id])
+                ->sortBy(fn (MessageDelivery $delivery): array => [
+                    $serviceRanks[(int) $delivery->contact_id] ?? 2,
+                    $priorities[(int) $delivery->contact_id] ?? 2,
+                    $delivery->id,
+                ])
                 ->values();
 
             $cursor = $baseTime->copy();
