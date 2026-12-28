@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Enums\MessageDeliverySendProfile;
 use App\Http\Controllers\Api\Concerns\ChecksTeamModule;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\AnalyzeMessageSpamApiRequest;
 use App\Http\Requests\Api\GenerateMailerNewsRequest;
 use App\Http\Requests\Api\StoreMessageApiRequest;
 use App\Http\Requests\Api\TestMessageApiRequest;
@@ -14,6 +15,7 @@ use App\Models\MessageDelivery;
 use App\Models\Team;
 use App\Services\Mail\CampaignMessageApiService;
 use App\Services\Mail\MailerNewsGenerationService;
+use App\Services\Mail\MailerSpamAnalysisService;
 use App\Services\Mail\MessageCampaignActivationService;
 use App\Services\Mail\MessageCampaignTestSendService;
 use App\Services\MailBabyService;
@@ -514,7 +516,7 @@ class MessageController extends Controller
             $record = app(MailBabyService::class)->findDeliveryRecord(
                 $row->provider_message_id,
                 $row->contact?->email,
-                (string) $message->name,
+                (string) ($row->subject ?? $message->name),
                 $sentAt?->copy()->subDay()->format('Y-m-d'),
             );
         }
@@ -529,7 +531,8 @@ class MessageController extends Controller
                 'response' => $record['response'] ?? null,
                 'created' => $record['created'] ?? null,
                 'user' => $record['user'] ?? null,
-                'subject' => $record['subject'] ?? null,
+                'subject' => $record['subject'] ?? $row->subject,
+                'subject_variant' => $row->subject_variant,
                 'from' => $record['from'] ?? null,
                 'to' => $record['to'] ?? $row->contact?->email,
                 'email_provider' => $row->email_provider,
@@ -816,10 +819,35 @@ class MessageController extends Controller
 
         DB::transaction(function () use ($request, $validated, $team, $existing, $typeId, $templateId, $weekdays, $mailHtml, &$messageModel): void
         {
+            if ($existing)
+            {
+                $existing = Message::query()->where('team_id', $team->id)->lockForUpdate()->findOrFail($existing->id);
+            }
+
             $payload = [
                 'team_id' => $team->id,
                 'type_id' => $typeId,
             ];
+
+            $metadata = $existing?->metadata ?? [];
+            if (isset($validated['subject_alternatives']))
+            {
+                $alternatives = $validated['subject_alternatives'];
+                if ($alternatives === [])
+                {
+                    unset($metadata['subjects'], $metadata['subject_rotation']);
+                } else
+                {
+                    $subjects = [$validated['name'], ...$alternatives];
+                    $metadata['subjects'] = array_combine(array_slice(range('A', 'E'), 0, count($subjects)), $subjects);
+                    $metadata['subject_rotation'] = $request->boolean('subject_rotation');
+                }
+                $payload['metadata'] = $metadata ?: null;
+            } elseif (isset($validated['name'], $metadata['subjects']['A']) && $validated['name'] !== $existing?->name)
+            {
+                $metadata['subjects']['A'] = $validated['name'];
+                $payload['metadata'] = $metadata;
+            }
 
             foreach (['name', 'text', 'contact_status_id', 'contact_country_id', 'send_window_start', 'send_window_end'] as $field)
             {
@@ -908,6 +936,56 @@ class MessageController extends Controller
         });
 
         return $messageModel->fresh();
+    }
+
+    public function spamCheck(AnalyzeMessageSpamApiRequest $request, MailerSpamAnalysisService $analyzer, ?int $id = null): JsonResponse
+    {
+        $team = $this->teamOrError($request);
+        if ($team instanceof JsonResponse)
+        {
+            return $team;
+        }
+
+        if ($denied = $this->ensureTeamModule($team, 'mailer'))
+        {
+            return $denied;
+        }
+
+        $message = $id === null ? null : Message::query()
+            ->with(['template', 'team.settings'])
+            ->where('team_id', $team->id)
+            ->find($id);
+
+        if ($id !== null && ! $message)
+        {
+            return response()->json([
+                'success' => false,
+                'message' => __('Message not found'),
+            ], 404);
+        }
+
+        $validated = $request->validated();
+        $content = [
+            'name' => (string) (array_key_exists('name', $validated) ? $validated['name'] : $message?->name),
+            'text' => (string) (array_key_exists('text', $validated) ? $validated['text'] : $message?->text),
+            'mail_html' => (string) (array_key_exists('mail_html', $validated) ? $validated['mail_html'] : $message?->resolveMailHtml()),
+        ];
+
+        try
+        {
+            $data = $analyzer->analyze($team, $content, $message?->allowsUnsubscribe() ?? $team->mailerShowsUnsubscribe());
+        } catch (RuntimeException $exception)
+        {
+            return response()->json([
+                'success' => false,
+                'message' => $exception->getMessage(),
+            ], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => $data,
+        ]);
     }
 
     public function generate(GenerateMailerNewsRequest $request, MailerNewsGenerationService $generator): JsonResponse

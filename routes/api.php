@@ -474,12 +474,14 @@ Route::middleware('auth.api')->group(function ()
     Route::get('message/dashboard', [MessageController::class, 'dashboard']);
     Route::post('message', [MessageController::class, 'store']);
     Route::post('message/generate', [MessageController::class, 'generate']);
+    Route::post('message/spam-check', [MessageController::class, 'spamCheck'])->middleware('throttle:10,1');
     Route::get('message/{id}', [MessageController::class, 'show'])->whereNumber('id');
     Route::put('message/{id}', [MessageController::class, 'update'])->whereNumber('id');
     Route::delete('message/{id}', [MessageController::class, 'destroy'])->whereNumber('id');
     Route::post('message/{id}/start', [MessageController::class, 'start'])->whereNumber('id');
     Route::post('message/{id}/pause', [MessageController::class, 'pause'])->whereNumber('id');
     Route::post('message/{id}/test', [MessageController::class, 'test'])->whereNumber('id');
+    Route::post('message/{id}/spam-check', [MessageController::class, 'spamCheck'])->whereNumber('id')->middleware('throttle:10,1');
     Route::get('message/{id}/preview', [MessageController::class, 'preview'])->whereNumber('id');
     Route::get('message/{id}/deliveries', [MessageController::class, 'deliveries'])->whereNumber('id');
     Route::get('message/{id}/deliveries/{delivery}/log', [MessageController::class, 'deliveryLog'])->whereNumber('id')->whereNumber('delivery');

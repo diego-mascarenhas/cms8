@@ -7,6 +7,8 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateMessageApiRequest extends FormRequest
 {
+    use ValidatesMessageSubjects;
+
     public function authorize(): bool
     {
         return true;
@@ -54,7 +56,7 @@ class UpdateMessageApiRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name' => ['sometimes', 'required', 'string', 'min:3', 'max:50'],
+            ...$this->subjectRules(false),
             'text' => ['sometimes', 'required', 'string', 'min:3', 'max:255'],
             'type_id' => ['nullable', 'integer', 'exists:message_type,id'],
             'contact_status_id' => ['nullable', 'integer', 'exists:contact_statuses,id'],
