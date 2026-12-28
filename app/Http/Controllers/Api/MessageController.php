@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Enums\MessageDeliverySendProfile;
 use App\Http\Controllers\Api\Concerns\ChecksTeamModule;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\AnalyzeMessageSpamApiRequest;
 use App\Http\Requests\Api\GenerateMailerNewsRequest;
 use App\Http\Requests\Api\StoreMessageApiRequest;
 use App\Http\Requests\Api\TestMessageApiRequest;
@@ -14,6 +15,7 @@ use App\Models\MessageDelivery;
 use App\Models\Team;
 use App\Services\Mail\CampaignMessageApiService;
 use App\Services\Mail\MailerNewsGenerationService;
+use App\Services\Mail\MailerSpamAnalysisService;
 use App\Services\Mail\MessageCampaignActivationService;
 use App\Services\Mail\MessageCampaignTestSendService;
 use App\Services\MailBabyService;
@@ -908,6 +910,56 @@ class MessageController extends Controller
         });
 
         return $messageModel->fresh();
+    }
+
+    public function spamCheck(AnalyzeMessageSpamApiRequest $request, int $id, MailerSpamAnalysisService $analyzer): JsonResponse
+    {
+        $team = $this->teamOrError($request);
+        if ($team instanceof JsonResponse)
+        {
+            return $team;
+        }
+
+        if ($denied = $this->ensureTeamModule($team, 'mailer'))
+        {
+            return $denied;
+        }
+
+        $message = Message::query()
+            ->with(['template', 'team.settings'])
+            ->where('team_id', $team->id)
+            ->find($id);
+
+        if (! $message)
+        {
+            return response()->json([
+                'success' => false,
+                'message' => __('Message not found'),
+            ], 404);
+        }
+
+        $validated = $request->validated();
+        $content = [
+            'name' => (string) (array_key_exists('name', $validated) ? $validated['name'] : $message->name),
+            'text' => (string) (array_key_exists('text', $validated) ? $validated['text'] : $message->text),
+            'mail_html' => (string) (array_key_exists('mail_html', $validated) ? $validated['mail_html'] : $message->resolveMailHtml()),
+        ];
+
+        try
+        {
+            $data = $analyzer->analyze($team, $content, $message->allowsUnsubscribe());
+        } catch (RuntimeException $exception)
+        {
+            return response()->json([
+                'success' => false,
+                'message' => $exception->getMessage(),
+            ], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => $data,
+        ]);
     }
 
     public function generate(GenerateMailerNewsRequest $request, MailerNewsGenerationService $generator): JsonResponse
