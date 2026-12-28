@@ -40,6 +40,16 @@ class TeamSnapshotService
             ->first();
     }
 
+    public function latestOfType(string $type, ?string $key = null): ?TeamSnapshot
+    {
+        return TeamSnapshot::query()
+            ->ofType($type)
+            ->withKey($key)
+            ->orderByDesc('captured_at')
+            ->orderByDesc('id')
+            ->first();
+    }
+
     /**
      * @return Collection<int, TeamSnapshot>
      */

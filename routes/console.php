@@ -82,6 +82,14 @@ Schedule::command('billing:issue-usage-invoice-drafts')
     ->withoutOverlapping()
     ->runInBackground();
 
+Schedule::command('billing:capture-usage-dashboard-snapshots')
+    ->hourly()
+    ->timezone('Europe/Madrid')
+    ->name('usage-billing-dashboard-snapshots')
+    ->description('Store the cross-team usage billing dashboard snapshot')
+    ->withoutOverlapping(50)
+    ->runInBackground();
+
 Schedule::command('stripe:sync-service-syncs')
     ->hourly()
     ->name('service-syncs-stripe-sync')

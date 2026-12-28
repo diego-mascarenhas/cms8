@@ -7,6 +7,7 @@ use App\Models\Team;
 use App\Models\TeamUsageInvoice;
 use App\Models\TokenUsageLog;
 use App\Models\User;
+use App\Services\Billing\UsageBillingDashboard;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -64,6 +65,8 @@ class DashboardDraftOverdueTest extends TestCase
             'period_to' => now()->startOfMonth(),
         ]);
 
+        app(UsageBillingDashboard::class)->capture();
+
         $response = $this->withHeader('Authorization', 'Bearer '.$user->createToken('dashboard')->plainTextToken)
             ->getJson('/api/dashboard?scope=crm')
             ->assertOk()
@@ -118,6 +121,8 @@ class DashboardDraftOverdueTest extends TestCase
                 'raw_payload' => ['status_transitions' => ['paid_at' => $paidAt->timestamp]],
             ]);
         }
+        app(UsageBillingDashboard::class)->capture();
+
         $response = $this->withToken($user->createToken('dashboard')->plainTextToken)
             ->getJson('/api/dashboard?scope=crm')->assertOk()
             ->assertJsonPath('widgets.drafts.live_count', 2)

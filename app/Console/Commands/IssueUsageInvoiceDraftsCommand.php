@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\Team;
 use App\Services\Billing\TeamUsageInvoiceDraftIssuer;
+use App\Services\Billing\UsageBillingDashboard;
 use Illuminate\Console\Command;
 
 class IssueUsageInvoiceDraftsCommand extends Command
@@ -14,7 +15,7 @@ class IssueUsageInvoiceDraftsCommand extends Command
 
     protected $description = 'Create Stripe draft invoices for closed team usage periods';
 
-    public function handle(TeamUsageInvoiceDraftIssuer $issuer): int
+    public function handle(TeamUsageInvoiceDraftIssuer $issuer, UsageBillingDashboard $dashboard): int
     {
         $teamOption = $this->option('team');
         $team = null;
@@ -58,6 +59,11 @@ class IssueUsageInvoiceDraftsCommand extends Command
             {
                 $this->error('Team '.$row['team_id'].': '.$row['error']);
             }
+        }
+
+        if (! $this->option('dry-run'))
+        {
+            $dashboard->capture();
         }
 
         return $results->contains(fn (array $row): bool => $row['status'] === 'error')
