@@ -123,7 +123,7 @@ class SharedWhatsAppController extends Controller
 
         if (request()->expectsJson() || request()->routeIs('api.chat.shared.show'))
         {
-            $messageUsers = User::query()->whereIn('id', $messages->pluck('user_id')->filter()->unique())->get()->keyBy('id');
+            $messageUsers = User::withTrashed()->whereIn('id', $messages->pluck('user_id')->filter()->unique())->get()->keyBy('id');
             $chat = app(ChatController::class);
 
             return response()->json([

@@ -1646,7 +1646,7 @@ class ChatController extends Controller
         }
 
         $userIds = $messages->pluck('user_id')->filter()->unique();
-        $messageUsers = User::whereIn('id', $userIds)->get()->keyBy('id');
+        $messageUsers = User::withTrashed()->whereIn('id', $userIds)->get()->keyBy('id');
         $authUser = auth()->user();
         $crm = $team && $normPhone !== '' ? $this->findContactForTeamByChatPhone((int) $team->id, $normPhone) : null;
         $usageById = $this->whatsAppThreadUsageByMessageId($messages, $team);

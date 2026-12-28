@@ -49,19 +49,23 @@ class ChatMessageAvatar
             ];
         }
 
+        $initials = self::initialsFromName($user->name ?? $user->email ?? '?');
         $photoPath = $user->profile_photo_path ?? null;
         if (is_string($photoPath) && $photoPath !== '')
         {
             $photoUrl = self::reachablePhotoUrl($photoPath);
-
-            return [
-                'photo_url' => $photoUrl,
-                'label_class' => $labelClass,
-            ];
+            if (is_string($photoUrl) && $photoUrl !== '')
+            {
+                return [
+                    'photo_url' => $photoUrl,
+                    'initials' => $initials,
+                    'label_class' => $labelClass,
+                ];
+            }
         }
 
         return [
-            'initials' => self::initialsFromName($user->name ?? $user->email ?? '?'),
+            'initials' => $initials,
             'label_class' => $labelClass,
         ];
     }
