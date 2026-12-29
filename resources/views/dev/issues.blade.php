@@ -5,10 +5,12 @@
 @section('vendor-style')
     <link rel="stylesheet" href="{{ asset('assets/vendor/libs/datatables-bs5/datatables.bootstrap5.css') }}">
     <link rel="stylesheet" href="{{ asset('assets/vendor/libs/datatables-responsive-bs5/responsive.bootstrap5.css') }}">
+    <link rel="stylesheet" href="{{ asset('assets/vendor/libs/sweetalert2/sweetalert2.css') }}">
 @endsection
 
 @section('vendor-script')
     <script src="{{ asset('assets/vendor/libs/datatables-bs5/datatables-bootstrap5.js') }}"></script>
+    <script src="{{ asset('assets/vendor/libs/sweetalert2/sweetalert2.js') }}"></script>
 @endsection
 
 @section('page-script')
@@ -26,12 +28,26 @@
                 autoWidth: false
             });
 
-            $('#sentry-issues').on('submit', '[data-resolve-issue]', function (event) {
-                if (!window.confirm(`¿Marcar ${this.dataset.resolveIssue} como resuelta?`)) {
-                    event.preventDefault();
-                    return;
+            $('#sentry-issues').on('submit', '[data-resolve-issue]', async function (event) {
+                event.preventDefault();
+                const result = await Swal.fire({
+                    title: '¿Marcar la incidencia como resuelta?',
+                    text: `${this.dataset.resolveIssue} dejará de aparecer en la lista de incidencias abiertas.`,
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonText: 'Sí, marcar como resuelta',
+                    cancelButtonText: 'Cancelar',
+                    buttonsStyling: false,
+                    focusCancel: true,
+                    customClass: {
+                        confirmButton: 'btn btn-success me-2',
+                        cancelButton: 'btn btn-label-secondary'
+                    }
+                });
+                if (result.isConfirmed) {
+                    this.querySelector('button').disabled = true;
+                    this.submit();
                 }
-                this.querySelector('button').disabled = true;
             });
 
             async function loadReport(url) {

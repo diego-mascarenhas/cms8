@@ -465,10 +465,9 @@ class TeamSettingController extends Controller
         }
 
         $group = array_key_first($request->validated());
+        $redirect = $group === 'sentry' ? redirect()->route('team-settings.index', $team) : back();
 
-        return redirect()
-            ->back()
-            ->with('success', TeamSettingsLabels::groupSavedMessage((string) $group));
+        return $redirect->with('success', TeamSettingsLabels::groupSavedMessage((string) $group));
     }
 
     public function updateEmailSender(UpdateTeamEmailSenderRequest $request, Team $team): JsonResponse

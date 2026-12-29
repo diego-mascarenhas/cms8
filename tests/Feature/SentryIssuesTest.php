@@ -106,6 +106,8 @@ class SentryIssuesTest extends TestCase
             ->assertSee('href="'.route('dev.issues.show', 42).'"', false)
             ->assertSee('data-copy-report="'.route('dev.issues.download', 42).'"', false)
             ->assertSee('action="'.route('dev.issues.resolve', 42).'"', false)
+            ->assertSee('sweetalert2/sweetalert2.js')->assertDontSee('window.confirm(')
+            ->assertSeeInOrder(['Swal.fire(', 'Sí, marcar como resuelta', 'Cancelar', 'result.isConfirmed', 'this.submit()'])
             ->assertSee('/js/datatables/es.json')
             ->assertSee('table table-hover dt-responsive nowrap w-100')
             ->assertSee('<th class="text-center">Prioridad</th>', false)
@@ -125,9 +127,12 @@ class SentryIssuesTest extends TestCase
             self::URL.'42/events/*' => Http::response([]),
         ]);
 
-        $this->get('/dev/issues/42')->assertOk()->assertViewIs('dev.show')
+        $response = $this->get('/dev/issues/42')->assertOk()->assertViewIs('dev.show')
             ->assertSee('<h1>Diagnóstico de incidencia</h1>', false)->assertSee('CMS8-7')
+            ->assertSeeInOrder(['Informe Markdown (.md)', 'Copiar Markdown', '<textarea id="report-markdown"'], false)
+            ->assertSee('navigator.clipboard.writeText(source.value)')
             ->assertDontSee('<script>bad()</script>', false)->assertHeaderMissing('Content-Disposition');
+        $response->assertSee('readonly>'.e($response->viewData('markdown')).'</textarea>', false);
     }
 
     public function test_resolving_updates_only_the_selected_issue_for_the_team(): void
@@ -220,13 +225,13 @@ class SentryIssuesTest extends TestCase
         $team = auth()->user()->currentTeam;
         $edit = route('team-settings.edit', ['team' => $team, 'group' => 'sentry']);
         $this->get(route('team-settings.index', $team))->assertOk()
-            ->assertSeeInOrder(['Incidencias', __('Configure access to view issues across your projects.'), $edit]);
+            ->assertSeeInOrder(['Incidencias', 'Configura el acceso para consultar las incidencias de tus proyectos.', $edit]);
         $this->get($edit)->assertOk()->assertSee('sentry[sentry_api_token]', false)->assertDontSee('test-token');
         foreach (['replacement-token', ''] as $token)
         {
-            $this->put(route('team-settings.update', $team), [
+            $this->from($edit)->put(route('team-settings.update', $team), [
                 'sentry' => ['sentry_organization' => 'second-org', 'sentry_api_token' => $token],
-            ])->assertRedirect()->assertSessionHasNoErrors();
+            ])->assertRedirect(route('team-settings.index', $team))->assertSessionHasNoErrors()->assertSessionHas('success');
         }
         $setting = $team->settings()->where('key', 'sentry_api_token')->firstOrFail();
         $this->assertTrue($setting->is_encrypted);
