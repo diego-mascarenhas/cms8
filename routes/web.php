@@ -94,6 +94,7 @@ use App\Http\Controllers\PublicMeetingReportController;
 use App\Http\Controllers\PublicShopController;
 use App\Http\Controllers\RegistrationBillingController;
 use App\Http\Controllers\ReviewController;
+use App\Http\Controllers\SentryIssueController;
 use App\Http\Controllers\ServerController;
 use App\Http\Controllers\ServiceController;
 use App\Http\Controllers\SharedWhatsAppController;
@@ -565,6 +566,13 @@ Route::middleware(['auth'])->group(function ()
     {
         Route::get('/user-management', [UserManagement::class, 'UserManagement'])->name('user-management');
         Route::resource('/user-list', UserManagement::class);
+    });
+
+    Route::middleware('can:access-dev-module')->group(function ()
+    {
+        Route::get('/dev/issues', [SentryIssueController::class, 'index'])->name('dev.issues.index');
+        Route::get('/dev/issues/{issue}/markdown', [SentryIssueController::class, 'download'])
+            ->whereNumber('issue')->name('dev.issues.download');
     });
 
     // Account Management (Root only)

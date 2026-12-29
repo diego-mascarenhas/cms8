@@ -353,6 +353,15 @@
       "module_key": "academy"
     },
     {
+      "url": "dev/issues",
+      "name": "Incidencias",
+      "icon": "menu-icon tf-icons ti ti-code",
+      "slug": "dev.issues.index",
+      "module_key": "dev",
+      "permission": "dev.list",
+      "strict_permission": true
+    },
+    {
       "menuHeader": "Infraestructure"
     },
     {

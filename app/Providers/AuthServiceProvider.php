@@ -118,6 +118,10 @@ class AuthServiceProvider extends ServiceProvider
             return $user->canAccessBilling();
         });
 
+        Gate::define('dev.list', fn (User $user): bool => $user->hasRole('root') || $user->checkPermissionTo('dev.list'));
+
+        Gate::define('access-dev-module', fn (User $user): bool => $user->currentTeam?->hasModule('dev') && $user->can('dev.list'));
+
         Gate::define('use-reviews', function (User $user): bool
         {
             $team = $user->currentTeam;

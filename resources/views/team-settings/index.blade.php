@@ -410,6 +410,18 @@
                     </div>
                 </div>
 
+                @if ($team->hasModule('dev'))
+                    <div class="col-md-4 mb-3">
+                        <div class="card h-100">
+                            <div class="card-body text-center">
+                                <i class="ti ti-code ti-lg mb-3"></i>
+                                <h5 class="card-title">Incidencias</h5>
+                                <a href="{{ route('team-settings.edit', ['team' => $team, 'group' => 'sentry']) }}" class="btn btn-primary">{{ __('Configure') }}</a>
+                            </div>
+                        </div>
+                    </div>
+                @endif
+
                 <div class="col-md-4 mb-3">
                     <div class="card h-100">
                         <div class="card-body text-center">

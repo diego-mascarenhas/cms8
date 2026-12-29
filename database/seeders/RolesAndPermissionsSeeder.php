@@ -381,6 +381,8 @@ class RolesAndPermissionsSeeder extends Seeder
         // Permission::firstOrCreate(['name' => 'academy.update']);
         // Permission::firstOrCreate(['name' => 'academy.destroy']);
 
+        Permission::firstOrCreate(['name' => 'dev.list', 'guard_name' => 'web']);
+
         $rootRole = Role::firstOrCreate(['name' => 'root']);
 
         /*

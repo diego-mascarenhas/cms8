@@ -321,6 +321,13 @@ class ModuleSeeder extends Seeder
             'group' => 'content',
             'order' => 8,
         ],
+        'dev' => [
+            'name' => 'Incidencias',
+            'icon' => 'code',
+            'description' => null,
+            'group' => 'content',
+            'order' => 9,
+        ],
         // SUPPORT & TICKETS
         'tickets' => [
             'name' => 'Tickets',
