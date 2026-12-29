@@ -25,6 +25,7 @@ class MeetingTranscript extends Model implements HasMedia
         'participants',
         'original_filename',
         'audio_path',
+        'discard_audio_after_transcription',
         'language',
         'status',
         'transcript',
@@ -40,6 +41,7 @@ class MeetingTranscript extends Model implements HasMedia
         'turns' => 'array',
         'summary' => 'array',
         'participants' => 'array',
+        'discard_audio_after_transcription' => 'boolean',
     ];
 
     protected static function booted(): void
@@ -97,6 +99,18 @@ class MeetingTranscript extends Model implements HasMedia
         ]);
 
         $this->unsetRelation('media');
+    }
+
+    public function discardLocalAudioKeepingStorageSize(): void
+    {
+        $path = (string) $this->audio_path;
+        if ($path === '')
+        {
+            return;
+        }
+
+        $this->registerAudioMedia();
+        Storage::disk('local')->delete($path);
     }
 
     public function team(): BelongsTo

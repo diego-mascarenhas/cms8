@@ -29,6 +29,7 @@ class StoreTeamMeetingRequest extends FormRequest
             'chat.*' => ['array:author,text'],
             'chat.*.author' => ['required', 'string', 'regex:/^user:[0-9]+$/'],
             'chat.*.text' => ['required', 'string', 'max:4000'],
+            'discard_audio_after_transcription' => ['sometimes', 'boolean'],
         ];
     }
 

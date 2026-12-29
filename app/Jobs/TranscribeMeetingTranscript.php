@@ -47,6 +47,11 @@ class TranscribeMeetingTranscript implements ShouldQueue
             return;
         }
 
+        if ($meeting->discard_audio_after_transcription)
+        {
+            $meeting->discardLocalAudioKeepingStorageSize();
+        }
+
         if (! str_starts_with((string) $meeting->external_ref, 'colab:'))
         {
             return;

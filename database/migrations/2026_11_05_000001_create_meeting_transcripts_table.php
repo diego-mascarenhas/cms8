@@ -18,6 +18,7 @@ return new class extends Migration
             $table->json('participants')->nullable();
             $table->string('original_filename');
             $table->string('audio_path');
+            $table->boolean('discard_audio_after_transcription')->default(false);
             $table->string('language', 8)->nullable();
             $table->string('status', 20)->default('pending');
             $table->longText('transcript')->nullable();
