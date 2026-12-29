@@ -20,7 +20,7 @@ class SyncWebDavContactsJob implements ShouldQueue
 
     public function handle(WebDavContactSyncProvider $provider): void
     {
-        $account = ExternalAccount::query()->with('team')->find($this->externalAccountId);
+        $account = ExternalAccount::query()->with('team.settings')->find($this->externalAccountId);
 
         if ($account === null || $account->team === null || ! $account->team->webdavContactsInboundSyncEnabled())
         {

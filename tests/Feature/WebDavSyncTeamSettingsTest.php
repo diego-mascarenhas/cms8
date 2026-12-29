@@ -6,8 +6,10 @@ use App\Enums\ExternalProvider;
 use App\Jobs\PushCalendarEventToWebDavJob;
 use App\Jobs\PushContactToWebDavJob;
 use App\Jobs\PushTaskToWebDavJob;
+use App\Jobs\SyncWebDavCalendarEventsJob;
 use App\Jobs\SyncWebDavContactsJob;
 use App\Jobs\SyncWebDavDataJob;
+use App\Jobs\SyncWebDavTasksJob;
 use App\Models\CalendarEvent;
 use App\Models\Contact;
 use App\Models\ExternalAccount;
@@ -20,6 +22,7 @@ use Database\Seeders\TaskStatusSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -277,5 +280,63 @@ class WebDavSyncTeamSettingsTest extends TestCase
         (new SyncWebDavDataJob($account->id))->handle();
 
         Bus::assertDispatched(SyncWebDavContactsJob::class);
+        Bus::assertNotDispatched(SyncWebDavCalendarEventsJob::class);
+        Bus::assertDispatched(SyncWebDavTasksJob::class);
+    }
+
+    public function test_sync_webdav_data_job_eager_loads_team_settings(): void
+    {
+        Bus::fake();
+
+        $user = $this->userWithTeam();
+        $team = $user->currentTeam;
+
+        foreach ([
+            'webdav_contacts_inbound_sync_enabled',
+            'webdav_calendar_inbound_sync_enabled',
+            'webdav_tasks_inbound_sync_enabled',
+        ] as $key)
+        {
+            $team->setSetting($key, true, [
+                'group' => 'webdav',
+                'type' => 'boolean',
+                'is_encrypted' => false,
+            ]);
+        }
+
+        $account = ExternalAccount::query()->create([
+            'team_id' => $team->id,
+            'user_id' => $user->id,
+            'provider' => ExternalProvider::WebDav,
+            'provider_user_id' => 'sync-n1@example.com',
+            'access_token' => encrypt('secret'),
+        ]);
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+
+        (new SyncWebDavDataJob($account->id))->handle();
+
+        $keyedTeamSettingQueries = collect(DB::getQueryLog())
+            ->pluck('query')
+            ->filter(function (string $query): bool
+            {
+                return str_contains($query, 'team_settings')
+                    && preg_match('/["`]key["`]\s*=/', $query) === 1;
+            });
+
+        $this->assertCount(0, $keyedTeamSettingQueries);
+        Bus::assertDispatched(SyncWebDavContactsJob::class);
+        Bus::assertDispatched(SyncWebDavCalendarEventsJob::class);
+        Bus::assertDispatched(SyncWebDavTasksJob::class);
+    }
+
+    public function test_sync_webdav_data_job_returns_early_when_account_is_missing(): void
+    {
+        Bus::fake();
+
+        (new SyncWebDavDataJob(999999))->handle();
+
+        Bus::assertNothingDispatched();
     }
 }

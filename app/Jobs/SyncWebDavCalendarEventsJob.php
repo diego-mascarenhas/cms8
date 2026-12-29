@@ -20,7 +20,7 @@ class SyncWebDavCalendarEventsJob implements ShouldQueue
 
     public function handle(WebDavCalendarSyncProvider $provider): void
     {
-        $account = ExternalAccount::query()->with('team')->find($this->externalAccountId);
+        $account = ExternalAccount::query()->with('team.settings')->find($this->externalAccountId);
 
         if ($account === null || $account->team === null || ! $account->team->webdavCalendarInboundSyncEnabled())
         {
