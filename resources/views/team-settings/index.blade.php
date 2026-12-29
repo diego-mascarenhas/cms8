@@ -416,6 +416,7 @@
                             <div class="card-body text-center">
                                 <i class="ti ti-code ti-lg mb-3"></i>
                                 <h5 class="card-title">Incidencias</h5>
+                                <p class="card-text">{{ __('Configure access to view issues across your projects.') }}</p>
                                 <a href="{{ route('team-settings.edit', ['team' => $team, 'group' => 'sentry']) }}" class="btn btn-primary">{{ __('Configure') }}</a>
                             </div>
                         </div>

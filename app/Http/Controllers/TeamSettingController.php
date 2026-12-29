@@ -1467,7 +1467,7 @@ class TeamSettingController extends Controller
                         'placeholder' => $group === 'sentry' && $team->getSetting('sentry_api_token')
                             ? 'Configurado. Dejá en blanco para conservarlo.'
                             : 'Token con permiso event:read',
-                        'help' => 'El equipo podrá consultar incidencias de todos los proyectos accesibles con este token.',
+                        'help' => 'El token permite consultar todos los proyectos accesibles con event:read. Para resolver incidencias también necesita event:write.',
                     ],
                 ],
             ],
