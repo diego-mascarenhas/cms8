@@ -18,6 +18,8 @@ class Enterprise extends Model
         'team_id',
         'name',
         'code',
+        'source_provider',
+        'source_reference_id',
         'type_id',
         'referred_by',
         'address',
