@@ -14,7 +14,7 @@ class SyncWebDavDataJob implements ShouldQueue
 
     public function handle(): void
     {
-        $account = ExternalAccount::query()->with('team')->find($this->externalAccountId);
+        $account = ExternalAccount::query()->with('team.settings')->find($this->externalAccountId);
 
         if ($account === null || $account->team === null)
         {
