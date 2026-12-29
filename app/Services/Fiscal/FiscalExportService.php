@@ -43,6 +43,12 @@ class FiscalExportService
             return null;
         }
 
+        $excludedProviders = (array) config('fiscal.excluded_source_providers', []);
+        if (in_array((string) $invoice->source_provider, $excludedProviders, true))
+        {
+            return null;
+        }
+
         $invoice->loadMissing(['team', 'enterprise', 'items', 'payments', 'currency']);
 
         $adapter = $this->router->resolve($invoice);
@@ -111,6 +117,12 @@ class FiscalExportService
 
     public function isEligible(Invoice $invoice): bool
     {
+        $excludedProviders = (array) config('fiscal.excluded_source_providers', []);
+        if (in_array((string) $invoice->source_provider, $excludedProviders, true))
+        {
+            return false;
+        }
+
         $status = (int) $invoice->status;
         $exportable = in_array($status, (array) config('fiscal.export_on_status', []), true);
         $rectifiable = in_array($status, (array) config('fiscal.rectify_on_status', []), true);

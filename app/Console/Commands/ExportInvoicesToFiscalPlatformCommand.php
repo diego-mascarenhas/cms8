@@ -110,6 +110,12 @@ class ExportInvoicesToFiscalPlatformCommand extends Command
         ));
         $query->whereIn('status', $statuses);
 
+        $excludedProviders = (array) config('fiscal.excluded_source_providers', []);
+        if ($excludedProviders !== [])
+        {
+            $query->whereNotIn('source_provider', $excludedProviders);
+        }
+
         if ($teamId = $this->option('team_id'))
         {
             $query->where('team_id', (int) $teamId);

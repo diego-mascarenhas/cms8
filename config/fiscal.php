@@ -37,6 +37,12 @@ return [
     'rectify_on_status' => [3, 4],
 
     /*
+    | Invoice source_provider values that must never be exported to a fiscal
+    | platform. Imported invoices already exist in the source system.
+    */
+    'excluded_source_providers' => ['idoneo_import'],
+
+    /*
     | Resolve the fiscal platform for a team by its fiscal country code.
     | When a team has no explicit configuration, this map is the fallback.
     */

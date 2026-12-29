@@ -26,7 +26,7 @@ class RouteServiceProvider extends ServiceProvider
     {
         RateLimiter::for('api', function (Request $request)
         {
-            if ($request->is('api/wordpress/webhook/*') || $request->is('api/chat/*'))
+            if ($request->is('api/wordpress/webhook/*') || $request->is('api/chat/*') || $request->is('api/import/*'))
             {
                 return Limit::none();
             }
@@ -40,6 +40,14 @@ class RouteServiceProvider extends ServiceProvider
         RateLimiter::for('auth-register', function (Request $request)
         {
             return Limit::perMinute(6)->by((string) $request->ip());
+        });
+
+        RateLimiter::for('import', function (Request $request)
+        {
+            $token = (string) $request->bearerToken();
+            $bucket = $token !== '' ? hash('sha256', $token) : (string) $request->ip();
+
+            return Limit::perMinute((int) config('import.rate_limit_per_minute', 120))->by($bucket);
         });
 
         RateLimiter::for('growhit-live-meeting', function (Request $request): Limit
