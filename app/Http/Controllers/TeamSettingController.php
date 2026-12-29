@@ -201,6 +201,11 @@ class TeamSettingController extends Controller
     {
         $this->authorize('update', $team);
 
+        if ($group === 'sentry')
+        {
+            abort_unless($team->hasModule('dev'), 403);
+        }
+
         if ($group === 'affiliates')
         {
             abort_unless(auth()->user()->hasRole('root'), 403);
@@ -255,6 +260,11 @@ class TeamSettingController extends Controller
     {
         $this->authorize('update', $team);
 
+        if ($request->has('sentry'))
+        {
+            abort_unless($team->hasModule('dev'), 403);
+        }
+
         foreach ($request->validated() as $group => $groupPayload)
         {
             $settings = is_array($groupPayload) ? $groupPayload : [];
@@ -292,7 +302,7 @@ class TeamSettingController extends Controller
                     $team->setSetting($key, $storedValue, [
                         'group' => $group,
                         'type' => $type,
-                        'is_encrypted' => in_array($key, array_merge(['stripe_secret', 'stripe_webhook', 'cuentica_api_token', 'mercadopago_access_token', 'api_token_hash', 'api_token_plain', 'api_tokens', 'twilio_token', 'mail_password', 'imap_password', 'woocommerce_consumer_secret', 'wordpress_application_password', 'analytics_credentials_json'], \App\Support\AdPlatformCredentials::ENCRYPTED_KEYS)),
+                        'is_encrypted' => in_array($key, array_merge(['sentry_api_token', 'stripe_secret', 'stripe_webhook', 'cuentica_api_token', 'mercadopago_access_token', 'api_token_hash', 'api_token_plain', 'api_tokens', 'twilio_token', 'mail_password', 'imap_password', 'woocommerce_consumer_secret', 'wordpress_application_password', 'analytics_credentials_json'], \App\Support\AdPlatformCredentials::ENCRYPTED_KEYS)),
                     ]);
                 }
             }
@@ -1433,6 +1443,31 @@ class TeamSettingController extends Controller
                         'is_encrypted' => false,
                         'section' => 'reset',
                         'row' => 5,
+                    ],
+                ],
+            ],
+            'sentry' => [
+                'title' => 'Sentry',
+                'icon' => 'ti ti-code',
+                'settings' => [
+                    'sentry_organization' => [
+                        'label' => 'Organización de Sentry',
+                        'type' => 'text',
+                        'value' => $group === 'sentry' ? $team->getSetting('sentry_organization') : null,
+                        'is_encrypted' => false,
+                        'required' => true,
+                        'placeholder' => 'mi-organizacion',
+                        'help' => 'Identificador de la organización, sin .sentry.io.',
+                    ],
+                    'sentry_api_token' => [
+                        'label' => 'Token de API',
+                        'type' => 'password',
+                        'value' => '',
+                        'is_encrypted' => true,
+                        'placeholder' => $group === 'sentry' && $team->getSetting('sentry_api_token')
+                            ? 'Configurado. Dejá en blanco para conservarlo.'
+                            : 'Token con permiso event:read',
+                        'help' => 'El equipo podrá consultar incidencias de todos los proyectos accesibles con este token.',
                     ],
                 ],
             ],

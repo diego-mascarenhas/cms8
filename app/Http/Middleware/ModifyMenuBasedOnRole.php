@@ -105,7 +105,8 @@ class ModifyMenuBasedOnRole
             $membershipRole = $team
                 ? ($user->ownsTeam($team) ? 'owner' : ($user->teamRole($team)?->key ?? 'none'))
                 : 'none';
-            $cacheKey = "menu_user_{$user->id}_team_{$teamKey}_roles_{$rolesFingerprint}_member_{$membershipRole}_mods_{$modulesFingerprint}_v{$menuVersion}_restricted_v5";
+            $canViewDev = (int) $user->can('dev.list');
+            $cacheKey = "menu_user_{$user->id}_team_{$teamKey}_roles_{$rolesFingerprint}_member_{$membershipRole}_mods_{$modulesFingerprint}_v{$menuVersion}_restricted_v5_dev{$canViewDev}";
             $menuData = Cache::remember($cacheKey, 3600, function () use ($user, $team)
             {
                 $menuConfig = MenuHelper::filterMenuForUser(MenuHelper::getMenuConfig(), $user, $team);

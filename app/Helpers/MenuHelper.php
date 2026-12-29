@@ -118,7 +118,7 @@ class MenuHelper
 
             $moduleKey = $menuItem['module_key'] ?? null;
 
-            if (! $user->hasRole('admin'))
+            if (($menuItem['strict_permission'] ?? false) || ! $user->hasRole('admin'))
             {
                 if (isset($menuItem['permission']) && ! $user->can($menuItem['permission']))
                 {

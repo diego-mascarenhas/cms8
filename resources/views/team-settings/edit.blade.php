@@ -278,7 +278,11 @@
                                                 <input class="form-control @error("{$groupKey}.{$key}") is-invalid @enderror"
                                                     type="{{ $setting['type'] }}" id="{{ $key }}"
                                                     name="{{ $groupKey }}[{{ $key }}]"
-                                                    value="{{ old("{$groupKey}.{$key}", $setting['value']) }}"
+                                                    @if ($key === 'sentry_api_token')
+                                                        autocomplete="new-password"
+                                                    @else
+                                                        value="{{ old("{$groupKey}.{$key}", $setting['value']) }}"
+                                                    @endif
                                                     placeholder="{{ $setting['placeholder'] ?? __('Enter :label', ['label' => strtolower($setting['label'])]) }}"
                                                     @if (! empty($setting['required'])) required @endif />
                                                 @if ($setting['type'] === 'password')

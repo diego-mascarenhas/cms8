@@ -103,6 +103,8 @@ class UpdateTeamSettingsRequest extends FormRequest
             'email.imap_encryption' => 'nullable|string|in:ssl,tls,none',
 
             // Analytics settings
+            'sentry.sentry_organization' => 'required_with:sentry|string|alpha_dash:ascii|max:255',
+            'sentry.sentry_api_token' => ['nullable', 'string', 'max:2048', 'regex:/^\S+$/'],
             'analytics.analytics_property_id' => 'nullable|string|max:255',
             'analytics.analytics_credentials_json' => 'nullable|string',
 
@@ -155,6 +157,9 @@ class UpdateTeamSettingsRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'sentry.sentry_organization.required_with' => 'Indicá la organización de Sentry.',
+            'sentry.sentry_organization.alpha_dash' => 'Usá el identificador de la organización, no la URL.',
+            'sentry.sentry_api_token.regex' => 'El token no puede contener espacios.',
             'email.mail_from_name.required_with' => __('validation.required', ['attribute' => __('app.email_sender_modal_from_name')]),
             'email.mail_from_address.required_with' => __('validation.required', ['attribute' => __('app.email_sender_modal_from_email')]),
             'email.mail_from_address.email' => __('validation.email', ['attribute' => __('app.email_sender_modal_from_email')]),

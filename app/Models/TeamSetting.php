@@ -46,6 +46,13 @@ class TeamSetting extends Model
         static::deleted($bumpCatalog);
     }
 
+    public function getHidden(): array
+    {
+        $hidden = parent::getHidden();
+
+        return ($this->attributes['key'] ?? null) === 'sentry_api_token' ? [...$hidden, 'value'] : $hidden;
+    }
+
     public function team()
     {
         return $this->belongsTo(Team::class);

@@ -106,6 +106,8 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions)
     {
+        $exceptions->dontFlash(['sentry.sentry_api_token']);
+
         $redirectNotAuthorized = function (?string $message = null)
         {
             $redirect = redirect('/misc-not-authorized');
