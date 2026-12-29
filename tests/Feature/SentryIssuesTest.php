@@ -55,6 +55,8 @@ class SentryIssuesTest extends TestCase
         $menu = MenuHelper::filterMenuForUser(MenuHelper::getMenuConfig(), $user, $team);
         $this->assertNotContains('dev.issues.index', array_column($menu['menu'], 'slug'));
         $this->getJson('/dev/issues')->assertForbidden();
+        $this->getJson('/dev/issues/42')->assertForbidden();
+        $this->putJson('/dev/issues/42/resolve')->assertForbidden();
         $this->getJson('/dev/issues/42/markdown')->assertForbidden();
         Http::assertNothingSent();
     }
@@ -77,6 +79,7 @@ class SentryIssuesTest extends TestCase
         $user = auth()->user();
         $this->getJson('/dev/issues')->assertForbidden();
         $user->givePermissionTo('dev.list');
+        $this->putJson('/dev/issues/42/resolve')->assertForbidden();
         Http::fake([
             self::URL.'42/' => Http::response(self::ISSUE),
             self::URL.'*' => Http::response([]),
@@ -89,7 +92,7 @@ class SentryIssuesTest extends TestCase
         $this->getJson('/dev/issues/42/markdown')->assertForbidden();
     }
 
-    public function test_root_sees_open_issues_and_download_link(): void
+    public function test_root_sees_open_issues_and_actions(): void
     {
         $this->login();
         $other = array_replace(self::ISSUE, ['id' => '43', 'shortId' => 'SHOP-2', 'project' => ['id' => '456', 'slug' => 'shop']]);
@@ -97,11 +100,54 @@ class SentryIssuesTest extends TestCase
             'Link' => '<https://de.sentry.io/>; rel="next"; results="true"; cursor="0:100:0"',
         ])]);
 
-        $this->get('/dev/issues')->assertOk()->assertSee('CMS8-7')->assertSee('SyncWebDavDataJob')
+        $this->withSession(['locale' => 'es'])->get('/dev/issues')->assertOk()
+            ->assertSee('Consulta los informes de las incidencias abiertas de tus proyectos.')
+            ->assertSee('Acciones')->assertDontSee('Descargar .md')
+            ->assertSee('href="'.route('dev.issues.show', 42).'"', false)
+            ->assertSee('data-copy-report="'.route('dev.issues.download', 42).'"', false)
+            ->assertSee('action="'.route('dev.issues.resolve', 42).'"', false)
+            ->assertSee('/js/datatables/es.json')
+            ->assertSee('table table-hover dt-responsive nowrap w-100')
+            ->assertSee('<th class="text-center">Prioridad</th>', false)
+            ->assertSee('<th class="text-center">Eventos</th>', false)
+            ->assertSeeInOrder(['CMS8-7', 'SyncWebDavDataJob', '<td class="text-center">', 'Baja', '<td class="text-center">9</td>'], false)
             ->assertSee('SHOP-2')->assertSee('shop')->assertSee('/dev/issues/43/markdown')
             ->assertSee('/dev/issues/42/markdown')->assertSee('Siguiente bloque')->assertDontSee('test-token');
         Http::assertSent(fn (Request $request): bool => $request->hasHeader('Authorization', 'Bearer test-token')
             && $request['project'] === '-1' && $request['query'] === 'is:unresolved');
+    }
+
+    public function test_detail_displays_the_report_without_executing_event_html(): void
+    {
+        $this->login();
+        Http::fake([
+            self::URL.'42/' => Http::response(self::ISSUE + ['metadata' => ['value' => '<script>bad()</script>']]),
+            self::URL.'42/events/*' => Http::response([]),
+        ]);
+
+        $this->get('/dev/issues/42')->assertOk()->assertViewIs('dev.show')
+            ->assertSee('<h1>Diagnóstico de incidencia</h1>', false)->assertSee('CMS8-7')
+            ->assertDontSee('<script>bad()</script>', false)->assertHeaderMissing('Content-Disposition');
+    }
+
+    public function test_resolving_updates_only_the_selected_issue_for_the_team(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+        $this->login('admin');
+        auth()->user()->givePermissionTo(['dev.list', 'dev.resolve']);
+        Http::fake([self::URL.'42/' => Http::response(self::ISSUE + ['status' => 'resolved'])]);
+
+        $this->from('/dev/issues')->put('/dev/issues/42/resolve')->assertRedirect('/dev/issues')->assertSessionHas('issueSuccess');
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'PUT'
+            && $request->hasHeader('Authorization', 'Bearer test-token') && $request->data() === ['status' => 'resolved']);
+    }
+
+    public function test_resolution_failure_does_not_report_success(): void
+    {
+        $this->login();
+        Http::fake([self::URL.'42/' => Http::sequence()->push('private', 403)->push(self::ISSUE + ['status' => 'unresolved'])]);
+        $this->put('/dev/issues/42/resolve')->assertSessionHas('issueError', fn ($message) => str_contains($message, 'event:write'));
+        $this->put('/dev/issues/42/resolve')->assertSessionHas('issueError')->assertSessionMissing('issueSuccess');
     }
 
     public function test_report_contains_only_selected_context_and_application_frames(): void
@@ -173,7 +219,8 @@ class SentryIssuesTest extends TestCase
         $this->login('admin');
         $team = auth()->user()->currentTeam;
         $edit = route('team-settings.edit', ['team' => $team, 'group' => 'sentry']);
-        $this->get(route('team-settings.index', $team))->assertOk()->assertSee($edit);
+        $this->get(route('team-settings.index', $team))->assertOk()
+            ->assertSeeInOrder(['Incidencias', __('Configure access to view issues across your projects.'), $edit]);
         $this->get($edit)->assertOk()->assertSee('sentry[sentry_api_token]', false)->assertDontSee('test-token');
         foreach (['replacement-token', ''] as $token)
         {

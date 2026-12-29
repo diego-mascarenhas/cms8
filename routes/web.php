@@ -571,6 +571,10 @@ Route::middleware(['auth'])->group(function ()
     Route::middleware('can:access-dev-module')->group(function ()
     {
         Route::get('/dev/issues', [SentryIssueController::class, 'index'])->name('dev.issues.index');
+        Route::get('/dev/issues/{issue}', [SentryIssueController::class, 'show'])
+            ->whereNumber('issue')->name('dev.issues.show');
+        Route::put('/dev/issues/{issue}/resolve', [SentryIssueController::class, 'resolve'])
+            ->whereNumber('issue')->middleware('can:dev.resolve')->name('dev.issues.resolve');
         Route::get('/dev/issues/{issue}/markdown', [SentryIssueController::class, 'download'])
             ->whereNumber('issue')->name('dev.issues.download');
     });

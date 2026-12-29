@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Team;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -24,12 +25,27 @@ class SentryIssues
         return $organization !== '' && $token !== '' ? new self($organization, $token) : null;
     }
 
-    private function get(string $path, array $query = []): Response
+    private function client(): PendingRequest
     {
         $organization = rawurlencode($this->organization);
-        $response = Http::withToken($this->token)
+
+        return Http::withToken($this->token)
             ->acceptJson()->withoutRedirecting()->connectTimeout(3)->timeout(10)
-            ->get("https://de.sentry.io/api/0/organizations/{$organization}/issues/{$path}", $query);
+            ->baseUrl("https://de.sentry.io/api/0/organizations/{$organization}/issues/");
+    }
+
+    public function resolve(string $id): void
+    {
+        $response = $this->client()->put("{$id}/", ['status' => 'resolved']);
+        if (! $response->successful() || $response->json('status') !== 'resolved' || (string) $response->json('id') !== $id)
+        {
+            throw new UnexpectedValueException('Issue resolution not confirmed', $response->status());
+        }
+    }
+
+    private function get(string $path, array $query = []): Response
+    {
+        $response = $this->client()->get($path, $query);
 
         if ($response->notFound() && $path !== '')
         {
