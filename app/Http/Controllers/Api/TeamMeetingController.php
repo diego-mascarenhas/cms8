@@ -66,6 +66,7 @@ class TeamMeetingController extends Controller
             'participants' => $participants,
             'original_filename' => $audio?->getClientOriginalName() ?? '',
             'audio_path' => $audio?->store('meetings/'.$team->id, 'local') ?? '',
+            'discard_audio_after_transcription' => $audio !== null && $request->boolean('discard_audio_after_transcription'),
             'turns' => $chat ?: null,
             'transcript' => $audio ? null : MeetingTranscriptService::chatText($chat),
             'language' => isset($validated['language']) ? strtolower($validated['language']) : 'es',
