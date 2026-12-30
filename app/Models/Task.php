@@ -47,6 +47,24 @@ class Task extends Model implements HasMedia
                 }
             }
         });
+
+        static::addGlobalScope('client_visibility', function (Builder $builder)
+        {
+            if (! auth()->check())
+            {
+                return;
+            }
+
+            $user = auth()->user();
+            if (! $user->actsAsClientOnTeam($user->currentTeam))
+            {
+                return;
+            }
+
+            $builder->whereIn('board_id', Project::query()
+                ->whereNotNull('board_id')
+                ->select('projects.board_id'));
+        });
     }
 
     public function responsible()

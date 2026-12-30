@@ -120,7 +120,7 @@ class SendNotificationJob implements ShouldQueue
     private function sendPlainTextNotification(Notification $notification): void
     {
         Mail::raw(
-            $notification->message,
+            $notification->plain_message,
             function ($message) use ($notification): void
             {
                 $message->to($notification->contact->email)

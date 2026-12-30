@@ -242,7 +242,9 @@
             <!-- Project Selector -->
             <div class="w-auto">
                 <select class="form-select select2" id="project-selector">
+                    @unless($actingAsClient ?? false)
                     <option value="">Tablero general</option>
+                    @endunless
                     @foreach($projects as $proj)
                         <option value="{{ $proj->id }}" {{ $project && $project->id == $proj->id ? 'selected' : '' }}>
                             {{ $proj->name }}

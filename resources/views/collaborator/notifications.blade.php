@@ -54,7 +54,7 @@
                                         <span class="bg-primary rounded-circle d-inline-block" style="width: 8px; height: 8px;" title="No leído"></span>
                                     @endif
                                 </div>
-                                <p class="mb-2 text-body">{{ \Str::limit(strip_tags($notification->message), 150) }}</p>
+                                <p class="mb-2 text-body">{{ \Str::limit($notification->plain_message, 150) }}</p>
                                 <div class="d-flex gap-3 mb-2">
                                     <small class="text-muted">{{ $notification->formatted_created_date }}</small>
                                     @if($notification->type)

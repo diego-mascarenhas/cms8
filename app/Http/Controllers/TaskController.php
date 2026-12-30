@@ -66,16 +66,37 @@ class TaskController extends Controller
             ];
         });
 
-        // When no project (Tablero general), show tasks from team boards that are NOT linked to a project
-        $boardIds = $project ? [$board->id] : TaskBoard::pluck('id')->all();
-        if (empty($boardIds))
+        $actingAsClient = auth()->user()->actsAsClientOnTeam(auth()->user()->currentTeam);
+
+        // When no project (Tablero general), show tasks from team boards that are NOT linked to a project.
+        // Clients only see boards of their own projects, including on the general board.
+        if ($project)
         {
             $boardIds = [$board->id];
+        } elseif ($actingAsClient)
+        {
+            $boardIds = Project::query()
+                ->whereNotNull('board_id')
+                ->pluck('board_id')
+                ->unique()
+                ->values()
+                ->all();
+        } else
+        {
+            $boardIds = TaskBoard::pluck('id')->all();
         }
 
-        $projectBoardIds = $project ? [] : Project::whereNotNull('board_id')->pluck('board_id')->unique()->values()->all();
+        if (empty($boardIds))
+        {
+            $boardIds = $actingAsClient ? [0] : [$board->id];
+        }
 
-        $selectedResponsibleFilter = $request->query('responsible_id', (string) auth()->id());
+        $projectBoardIds = ($project || $actingAsClient)
+            ? []
+            : Project::whereNotNull('board_id')->pluck('board_id')->unique()->values()->all();
+
+        $defaultResponsibleFilter = $actingAsClient ? 'all' : (string) auth()->id();
+        $selectedResponsibleFilter = $request->query('responsible_id', $defaultResponsibleFilter);
         $responsibleFilterId = null;
         if ($selectedResponsibleFilter !== 'all' && $selectedResponsibleFilter !== '')
         {
@@ -206,7 +227,7 @@ class TaskController extends Controller
             ->orderBy('name')
             ->get(['id', 'name']);
 
-        return view('task.kanban', compact('statuses', 'tasksByStatus', 'project', 'board', 'users', 'categories', 'projects', 'selectedResponsibleFilter'));
+        return view('task.kanban', compact('statuses', 'tasksByStatus', 'project', 'board', 'users', 'categories', 'projects', 'selectedResponsibleFilter', 'actingAsClient'));
     }
 
     public function getActivities($taskId)
@@ -272,7 +293,7 @@ class TaskController extends Controller
     public function create(Request $request)
     {
         $statuses = TaskStatus::getOptions();
-        $boards = TaskBoard::getOptions();
+        $boards = $this->boardsForCurrentUser();
         $defaultBoardId = null;
         $projectId = $request->input('project_id');
         $defaultStatusId = $request->integer('status_id') ?: 1;
@@ -281,10 +302,18 @@ class TaskController extends Controller
         if ($request->has('board_id'))
         {
             $defaultBoardId = $request->input('board_id');
+        } elseif (auth()->user()->actsAsClientOnTeam(auth()->user()->currentTeam))
+        {
+            $defaultBoardId = $boards->first()['id'] ?? null;
         } else
         {
             $defaultBoard = TaskBoard::getDefaultBoard();
             $defaultBoardId = $defaultBoard->id;
+        }
+
+        if (auth()->user()->actsAsClientOnTeam(auth()->user()->currentTeam))
+        {
+            abort_unless($defaultBoardId && $boards->contains(fn (array $board) => (int) $board['id'] === (int) $defaultBoardId), 403);
         }
 
         return view('task.form', compact('statuses', 'boards', 'defaultBoardId', 'projectId', 'defaultStatusId'));
@@ -307,12 +336,22 @@ class TaskController extends Controller
             'attachment' => 'nullable|file|image|max:10240',  // Max 10MB
         ]);
 
+        if ($request->filled('id'))
+        {
+            Task::query()->findOrFail($request->id);
+        }
+
         $boardId = $data['board_id'] ?? null;
         if (! $boardId)
         {
             // Get default board if none provided
             $board = TaskBoard::getDefaultBoard();
             $boardId = $board->id;
+        }
+
+        if (auth()->user()->actsAsClientOnTeam(auth()->user()->currentTeam))
+        {
+            abort_unless(Project::query()->where('board_id', $boardId)->exists(), 403);
         }
 
         if (! $request->filled('id'))
@@ -463,7 +502,7 @@ class TaskController extends Controller
     {
         $data = Task::findOrFail($id);
         $statuses = TaskStatus::getOptions();
-        $boards = TaskBoard::getOptions();
+        $boards = $this->boardsForCurrentUser();
         $defaultBoardId = $data->board_id;
 
         return view('task.form', compact('data', 'statuses', 'boards', 'defaultBoardId'));
@@ -768,5 +807,29 @@ class TaskController extends Controller
             'minutes' => $minutes,
             'formatted' => $hours > 0 ? "{$hours}h {$minutes}min" : ($minutes > 0 ? "{$minutes}min" : '0min'),
         ]);
+    }
+
+    /**
+     * @return \Illuminate\Support\Collection<int, array{id: int, name: string}>
+     */
+    private function boardsForCurrentUser()
+    {
+        $boards = TaskBoard::getOptions();
+        $user = auth()->user();
+
+        if (! $user?->actsAsClientOnTeam($user->currentTeam))
+        {
+            return $boards;
+        }
+
+        $allowedBoardIds = Project::query()
+            ->whereNotNull('board_id')
+            ->pluck('board_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        return $boards
+            ->filter(fn (array $board) => in_array((int) $board['id'], $allowedBoardIds, true))
+            ->values();
     }
 }
