@@ -117,10 +117,21 @@ class Notification extends Model
     {
         $userId ??= auth()->id();
 
-        return $query->whereHas('contact', function (Builder $contactQuery) use ($userId): void
+        $query->whereHas('contact', function (Builder $contactQuery) use ($userId): void
         {
             $contactQuery->where('user_id', $userId);
         });
+
+        $viewer = auth()->user();
+        if ($viewer && $viewer->actsAsClientOnTeam($viewer->currentTeam))
+        {
+            $query->whereDoesntHave('type', function (Builder $typeQuery): void
+            {
+                $typeQuery->where('name', 'Daily Performance Insight');
+            });
+        }
+
+        return $query;
     }
 
     /**

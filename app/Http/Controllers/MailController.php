@@ -33,6 +33,9 @@ class MailController extends Controller
 
     public function index(): View
     {
+        $user = auth()->user();
+        abort_if($user?->actsAsClientOnTeam($user->currentTeam), 403);
+
         $emails = $this->getEmailsFromDatabase();
 
         if ($emails->isEmpty() && class_exists(\Webklex\PHPIMAP\ClientManager::class))

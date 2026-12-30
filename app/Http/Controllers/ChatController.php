@@ -990,6 +990,9 @@ class ChatController extends Controller
 
     public function index(?array $sharedThread = null)
     {
+        $user = auth()->user();
+        abort_if($user?->actsAsClientOnTeam($user->currentTeam), 403);
+
         $viewAssistant = ! $sharedThread && request('view') === 'assistant';
         $assistantUserId = request()->integer('user_id', 0) ?: null;
         $index = $this->whatsAppConversationIndex(request(), withCrm: false);

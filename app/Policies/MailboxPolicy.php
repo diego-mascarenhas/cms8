@@ -13,12 +13,12 @@ class MailboxPolicy
 
     public function viewAny(User $user, Team $team): bool
     {
-        return $user->belongsToTeam($team);
+        return $user->belongsToTeam($team) && ! $user->actsAsClientOnTeam($team);
     }
 
     public function view(User $user, Mailbox $mailbox): bool
     {
-        if (! $this->sameTeam($user, $mailbox))
+        if (! $this->sameTeam($user, $mailbox) || $user->actsAsClientOnTeam($user->currentTeam))
         {
             return false;
         }
@@ -28,12 +28,12 @@ class MailboxPolicy
 
     public function create(User $user, Team $team): bool
     {
-        return $user->belongsToTeam($team);
+        return $user->belongsToTeam($team) && ! $user->actsAsClientOnTeam($team);
     }
 
     public function update(User $user, Mailbox $mailbox): bool
     {
-        if (! $this->sameTeam($user, $mailbox))
+        if (! $this->sameTeam($user, $mailbox) || $user->actsAsClientOnTeam($user->currentTeam))
         {
             return false;
         }

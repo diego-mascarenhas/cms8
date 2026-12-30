@@ -383,7 +383,7 @@
         <!--/ Notification -->
 
         <!-- Mail -->
-        @if(auth()->user()->currentTeam?->hasModule('mailbox'))
+        @if(auth()->user()->currentTeam?->hasModule('mailbox') && ! auth()->user()->actsAsClientOnTeam(auth()->user()->currentTeam))
             @livewire('mail-navbar-icon')
         @endif
         <!--/ Mail -->
@@ -406,7 +406,7 @@
         @endif
 
         <!-- Help Center -->
-		@if(auth()->user()->currentTeam && auth()->user()->currentTeam->hasModule('chat'))
+		@if(auth()->user()->currentTeam && auth()->user()->currentTeam->hasModule('chat') && ! auth()->user()->actsAsClientOnTeam(auth()->user()->currentTeam))
 			@livewire('help-center-icon')
 		@endif
         <!-- /Help Center -->

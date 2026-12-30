@@ -44,7 +44,7 @@ class GenerateDailyPerformanceInsightsCommand extends Command
                 {
                     continue;
                 }
-                if (! UserDailyPerformanceInsight::userEligibleForEvaluation($user))
+                if (! UserDailyPerformanceInsight::userEligibleForEvaluation($user, $team))
                 {
                     $skippedNonPrivileged++;
 

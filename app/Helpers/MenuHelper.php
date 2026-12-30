@@ -29,6 +29,15 @@ class MenuHelper
     ];
 
     /**
+     * Sidebar entries without a module key that a client membership may still see.
+     *
+     * @var list<string>
+     */
+    private const CLIENT_MEMBER_UNSCOPED_SLUGS = [
+        'dashboard',
+    ];
+
+    /**
      * @return list<string>
      */
     public static function clientMemberModuleKeys(): array
@@ -118,6 +127,17 @@ class MenuHelper
 
             $moduleKey = $menuItem['module_key'] ?? null;
 
+            if ($user->actsAsClientOnTeam($team) && ! self::clientMaySeeMenuItem($menuItem))
+            {
+                continue;
+            }
+
+            if (($menuItem['slug'] ?? '') === 'assistant-capability-request.index'
+                && ! $user->hasAnyRole(['admin', 'root']))
+            {
+                continue;
+            }
+
             if (($menuItem['strict_permission'] ?? false) || ! $user->hasRole('admin'))
             {
                 if (isset($menuItem['permission']) && ! $user->can($menuItem['permission']))
@@ -146,6 +166,21 @@ class MenuHelper
         $menuConfig['menu'] = array_values($filteredMenu);
 
         return $menuConfig;
+    }
+
+    /**
+     * @param  array<string, mixed>  $menuItem
+     */
+    private static function clientMaySeeMenuItem(array $menuItem): bool
+    {
+        $moduleKey = $menuItem['module_key'] ?? null;
+
+        if (is_string($moduleKey) && $moduleKey !== '')
+        {
+            return in_array($moduleKey, self::CLIENT_MEMBER_MODULES, true);
+        }
+
+        return in_array($menuItem['slug'] ?? '', self::CLIENT_MEMBER_UNSCOPED_SLUGS, true);
     }
 
     public static function userCanSeeModuleMenuItem(User $user, ?Team $team, string $moduleKey): bool

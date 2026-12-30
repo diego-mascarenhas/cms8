@@ -24,7 +24,7 @@ class UserDailyPerformanceInsightNotificationService
         }
 
         $recipient = $insight->user ?? User::query()->find($insight->user_id);
-        if (! $recipient)
+        if (! $recipient || $recipient->actsAsClientOnTeam($team))
         {
             return null;
         }

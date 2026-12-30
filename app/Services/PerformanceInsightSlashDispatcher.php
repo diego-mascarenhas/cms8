@@ -129,18 +129,18 @@ class PerformanceInsightSlashDispatcher
             ];
         }
 
-        if (! UserDailyPerformanceInsight::userEligibleForEvaluation($contextUser))
-        {
-            return [
-                'whatsapp_reply' => (string) __('app.assistant_slash_performance_insight_forbidden'),
-            ];
-        }
-
         $team = Team::withoutGlobalScopes()->find($assistantTeamId);
         if (! $team || ! $contextUser->belongsToTeam($team))
         {
             return [
                 'whatsapp_reply' => __('No team context.'),
+            ];
+        }
+
+        if (! UserDailyPerformanceInsight::userEligibleForEvaluation($contextUser, $team))
+        {
+            return [
+                'whatsapp_reply' => (string) __('app.assistant_slash_performance_insight_forbidden'),
             ];
         }
 
@@ -218,7 +218,7 @@ class PerformanceInsightSlashDispatcher
      */
     public function generate(User $user, Team $team, bool $force = false, ?string $dateString = null): array
     {
-        if (! UserDailyPerformanceInsight::userEligibleForEvaluation($user))
+        if (! UserDailyPerformanceInsight::userEligibleForEvaluation($user, $team))
         {
             return [
                 'success' => false,

@@ -712,7 +712,7 @@ class DemoDashboardRichDataSeeder extends Seeder
 
     private function ensureAdminTodayInsight(Team $team, ?User $admin): void
     {
-        if ($admin === null || ! UserDailyPerformanceInsight::userEligibleForEvaluation($admin))
+        if ($admin === null || ! UserDailyPerformanceInsight::userEligibleForEvaluation($admin, $team))
         {
             return;
         }
