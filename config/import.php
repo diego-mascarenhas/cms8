@@ -8,7 +8,8 @@ return [
     |--------------------------------------------------------------------------
     |
     | Dedicated source_provider for invoices and companies written by the
-    | HTTPS importer. Team and provider always come from the import credential.
+    | HTTPS importer. Team comes from the import credential or team token.
+    | Import credentials carry their own source_provider. Team tokens use this default.
     |
     */
 

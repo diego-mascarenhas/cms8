@@ -615,6 +615,10 @@ class ChatController extends Controller
         $query = $this->conversationQueryForTeam();
         $inboundPolicy = app(TeamInboundAssistantPolicy::class);
         $usersByDigits = $this->usersByChatDigits(array_column($index, 'digits'));
+        $crmContactsByPhone = app(UserResolverService::class)->findContactsInTeamByPhones(
+            (int) $team->id,
+            array_map(strval(...), array_column($index, 'digits')),
+        );
 
         $contacts = collect();
         $local = array_filter($index, fn (array $row): bool => ! isset($row['shared_id']));
@@ -683,7 +687,13 @@ class ChatController extends Controller
 
             $assistantState = $inboundPolicy->presentWhatsAppAssistantState(
                 $team,
-                $inboundPolicy->autoReplyPreferencesAllow($team, $userData instanceof User ? $userData : null, (int) $team->id, $entry['digits']),
+                $inboundPolicy->autoReplyPreferencesAllow(
+                    $team,
+                    $userData instanceof User ? $userData : null,
+                    (int) $team->id,
+                    $entry['digits'],
+                    $crmContactsByPhone[(string) $entry['digits']] ?? collect(),
+                ),
                 $crmProfile !== null,
             );
             $contact->assistant_toggle_available = $assistantState['assistant_toggle_available'];
@@ -990,6 +1000,9 @@ class ChatController extends Controller
 
     public function index(?array $sharedThread = null)
     {
+        $user = auth()->user();
+        abort_if($user?->actsAsClientOnTeam($user->currentTeam), 403);
+
         $viewAssistant = ! $sharedThread && request('view') === 'assistant';
         $assistantUserId = request()->integer('user_id', 0) ?: null;
         $index = $this->whatsAppConversationIndex(request(), withCrm: false);

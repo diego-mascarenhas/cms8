@@ -19,6 +19,28 @@ use Illuminate\Support\Facades\Schema;
 
 class NotificationController extends Controller
 {
+    public function __construct()
+    {
+        $this->middleware(function ($request, $next)
+        {
+            $user = $request->user();
+            $staffOnly = ! in_array($request->route()?->getName(), [
+                'notification.show',
+                'notification.mark-as-read',
+                'notification.mark-as-unread',
+                'notification.dismiss',
+                'notification.mark-all-as-read',
+            ], true);
+
+            if ($staffOnly && $user?->actsAsClientOnTeam($user->currentTeam))
+            {
+                abort(403);
+            }
+
+            return $next($request);
+        });
+    }
+
     /**
      * Display a listing of notifications
      */
@@ -79,6 +101,13 @@ class NotificationController extends Controller
     public function show(Notification $notification)
     {
         $notification->load(['contact', 'type', 'user', 'team']);
+
+        $user = auth()->user();
+        if ($user?->actsAsClientOnTeam($user->currentTeam))
+        {
+            abort_unless($this->userIsNotificationRecipient($notification), 403);
+            abort_if($notification->isDailyPerformanceInsight(), 403);
+        }
 
         if ($this->userIsNotificationRecipient($notification) && ! $notification->is_read)
         {
@@ -425,6 +454,12 @@ class NotificationController extends Controller
     private function authorizeNotificationRecipient(Notification $notification): void
     {
         if (! $this->userIsNotificationRecipient($notification))
+        {
+            abort(403);
+        }
+
+        $user = auth()->user();
+        if ($user?->actsAsClientOnTeam($user->currentTeam) && $notification->isDailyPerformanceInsight())
         {
             abort(403);
         }

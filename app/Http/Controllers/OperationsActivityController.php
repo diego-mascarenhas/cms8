@@ -11,8 +11,10 @@ class OperationsActivityController extends Controller
 {
     public function __invoke(OperationsActivityDataTable $dataTable, OperationsActivityFeed $feed): View|JsonResponse
     {
-        $team = auth()->user()?->currentTeam;
+        $user = auth()->user();
+        $team = $user?->currentTeam;
         abort_unless($team !== null, 403);
+        abort_if($user->actsAsClientOnTeam($team), 403);
 
         $data = [];
         if (! request()->ajax())

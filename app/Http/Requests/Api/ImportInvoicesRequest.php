@@ -2,14 +2,17 @@
 
 namespace App\Http\Requests\Api;
 
-use App\Models\ImportCredential;
+use App\Models\Team;
 use Illuminate\Foundation\Http\FormRequest;
 
 class ImportInvoicesRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->attributes->get('import_credential') instanceof ImportCredential;
+        $team = $this->attributes->get('team');
+        $sourceProvider = $this->attributes->get('source_provider');
+
+        return $team instanceof Team && is_string($sourceProvider) && $sourceProvider !== '';
     }
 
     /**

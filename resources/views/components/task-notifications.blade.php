@@ -162,13 +162,15 @@
             </ul>
         </li>
         @php
+            $actingAsClient = auth()->user()?->actsAsClientOnTeam(auth()->user()->currentTeam);
+            $showNotificationListLink = Route::has('notification-list') && ! $actingAsClient;
             $showTasksFooterLink = Route::has('task.index')
                 && auth()->user()->currentTeam?->hasModule('tasks');
         @endphp
-        @if(Route::has('notification-list') || $showTasksFooterLink)
+        @if($showNotificationListLink || $showTasksFooterLink)
             <li class="dropdown-menu-footer border-top">
                 <div class="d-flex justify-content-center p-2 dropdown-notifications-footer-links">
-                    @if(Route::has('notification-list'))
+                    @if($showNotificationListLink)
                         <a href="{{ route('notification-list') }}" class="dropdown-item d-flex justify-content-center align-items-center px-2">
                             <i class="ti ti-speakerphone me-2 flex-shrink-0"></i>
                             <span class="text-truncate">{{ __('app.navbar_notifications_view_all') }}</span>

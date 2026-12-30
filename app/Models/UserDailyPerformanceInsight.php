@@ -38,9 +38,21 @@ class UserDailyPerformanceInsight extends Model
         return $this->belongsTo(User::class);
     }
 
-    public static function userEligibleForEvaluation(User $user): bool
+    public static function userEligibleForEvaluation(User $user, ?Team $team = null): bool
     {
-        return $user->hasRole('admin');
+        $team ??= $user->currentTeam;
+
+        if (! $team instanceof Team)
+        {
+            return $user->hasGlobalRole('admin');
+        }
+
+        if ($user->actsAsClientOnTeam($team))
+        {
+            return false;
+        }
+
+        return $user->hasGlobalRole('admin');
     }
 
     protected function focus(): Attribute

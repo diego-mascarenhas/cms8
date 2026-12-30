@@ -61,7 +61,7 @@ class DemoPerformanceInsightsSeeder extends Seeder
 
         foreach ($team->allUsers()->unique('id') as $user)
         {
-            if (! UserDailyPerformanceInsight::userEligibleForEvaluation($user))
+            if (! UserDailyPerformanceInsight::userEligibleForEvaluation($user, $team))
             {
                 continue;
             }
