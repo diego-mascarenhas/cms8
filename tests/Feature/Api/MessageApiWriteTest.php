@@ -571,6 +571,107 @@ class MessageApiWriteTest extends TestCase
             ->assertJsonPath('data.0.scheduled_for', $when->toIso8601String());
     }
 
+    public function test_delivery_search_matches_partial_surname_name_and_email_with_status_filter(): void
+    {
+        [$user, $team, $token] = $this->adminWithToken();
+        $message = Message::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => 'Delivery search',
+            'text' => 'Subject line here',
+            'type_id' => 1,
+            'status_id' => 1,
+        ]);
+
+        foreach ([
+            ['Laura', 'García', 'recipient@example.test', now()->subHour()],
+            ['Ana', 'García', 'pending@example.test', null],
+            ['Luis', 'Santos', 'other@example.test', now()->subHour()],
+        ] as [$name, $surname, $email, $sentAt])
+        {
+            $contact = Contact::factory()->create([
+                'team_id' => $team->id,
+                'creator_id' => $user->id,
+                'responsible_id' => $user->id,
+                'name' => $name,
+                'surname' => $surname,
+                'email' => $email,
+            ]);
+            MessageDelivery::query()->create([
+                'team_id' => $team->id,
+                'message_id' => $message->id,
+                'contact_id' => $contact->id,
+                'status_id' => 1,
+                'sent_at' => $sentAt,
+            ]);
+        }
+
+        foreach (['aRCi', 'Laur', 'recipient@'] as $search)
+        {
+            $this->withHeader('Authorization', 'Bearer '.$token)
+                ->getJson('/api/message/'.$message->id.'/deliveries?status=sent&search='.$search)
+                ->assertOk()
+                ->assertJsonPath('pagination.total', 1)
+                ->assertJsonPath('data.0.contact_email', 'recipient@example.test');
+        }
+    }
+
+    public function test_delivery_order_prioritizes_scheduled_pending_sends_before_pagination(): void
+    {
+        [$user, $team, $token] = $this->adminWithToken();
+        $this->freezeTime();
+        $message = Message::withoutGlobalScopes()->create([
+            'team_id' => $team->id,
+            'name' => 'Delivery order',
+            'text' => 'Subject line here',
+            'type_id' => 1,
+            'status_id' => 1,
+        ]);
+        $due = now()->subMinute();
+        $later = now()->addHour();
+        $past = now()->subDay();
+        $ids = [];
+        foreach ([
+            'later' => ['scheduled_for' => $later],
+            'due' => ['scheduled_for' => $due],
+            'tied' => ['scheduled_for' => $later],
+            'unscheduled' => ['scheduled_for' => null],
+            'sent' => ['scheduled_for' => $past, 'sent_at' => $past],
+            'delivered' => ['scheduled_for' => $past, 'delivered_at' => $past],
+            'processing' => ['scheduled_for' => $past, 'status_id' => 2],
+            'sending' => ['scheduled_for' => $past, 'status_id' => 3],
+            'failed' => ['scheduled_for' => $past, 'status_id' => 4, 'bounce_type' => 'soft'],
+            'missing' => ['scheduled_for' => $past],
+        ] as $key => $attributes)
+        {
+            $contact = Contact::factory()->create([
+                'team_id' => $team->id,
+                'creator_id' => $user->id,
+                'responsible_id' => $user->id,
+                'email' => $key === 'missing' ? null : $key.'@example.test',
+            ]);
+            $ids[$key] = MessageDelivery::query()->create($attributes + [
+                'team_id' => $team->id,
+                'message_id' => $message->id,
+                'contact_id' => $contact->id,
+                'status_id' => 1,
+            ])->id;
+        }
+
+        $url = '/api/message/'.$message->id.'/deliveries?per_page=2';
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson($url)
+            ->assertOk()
+            ->assertJsonPath('pagination.total', count($ids))
+            ->assertJsonPath('data.0.id', $ids['due'])
+            ->assertJsonPath('data.1.id', $ids['later']);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson($url.'&page=2')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $ids['tied'])
+            ->assertJsonPath('data.1.id', $ids['unscheduled']);
+    }
+
     public function test_delivery_log_reads_mailbaby_by_id_or_recipient(): void
     {
         [$user, $team, $token] = $this->adminWithToken();
