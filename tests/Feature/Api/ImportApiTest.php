@@ -104,7 +104,7 @@ class ImportApiTest extends TestCase
         ])->assertUnauthorized();
     }
 
-    public function test_team_api_token_cannot_call_import_endpoints(): void
+    public function test_team_api_token_can_import_companies_and_invoices(): void
     {
         $user = User::factory()->withPersonalTeam()->create();
         $team = $user->ownedTeams()->firstOrFail();
@@ -112,9 +112,72 @@ class ImportApiTest extends TestCase
 
         $this->withHeader('Authorization', 'Bearer '.$token)
             ->postJson('/api/import/enterprises', [
+                'records' => [$this->companyPayload(['team_id' => $team->id + 99])],
+            ])
+            ->assertOk()
+            ->assertJsonPath('created', 1);
+
+        $enterprise = Enterprise::withoutGlobalScopes()
+            ->where('source_reference_id', 'co-100')
+            ->first();
+
+        $this->assertNotNull($enterprise);
+        $this->assertSame($team->id, $enterprise->team_id);
+        $this->assertSame(InvoiceSourceProvider::IdoneoImport->value, $enterprise->source_provider);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/import/invoices', [
+                'records' => [$this->invoicePayload()],
+            ])
+            ->assertOk()
+            ->assertJsonPath('created', 1);
+
+        $invoice = Invoice::withoutGlobalScopes()
+            ->where('team_id', $team->id)
+            ->where('source_reference_id', 'inv-900')
+            ->first();
+
+        $this->assertNotNull($invoice);
+        $this->assertSame(InvoiceSourceProvider::IdoneoImport->value, $invoice->source_provider);
+        $this->assertSame($enterprise->id, $invoice->enterprise_id);
+    }
+
+    public function test_revoked_team_api_token_cannot_import(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create();
+        $team = $user->ownedTeams()->firstOrFail();
+        $created = $team->createApiToken('communications', '*');
+
+        $this->assertTrue($team->revokeApiTokenById($created['token']['id']));
+
+        $this->withHeader('Authorization', 'Bearer '.$created['plain'])
+            ->postJson('/api/import/enterprises', [
                 'records' => [$this->companyPayload()],
             ])
             ->assertUnauthorized();
+    }
+
+    public function test_team_api_token_import_stays_on_token_team(): void
+    {
+        $userA = User::factory()->withPersonalTeam()->create();
+        $teamA = $userA->ownedTeams()->firstOrFail();
+        $tokenA = $teamA->createApiToken('communications', '*')['plain'];
+
+        $userB = User::factory()->withPersonalTeam()->create();
+        $teamB = $userB->ownedTeams()->firstOrFail();
+        $tokenB = $teamB->createApiToken('communications', '*')['plain'];
+
+        $this->withHeader('Authorization', 'Bearer '.$tokenA)
+            ->postJson('/api/import/enterprises', ['records' => [$this->companyPayload()]])
+            ->assertOk();
+
+        $this->withHeader('Authorization', 'Bearer '.$tokenB)
+            ->postJson('/api/import/invoices', ['records' => [$this->invoicePayload()]])
+            ->assertOk()
+            ->assertJsonPath('failed', 1);
+
+        $this->assertSame(0, Invoice::withoutGlobalScopes()->where('team_id', $teamB->id)->count());
+        $this->assertSame(1, Enterprise::withoutGlobalScopes()->where('team_id', $teamA->id)->count());
     }
 
     public function test_sanctum_token_cannot_call_import_endpoints(): void

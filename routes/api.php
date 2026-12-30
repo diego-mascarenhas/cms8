@@ -84,6 +84,7 @@ use App\Http\Controllers\Api\TeamAssistantController;
 use App\Http\Controllers\Api\TeamContactController;
 use App\Http\Controllers\Api\TeamController;
 use App\Http\Controllers\Api\TeamEnterpriseController;
+use App\Http\Controllers\Api\TeamInvoiceController;
 use App\Http\Controllers\Api\TeamOrderController;
 use App\Http\Controllers\Api\TeamPaymentController;
 use App\Http\Controllers\Api\TeamPostController;
@@ -201,7 +202,7 @@ Route::prefix('projects/funnel')->group(function ()
     });
 });
 
-// External importer: dedicated credential, team and source_provider come from the token.
+// External importer: import credential or team token. Team and source_provider come from the token.
 Route::middleware(['import.credential', 'throttle:import'])->prefix('import')->group(function ()
 {
     Route::post('enterprises', [ImportEnterpriseController::class, 'store'])->name('api.import.enterprises');
@@ -1157,6 +1158,10 @@ Route::middleware('team.token')->prefix('team')->group(function ()
 
     // Team enterprises
     Route::resource('enterprises', TeamEnterpriseController::class);
+
+    // Team invoices
+    Route::get('invoices', [TeamInvoiceController::class, 'index'])->name('api.team.invoices.index');
+    Route::get('invoices/{id}', [TeamInvoiceController::class, 'show'])->whereNumber('id')->name('api.team.invoices.show');
 
     // Team payments
     Route::resource('payments', TeamPaymentController::class)->names([

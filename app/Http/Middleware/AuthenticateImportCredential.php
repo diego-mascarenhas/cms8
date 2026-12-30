@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Enums\InvoiceSourceProvider;
 use App\Models\ImportCredential;
 use App\Models\Team;
 use App\Services\Import\ImportCredentialService;
@@ -18,27 +19,45 @@ class AuthenticateImportCredential implements AuthenticatesRequests
 
     public function handle(Request $request, Closure $next): Response
     {
-        $credential = $this->credentials->findActiveByPlainToken($request->bearerToken());
+        $plainToken = $request->bearerToken();
+        $credential = $this->credentials->findActiveByPlainToken($plainToken);
 
-        if (! $credential instanceof ImportCredential)
+        if ($credential instanceof ImportCredential)
         {
-            return response()->json(['message' => 'Unauthenticated.'], 401);
+            $team = $credential->team;
+            if (! $team instanceof Team)
+            {
+                return response()->json(['message' => 'Unauthenticated.'], 401);
+            }
+
+            $this->credentials->touch($credential);
+            $this->authorizeImport($request, $team, (string) $credential->source_provider, $credential);
+
+            return $next($request);
         }
 
-        $team = $credential->team;
+        $team = Team::findByPlainApiToken($plainToken);
         if (! $team instanceof Team)
         {
             return response()->json(['message' => 'Unauthenticated.'], 401);
         }
 
-        $this->credentials->touch($credential);
-
-        $request->attributes->set('import_credential', $credential);
-        $request->attributes->set('team', $team);
-        $request->attributes->set('team_id', $team->id);
-        $request->attributes->set('source_provider', $credential->source_provider);
-        $request->merge(['team_id' => $team->id]);
+        $sourceProvider = (string) config('import.source_provider', InvoiceSourceProvider::IdoneoImport->value);
+        $this->authorizeImport($request, $team, $sourceProvider);
 
         return $next($request);
+    }
+
+    private function authorizeImport(Request $request, Team $team, string $sourceProvider, ?ImportCredential $credential = null): void
+    {
+        if ($credential instanceof ImportCredential)
+        {
+            $request->attributes->set('import_credential', $credential);
+        }
+
+        $request->attributes->set('team', $team);
+        $request->attributes->set('team_id', $team->id);
+        $request->attributes->set('source_provider', $sourceProvider);
+        $request->merge(['team_id' => $team->id]);
     }
 }
