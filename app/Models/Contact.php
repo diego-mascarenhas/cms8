@@ -42,6 +42,8 @@ class Contact extends Model implements HasMedia
         'email',
         'phone',
         'source_id',
+        'source_provider',
+        'source_reference_id',
         'birthday',
         'profile',
         'country',

@@ -135,7 +135,7 @@ class NotificationInboxController extends Controller
         return [
             'id' => $notification->id,
             'subject' => $notification->subject,
-            'message' => strip_tags((string) $notification->message),
+            'message' => $notification->plain_message,
             'is_read' => (bool) $notification->is_read,
             'read_at' => $notification->read_at?->toIso8601String(),
             'created_at' => $notification->created_at?->toIso8601String(),

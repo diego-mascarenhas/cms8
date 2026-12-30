@@ -84,7 +84,7 @@
             <h2>{{ $notification->subject }}</h2>
 
             <div class="message-content">
-                {!! nl2br(e($notification->message)) !!}
+                {!! $notification->formatted_message !!}
             </div>
 
             @if($notification->type && $notification->reference)

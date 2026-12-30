@@ -254,6 +254,44 @@ class ImportApiTest extends TestCase
         ]);
     }
 
+    public function test_company_import_keeps_fiscal_fields_when_only_billing_name_is_sent(): void
+    {
+        [$team, $token] = $this->teamWithImportToken();
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/import/enterprises', [
+                'records' => [$this->companyPayload(['tax_status_type_id' => 2])],
+            ])
+            ->assertOk()
+            ->assertJsonPath('created', 1);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/import/enterprises', [
+                'records' => [[
+                    'source_reference_id' => 'co-100',
+                    'name' => 'Acme SA',
+                    'type_id' => 1,
+                    'status_id' => 2,
+                    'billing_name' => 'Acme Billing',
+                ]],
+            ])
+            ->assertOk()
+            ->assertJsonPath('updated', 1)
+            ->assertJsonPath('failed', 0);
+
+        $enterprise = Enterprise::withoutGlobalScopes()
+            ->where('team_id', $team->id)
+            ->where('source_reference_id', 'co-100')
+            ->firstOrFail();
+
+        $this->assertDatabaseHas('enterprise_billing_addresses', [
+            'enterprise_id' => $enterprise->id,
+            'name' => 'Acme Billing',
+            'identification_number' => '30-11111111-1',
+            'tax_status_type_id' => 2,
+        ]);
+    }
+
     public function test_company_import_ignores_team_and_provider_from_the_body(): void
     {
         [$team, $token] = $this->teamWithImportToken();

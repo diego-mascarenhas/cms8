@@ -179,9 +179,7 @@ class EnterpriseImportService
 
         $attributes = [
             'enterprise_id' => $enterprise->id,
-            'name' => $payload['billing_name'] ?? $enterprise->name,
-            'identification_number' => $payload['identification_number'] ?? null,
-            'tax_status_type_id' => $payload['tax_status_type_id'] ?? 1,
+            'name' => $payload['billing_name'] ?? ($address?->name ?: $enterprise->name),
             'address' => $payload['address'] ?? $enterprise->address,
             'postal_code' => $payload['postal_code'] ?? $enterprise->postal_code,
             'locality' => $payload['locality'] ?? $enterprise->locality,
@@ -189,6 +187,22 @@ class EnterpriseImportService
             'country' => $payload['country'] ?? $enterprise->country,
             'status' => 1,
         ];
+
+        if (array_key_exists('identification_number', $payload))
+        {
+            $attributes['identification_number'] = $payload['identification_number'];
+        } elseif ($address === null)
+        {
+            $attributes['identification_number'] = null;
+        }
+
+        if (array_key_exists('tax_status_type_id', $payload))
+        {
+            $attributes['tax_status_type_id'] = $payload['tax_status_type_id'];
+        } elseif ($address === null)
+        {
+            $attributes['tax_status_type_id'] = 1;
+        }
 
         if ($address === null)
         {

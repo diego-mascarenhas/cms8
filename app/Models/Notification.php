@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\NotificationMessageText;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -209,11 +210,19 @@ class Notification extends Model
     }
 
     /**
+     * Readable notification body, converting imported JSON payloads to labeled text.
+     */
+    public function getPlainMessageAttribute(): string
+    {
+        return NotificationMessageText::plain($this->message);
+    }
+
+    /**
      * Plain-text notification body with line breaks for HTML display.
      */
     public function getFormattedMessageAttribute(): string
     {
-        $message = trim(strip_tags((string) $this->message));
+        $message = $this->plain_message;
 
         if ($message === '')
         {
