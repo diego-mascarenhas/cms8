@@ -14,6 +14,7 @@ use App\Support\SearchNormalizer;
 use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\JoinClause;
 
 class CampaignMessageApiService
 {
@@ -48,15 +49,29 @@ class CampaignMessageApiService
         {
             $query->whereHas('contact', function (Builder $contactQuery) use ($search): void
             {
-                SearchNormalizer::applyColumnsNavbarConditions($contactQuery, ['name', 'email'], $search);
+                SearchNormalizer::applyColumnsNavbarConditions($contactQuery, ['name', 'surname', 'email'], $search);
             });
         }
 
         $this->applyDeliveryStatusFilter($query, $status);
 
+        $scheduledRecipients = Contact::query()->select('id')->withMailableEmail();
         $paginator = $query
-            ->orderByDesc('created_at')
-            ->paginate($perPage, ['*'], 'page', $page);
+            ->leftJoinSub($scheduledRecipients, 'scheduled_recipient', function (JoinClause $join): void
+            {
+                $join->on('scheduled_recipient.id', '=', 'message_deliveries.contact_id')
+                    ->where('message_deliveries.status_id', 1)
+                    ->whereNotNull('scheduled_for')
+                    ->whereNull('sent_at')
+                    ->whereNull('delivered_at')
+                    ->whereNull('opened_at')
+                    ->whereNull('clicked_at');
+            })
+            ->orderByRaw('scheduled_recipient.id IS NULL')
+            ->orderByRaw('CASE WHEN scheduled_recipient.id IS NOT NULL THEN scheduled_for END')
+            ->orderByRaw('CASE WHEN scheduled_recipient.id IS NULL THEN created_at END DESC')
+            ->orderBy('message_deliveries.id')
+            ->paginate($perPage, ['message_deliveries.*'], 'page', $page);
 
         $paginator->setCollection(
             $paginator->getCollection()->map(fn (MessageDelivery $delivery): array => $this->formatDelivery($delivery)),
