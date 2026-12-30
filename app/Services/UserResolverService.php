@@ -147,29 +147,108 @@ class UserResolverService
             return collect();
         }
 
-        $phoneNormalizedSql = "REPLACE(REPLACE(REPLACE(CONCAT(phone, ''), ' ', ''), '+', ''), '-', '')";
+        return $this->findContactsInTeamByPhones($teamId, [$phone])[$cleanNumber] ?? collect();
+    }
 
-        return Contact::withoutGlobalScopes()
-            ->where('team_id', $teamId)
-            ->where(function ($query) use ($cleanNumber, $phoneNormalizedSql)
+    /**
+     * @param  list<string>  $phones
+     * @return array<string, Collection<int, Contact>>
+     */
+    public function findContactsInTeamByPhones(int $teamId, array $phones): array
+    {
+        $cleanNumbers = [];
+        foreach ($phones as $phone)
+        {
+            $cleanNumber = preg_replace('/[^0-9]/', '', (string) $phone);
+            if ($cleanNumber !== '')
             {
-                $query->whereHas('sources', function ($q) use ($cleanNumber)
-                {
-                    $q->where('source_id', 2)->where('value', $cleanNumber);
-                })
-                    ->orWhereRaw("{$phoneNormalizedSql} = ?", [$cleanNumber]);
+                $cleanNumbers[$cleanNumber] = $cleanNumber;
+            }
+        }
+        $cleanNumbers = array_values($cleanNumbers);
+        if ($cleanNumbers === [])
+        {
+            return [];
+        }
 
-                if (strlen($cleanNumber) >= 11 && str_starts_with($cleanNumber, '34'))
+        $phoneVariants = [];
+        foreach ($cleanNumbers as $cleanNumber)
+        {
+            foreach ($this->phoneLookupVariants($cleanNumber) as $variant)
+            {
+                $phoneVariants[$variant] = $variant;
+            }
+        }
+        $phoneVariants = array_values($phoneVariants);
+
+        $phoneNormalizedSql = "REPLACE(REPLACE(REPLACE(CONCAT(phone, ''), ' ', ''), '+', ''), '-', '')";
+        $placeholders = implode(',', array_fill(0, count($phoneVariants), '?'));
+
+        $contacts = Contact::withoutGlobalScopes()
+            ->with('sources')
+            ->where('team_id', $teamId)
+            ->where(function ($query) use ($cleanNumbers, $phoneNormalizedSql, $phoneVariants, $placeholders)
+            {
+                $query->whereHas('sources', function ($q) use ($cleanNumbers)
                 {
-                    $query->orWhereRaw("{$phoneNormalizedSql} = ?", [substr($cleanNumber, -9)]);
-                }
-                if (strlen($cleanNumber) === 9)
-                {
-                    $query->orWhereRaw("{$phoneNormalizedSql} = ?", ['34'.$cleanNumber]);
-                }
+                    $q->where('source_id', 2)->whereIn('value', $cleanNumbers);
+                })->orWhereRaw("{$phoneNormalizedSql} IN ({$placeholders})", $phoneVariants);
             })
             ->orderBy('id')
             ->get();
+
+        $resolved = [];
+        foreach ($cleanNumbers as $cleanNumber)
+        {
+            $resolved[$cleanNumber] = $contacts
+                ->filter(fn (Contact $contact): bool => $this->contactMatchesTeamPhone($contact, $cleanNumber))
+                ->values();
+        }
+
+        return $resolved;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function phoneLookupVariants(string $cleanNumber): array
+    {
+        $variants = [$cleanNumber];
+
+        if (strlen($cleanNumber) >= 11 && str_starts_with($cleanNumber, '34'))
+        {
+            $variants[] = substr($cleanNumber, -9);
+        }
+        if (strlen($cleanNumber) === 9)
+        {
+            $variants[] = '34'.$cleanNumber;
+        }
+
+        return $variants;
+    }
+
+    private function contactMatchesTeamPhone(Contact $contact, string $cleanNumber): bool
+    {
+        foreach ($contact->sources as $source)
+        {
+            if ((int) $source->id === 2 && (string) $source->pivot->value === $cleanNumber)
+            {
+                return true;
+            }
+        }
+
+        $normalizedPhone = preg_replace('/[^0-9]/', '', (string) $contact->phone) ?? '';
+        if ($normalizedPhone === $cleanNumber)
+        {
+            return true;
+        }
+
+        if (strlen($cleanNumber) >= 11 && str_starts_with($cleanNumber, '34') && $normalizedPhone === substr($cleanNumber, -9))
+        {
+            return true;
+        }
+
+        return strlen($cleanNumber) === 9 && $normalizedPhone === '34'.$cleanNumber;
     }
 
     /**

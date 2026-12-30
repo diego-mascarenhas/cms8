@@ -2,9 +2,11 @@
 
 namespace App\Services;
 
+use App\Models\Contact;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Billing\AssistantSubscriptionService;
+use Illuminate\Support\Collection;
 
 /**
  * Inbound WhatsApp assistant rules.
@@ -71,7 +73,7 @@ class TeamInboundAssistantPolicy
      * Everything the team chose (blacklist, master switch, per-contact opt-out) without the billing
      * gate, so the UI can show the configured state while the plan is dormant.
      */
-    public function autoReplyPreferencesAllow(Team $team, ?User $inboundSender = null, ?int $membershipTeamId = null, ?string $inboundSenderPhone = null): bool
+    public function autoReplyPreferencesAllow(Team $team, ?User $inboundSender = null, ?int $membershipTeamId = null, ?string $inboundSenderPhone = null, ?Collection $contactsForPhone = null): bool
     {
         if ($this->isBlacklistedWhatsAppPhone($team, $inboundSenderPhone))
         {
@@ -79,7 +81,7 @@ class TeamInboundAssistantPolicy
         }
 
         // Inbox "Sin asistente" always wins. An admin answers that chat by hand.
-        if ($inboundSenderPhone !== null && ! $this->contactAllowsAutoReply((int) $team->id, $inboundSenderPhone))
+        if ($inboundSenderPhone !== null && ! $this->resolvedContactsAllowAutoReply((int) $team->id, $inboundSenderPhone, $contactsForPhone))
         {
             return false;
         }
@@ -103,7 +105,7 @@ class TeamInboundAssistantPolicy
         }
 
         if ($siteAssistant->isSilentDefault($team)
-                && ! $this->contactHasPinnedInboundPrompt((int) $team->id, $inboundSenderPhone))
+                && ! $this->resolvedContactsHavePinnedInboundPrompt((int) $team->id, $inboundSenderPhone, $contactsForPhone))
         {
             return false;
         }
@@ -179,12 +181,33 @@ class TeamInboundAssistantPolicy
 
         $contacts = app(UserResolverService::class)->findContactsInTeamByPhone($teamId, $digits);
 
+        return $this->contactsAllowAutoReply($contacts);
+    }
+
+    /**
+     * @param  Collection<int, Contact>  $contacts
+     */
+    private function contactsAllowAutoReply(Collection $contacts): bool
+    {
         if ($contacts->isEmpty())
         {
             return true;
         }
 
         return $contacts->every(fn ($contact) => $contact->allowsInboundChatAssistant());
+    }
+
+    /**
+     * @param  Collection<int, Contact>|null  $contactsForPhone
+     */
+    private function resolvedContactsAllowAutoReply(int $teamId, string $phone, ?Collection $contactsForPhone): bool
+    {
+        if ($contactsForPhone !== null)
+        {
+            return $this->contactsAllowAutoReply($contactsForPhone);
+        }
+
+        return $this->contactAllowsAutoReply($teamId, $phone);
     }
 
     /**
@@ -202,6 +225,21 @@ class TeamInboundAssistantPolicy
         $contact = app(UserResolverService::class)->findContactInTeamByPhone($teamId, $digits);
 
         return $contact !== null && $contact->inboundChatAssistantPromptKey() !== null;
+    }
+
+    /**
+     * @param  Collection<int, Contact>|null  $contactsForPhone
+     */
+    private function resolvedContactsHavePinnedInboundPrompt(int $teamId, ?string $phone, ?Collection $contactsForPhone): bool
+    {
+        if ($contactsForPhone !== null)
+        {
+            $contact = $contactsForPhone->first();
+
+            return $contact !== null && $contact->inboundChatAssistantPromptKey() !== null;
+        }
+
+        return $this->contactHasPinnedInboundPrompt($teamId, $phone);
     }
 
     public function isBlacklistedWhatsAppPhone(Team $team, ?string $phone): bool
