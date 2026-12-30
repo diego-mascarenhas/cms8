@@ -4,6 +4,7 @@ namespace App\Policies;
 
 use App\Models\Invoice;
 use App\Models\User;
+use App\Services\Finance\InvoiceSummaryService;
 use Illuminate\Database\Eloquent\Builder;
 
 class InvoicePolicy
@@ -32,7 +33,11 @@ class InvoicePolicy
      */
     public function viewAny(User $user): bool
     {
-        // Staff billing list only. Clients still use view() for their enterprise invoices.
+        if ($user->actsAsClientOnTeam($user->currentTeam))
+        {
+            return true;
+        }
+
         return $user->canAccessBilling();
     }
 
@@ -48,6 +53,11 @@ class InvoicePolicy
 
         if ($user->actsAsClientOnTeam($user->currentTeam) || $user->hasRole('client'))
         {
+            if ($invoice->isBuyOperation() || (int) $invoice->status === InvoiceSummaryService::DRAFT_STATUS)
+            {
+                return false;
+            }
+
             return in_array($invoice->enterprise_id, self::clientEnterpriseIds($user), true);
         }
 

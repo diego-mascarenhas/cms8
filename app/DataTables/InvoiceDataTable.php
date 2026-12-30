@@ -185,10 +185,17 @@ class InvoiceDataTable extends DataTable
         $summaryFilter = $summaryService->resolveListFilter(request()->input('summary_filter'));
         $summaryService->applySummaryFilter($query, $summaryFilter);
 
-        $operationFilter = $this->resolveOperationFilter(request()->input('operation_filter'));
-        if ($operationFilter !== 'all')
+        $user = auth()->user();
+        if ($user?->actsAsClientOnTeam($user->currentTeam))
         {
-            $query->where('invoices.operation', $operationFilter);
+            $query->where('invoices.operation', 'sell');
+        } else
+        {
+            $operationFilter = $this->resolveOperationFilter(request()->input('operation_filter'));
+            if ($operationFilter !== 'all')
+            {
+                $query->where('invoices.operation', $operationFilter);
+            }
         }
 
         return $query;

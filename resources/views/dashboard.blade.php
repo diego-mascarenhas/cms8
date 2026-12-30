@@ -910,6 +910,9 @@
                     </div>
                 </div>
                 <div class="card-body">
+                    @php
+                        $actingAsClient = auth()->user()?->actsAsClientOnTeam(auth()->user()->currentTeam);
+                    @endphp
                     <div class="table-responsive">
                         <table class="table table-borderless border-top">
                             <thead>
@@ -917,7 +920,9 @@
                                     <th>{{ __('Project') }}</th>
                                     <th class="text-center">{{ __('Status') }}</th>
                                     <th style="min-width: 140px;">{{ __('Hours') }}</th>
+                                    @unless ($actingAsClient)
                                     <th class="text-center">{{ __('Tasks') }}</th>
+                                    @endunless
                                     <th>{{ __('Completion') }}</th>
                                     <th class="text-center"></th>
                                 </tr>
@@ -982,10 +987,12 @@
                                                     aria-valuemax="100"></div>
                                             </div>
                                         </td>
+                                        @unless ($actingAsClient)
                                         <td class="text-center text-nowrap">
                                             <span class="fw-semibold">{{ $openTasks }}</span>
                                             <span class="text-muted">/ {{ $totalTasks }}</span>
                                         </td>
+                                        @endunless
                                         <td class="text-nowrap">
                                             @if ($dueDate)
                                                 <span class="{{ $dueOverdue ? 'text-danger' : ($dueSoon ? 'text-warning' : 'text-body') }}">
@@ -996,7 +1003,7 @@
                                             @endif
                                         </td>
                                         <td class="text-center">
-                                            @if((int) $project->status_id === \App\Models\ProjectStatus::STATUS_IN_PROGRESS)
+                                            @if(! $actingAsClient && (int) $project->status_id === \App\Models\ProjectStatus::STATUS_IN_PROGRESS)
                                                 <a href="{{ route('task.index', ['view' => 'kanban', 'project_id' => $project->id]) }}" class="text-body" title="{{ __('View Kanban') }}">
                                                     <i class="ti ti-layout-kanban ti-sm"></i>
                                                 </a>
@@ -1009,7 +1016,7 @@
                                     </tr>
                                 @empty
                                     <tr>
-                                        <td colspan="7" class="text-center py-4">
+                                        <td colspan="{{ $actingAsClient ? 5 : 7 }}" class="text-center py-4">
                                             <i class="ti ti-mood-check text-success ti-3x mb-3"></i>
                                             <h5>{{ __('No ongoing projects') }}</h5>
                                             <p class="text-muted">{{ __('All projects are completed or not yet started') }}</p>

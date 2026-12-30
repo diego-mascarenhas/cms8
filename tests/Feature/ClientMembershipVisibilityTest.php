@@ -36,7 +36,7 @@ class ClientMembershipVisibilityTest extends TestCase
         Role::firstOrCreate(['name' => 'client', 'guard_name' => 'web']);
         Role::firstOrCreate(['name' => 'collaborator', 'guard_name' => 'web']);
 
-        foreach (['services', 'projects', 'tasks', 'mailbox', 'chat', 'performance_insights'] as $key)
+        foreach (['services', 'projects', 'invoices', 'tasks', 'mailbox', 'chat', 'performance_insights'] as $key)
         {
             Module::query()->firstOrCreate(
                 ['key' => $key],
@@ -60,7 +60,8 @@ class ClientMembershipVisibilityTest extends TestCase
         $this->assertContains('dashboard', $urls);
         $this->assertContains('service/list', $urls);
         $this->assertContains('project/list', $urls);
-        $this->assertContains('kanban', $urls);
+        $this->assertContains('invoice/list', $urls);
+        $this->assertNotContains('kanban', $urls);
         $this->assertNotContains('activity', $urls);
         $this->assertNotContains('assistant-capability-request/list', $urls);
 
@@ -105,7 +106,16 @@ class ClientMembershipVisibilityTest extends TestCase
             ->get(route('dashboard'))
             ->assertOk()
             ->assertDontSee('Assistant gaps', false)
-            ->assertDontSee(route('chat.index', ['view' => 'assistant']), false);
+            ->assertDontSee(route('chat.index', ['view' => 'assistant']), false)
+            ->assertDontSee(route('kanban'), false);
+
+        $this->actingAs($customer)
+            ->get(route('kanban'))
+            ->assertDeniedForBrowser();
+
+        $this->actingAs($customer)
+            ->get(route('task.index', ['view' => 'kanban']))
+            ->assertDeniedForBrowser();
     }
 
     public function test_performance_insights_skip_client_membership_even_when_current_team_is_personal_workspace(): void
@@ -212,7 +222,7 @@ class ClientMembershipVisibilityTest extends TestCase
         $provider = $owner->currentTeam;
         $owner->assignRole('admin');
 
-        foreach (['services', 'projects', 'tasks', 'mailbox', 'chat', 'performance_insights'] as $key)
+        foreach (['services', 'projects', 'invoices', 'tasks', 'mailbox', 'chat', 'performance_insights'] as $key)
         {
             $provider->enableModule($key);
         }

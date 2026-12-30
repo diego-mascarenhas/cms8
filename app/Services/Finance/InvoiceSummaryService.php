@@ -37,6 +37,9 @@ class InvoiceSummaryService
 
     public const DEFAULT_LIST_FILTER = 'all';
 
+    /** @var list<int>|null */
+    private ?array $enterpriseIds = null;
+
     public const ROLLING_SUMMARY_DAYS = 30;
 
     /** @var list<string> Filters whose card totals use a rolling date window (list may still show all). */
@@ -55,15 +58,26 @@ class InvoiceSummaryService
      *     draft: array{count: int, amount_label: string, totals_by_currency: array<string, float>},
      * }
      */
-    public function buildIndexStats(int $teamId): array
+    /**
+     * @param  list<int>|null  $enterpriseIds  When set, stats only include those enterprises.
+     */
+    public function buildIndexStats(int $teamId, ?array $enterpriseIds = null): array
     {
-        return [
-            'unpaid' => $this->buildUnpaidMetric($teamId),
-            'credit_notes' => $this->buildCreditNotesMetric($teamId),
-            'collected' => $this->buildCollectedMetric($teamId),
-            'overdue' => $this->buildOverdueMetric($teamId),
-            'draft' => $this->buildDraftMetric($teamId),
-        ];
+        $this->enterpriseIds = $enterpriseIds;
+
+        try
+        {
+            return [
+                'unpaid' => $this->buildUnpaidMetric($teamId),
+                'credit_notes' => $this->buildCreditNotesMetric($teamId),
+                'collected' => $this->buildCollectedMetric($teamId),
+                'overdue' => $this->buildOverdueMetric($teamId),
+                'draft' => $this->buildDraftMetric($teamId),
+            ];
+        } finally
+        {
+            $this->enterpriseIds = null;
+        }
     }
 
     /**
@@ -168,6 +182,7 @@ class InvoiceSummaryService
         $query = Invoice::withoutGlobalScopes()
             ->where('team_id', $teamId)
             ->whereNull('invoices.deleted_at');
+        $this->constrainToEnterprises($query);
         $this->applySummaryFilter($query, 'draft');
 
         return $this->buildMetric($query, 'total_amount');
@@ -235,9 +250,26 @@ class InvoiceSummaryService
 
     private function baseQuery(int $teamId): Builder
     {
-        return $this->constrainToSales(
+        $query = $this->constrainToSales(
             Invoice::withoutGlobalScopes()->where('team_id', $teamId),
         );
+
+        return $this->constrainToEnterprises($query);
+    }
+
+    private function constrainToEnterprises(Builder $query): Builder
+    {
+        if ($this->enterpriseIds === null)
+        {
+            return $query;
+        }
+
+        if ($this->enterpriseIds === [])
+        {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query->whereIn('invoices.enterprise_id', $this->enterpriseIds);
     }
 
     private function constrainToSales(Builder $query): Builder

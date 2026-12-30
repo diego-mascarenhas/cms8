@@ -129,6 +129,7 @@
 
 @include('partials.invoice-summary-cards', [
     'invoiceStats' => $invoiceStats,
+    'visibleFilters' => $invoiceSummaryFilters ?? ['unpaid', 'credit_notes', 'collected', 'overdue', 'draft'],
 ])
 
 @if(session('success'))
@@ -165,6 +166,7 @@
     </div>
 @endif
 
+@unless ($actingAsClient ?? false)
 <div id="invoice-operation-filter-wrapper" class="d-inline-flex align-items-center flex-shrink-0 text-start d-none">
     <label for="invoice-filter-operation" class="form-label mb-0 me-2 text-nowrap">{{ __('Operation') }}</label>
     <x-input-select
@@ -176,6 +178,7 @@
         :search="false"
     />
 </div>
+@endunless
 
 <div class="card">
     <div class="card-body">

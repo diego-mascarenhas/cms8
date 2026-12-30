@@ -11,6 +11,9 @@ class KanbanController extends Controller
      */
     public function index()
     {
+        $user = auth()->user();
+        abort_if($user?->actsAsClientOnTeam($user->currentTeam), 403);
+
         // Redirect to tasks list with Kanban view
         return redirect()->route('task.index', ['view' => 'kanban']);
     }

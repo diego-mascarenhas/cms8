@@ -396,7 +396,7 @@
           {{ __('Download') }}
         </a>
         @endif
-        @if ($invoiceStripeDashboardUrl)
+        @if ($invoiceStripeDashboardUrl && ! auth()->user()->actsAsClientOnTeam(auth()->user()->currentTeam))
         <a class="btn btn-label-primary d-grid w-100 mb-2" target="_blank" rel="noopener noreferrer" href="{{ $invoiceStripeDashboardUrl }}">
           <i class="ti ti-brand-stripe ti-xs me-2"></i>
           {{ __('View in Stripe') }}

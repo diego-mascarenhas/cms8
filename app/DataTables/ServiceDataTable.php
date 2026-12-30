@@ -269,7 +269,8 @@ class ServiceDataTable extends DataTable
             $query->where('responsible_id', $user->id);
         }
 
-        $statusFilter = request()->input('status_filter', '4');
+        $defaultStatusFilter = $user->actsAsClientOnTeam($user->currentTeam) ? 'all' : '4';
+        $statusFilter = request()->input('status_filter', $defaultStatusFilter);
         if ((string) $statusFilter !== 'all')
         {
             $query->where('services.status', (int) $statusFilter);
@@ -292,6 +293,10 @@ class ServiceDataTable extends DataTable
         $statusLabel = e(__('Status'));
         $allLabel = e(__('All'));
         $subscriptionLabel = e('Suscripción');
+        $user = Auth::user();
+        $defaultStatusFilter = ($user && $user->actsAsClientOnTeam($user->currentTeam)) ? 'all' : '4';
+        $allSelected = $defaultStatusFilter === 'all' ? ' selected' : '';
+        $activeSelected = $defaultStatusFilter === '4' ? ' selected' : '';
         $initComplete = "function () {
     var api = this.api();
     var f = jQuery('#service-table_filter');
@@ -303,11 +308,11 @@ class ServiceDataTable extends DataTable
             '<div class=\"d-inline-flex align-items-center gap-1\">' +
             '<label for=\"service-filter-status\" class=\"form-label mb-0 text-nowrap small\">{$statusLabel}</label>' +
             '<div class=\"position-relative\" style=\"width:11rem\"><select id=\"service-filter-status\" class=\"form-select form-select-sm\">' +
-            '<option value=\"all\">{$allLabel}</option>' +
+            '<option value=\"all\"{$allSelected}>{$allLabel}</option>' +
             '<option value=\"1\">Suspendido</option>' +
             '<option value=\"2\">Suspender</option>' +
             '<option value=\"3\">Activar</option>' +
-            '<option value=\"4\" selected>Activo</option>' +
+            '<option value=\"4\"{$activeSelected}>Activo</option>' +
             '<option value=\"5\">Migrar</option>' +
             '<option value=\"6\">Migrando</option>' +
             '<option value=\"7\">Delegar</option>' +
@@ -357,7 +362,7 @@ class ServiceDataTable extends DataTable
             ->columns($columns)
             ->minifiedAjax(
                 '',
-                "data.status_filter = (jQuery('#service-filter-status').val() || '4'); data.subscription_filter = (jQuery('#service-filter-subscription').val() || '');",
+                "data.status_filter = (jQuery('#service-filter-status').val() || '{$defaultStatusFilter}'); data.subscription_filter = (jQuery('#service-filter-subscription').val() || '');",
             )
             ->dom('frtip')
             ->responsive(true)

@@ -18,14 +18,15 @@ class MenuHelper
 
     /**
      * Modules a client membership may see on someone else's team.
-     * CRM, billing and marketing stay with the staff of that team.
+     * CRM, staff billing, marketing and tasks stay with the staff of that team.
+     * Invoices are limited to documents issued to the client's own enterprises.
      *
      * @var list<string>
      */
     private const CLIENT_MEMBER_MODULES = [
         'services',
         'projects',
-        'tasks',
+        'invoices',
     ];
 
     /**
@@ -63,7 +64,7 @@ class MenuHelper
 
         if ($user->actsAsClientOnTeam($team))
         {
-            return array_values(array_intersect($keys, self::CLIENT_MEMBER_MODULES));
+            return self::CLIENT_MEMBER_MODULES;
         }
 
         return $keys;
@@ -138,7 +139,8 @@ class MenuHelper
                 continue;
             }
 
-            if (($menuItem['strict_permission'] ?? false) || ! $user->hasRole('admin'))
+            if (! $user->actsAsClientOnTeam($team)
+                && (($menuItem['strict_permission'] ?? false) || ! $user->hasRole('admin')))
             {
                 if (isset($menuItem['permission']) && ! $user->can($menuItem['permission']))
                 {
@@ -187,9 +189,7 @@ class MenuHelper
     {
         if ($user->actsAsClientOnTeam($team))
         {
-            return $team
-                && in_array($moduleKey, self::CLIENT_MEMBER_MODULES, true)
-                && $team->hasModule($moduleKey);
+            return $team && in_array($moduleKey, self::CLIENT_MEMBER_MODULES, true);
         }
 
         if ($team && $team->hasModule($moduleKey))

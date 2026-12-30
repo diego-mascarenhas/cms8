@@ -44,7 +44,7 @@
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center mb-3">
     <div class="d-flex flex-column justify-content-center">
         <h4 class="mb-1 mt-3">{{ __('Services') }}</h4>
-        <p class="text-muted">{{ __('Recurring purchases stay a proforma until the supplier invoice arrives. Each one needs a category for the projection.') }}</p>
+        <p class="text-muted">{{ auth()->user()->actsAsClientOnTeam(auth()->user()->currentTeam) ? __('Services billed to your company') : __('Recurring purchases stay a proforma until the supplier invoice arrives. Each one needs a category for the projection.') }}</p>
     </div>
     @can('create', \App\Models\Service::class)
     <div class="mt-3 mt-md-0">
@@ -95,6 +95,7 @@
         </div>
     </div>
 
+    @unless (auth()->user()->actsAsClientOnTeam(auth()->user()->currentTeam))
     <div class="col-sm-6 col-xl-3 d-flex">
         <div class="card h-100 w-100">
             <div class="card-body">
@@ -136,6 +137,7 @@
             </div>
         </div>
     </div>
+    @endunless
 
     <div class="col-sm-6 col-xl-3 d-flex">
         <div class="card h-100 w-100">

@@ -99,9 +99,11 @@
 				<i class="ti ti-building me-1"></i>{{ __('Enterprise') }}
 			</a>
 			@endif
+			@unless (auth()->user()->actsAsClientOnTeam(auth()->user()->currentTeam))
 			<a href="{{ route('task.index', ['view' => 'kanban', 'project_id' => $project->id]) }}" class="btn btn-info waves-effect waves-light">
 				<i class="ti ti-layout-kanban me-1"></i>{{ __('Board') }}
 			</a>
+			@endunless
 			@if(data_get($project->data, 'budget_preview_token') && auth()->user()->can('manageBudget', $project))
 				<a href="{{ route('project.budget-preview', ['token' => data_get($project->data, 'budget_preview_token'), 'report' => 1]) }}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary waves-effect waves-light">
 					<i class="ti ti-file-invoice me-1"></i>{{ __('Preview') }}
@@ -675,6 +677,7 @@
 </div>
 </div>
 
+@unless (auth()->user()->actsAsClientOnTeam(auth()->user()->currentTeam))
 <!-- Tasks and times block -->
 <div class="card mb-4">
 	<div class="card-header d-flex justify-content-between align-items-center">
@@ -843,7 +846,9 @@
 		@endif
 	</div>
 </div>
+@endunless
 
+@unless (auth()->user()->actsAsClientOnTeam(auth()->user()->currentTeam))
 <!-- Time Tracking for Project Tasks -->
 @if(isset($timeEntries))
 <div class="card mb-4">
@@ -980,6 +985,7 @@
 	</div>
 </div>
 @endif
+@endunless
 
 @if (! empty($collaboratorProformaPreview))
 	@php
