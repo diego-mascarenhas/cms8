@@ -24,6 +24,7 @@ use App\Http\Controllers\Api\ContactController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\FareController;
 use App\Http\Controllers\Api\FinanceAnalyticsController;
+use App\Http\Controllers\Api\ImportContactController;
 use App\Http\Controllers\Api\ImportEnterpriseController;
 use App\Http\Controllers\Api\ImportInvoiceController;
 use App\Http\Controllers\Api\InvoiceController;
@@ -207,6 +208,7 @@ Route::middleware(['import.credential', 'throttle:import'])->prefix('import')->g
 {
     Route::post('enterprises', [ImportEnterpriseController::class, 'store'])->name('api.import.enterprises');
     Route::post('invoices', [ImportInvoiceController::class, 'store'])->name('api.import.invoices');
+    Route::post('contacts', [ImportContactController::class, 'store'])->name('api.import.contacts');
 });
 
 // WordPress CMS sync webhook (authenticated by per-team shared secret)

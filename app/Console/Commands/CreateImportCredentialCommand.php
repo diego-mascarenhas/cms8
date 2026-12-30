@@ -13,7 +13,7 @@ class CreateImportCredentialCommand extends Command
                             {team_id : Team that owns the imported records}
                             {--name=Importer : Label stored with the credential}';
 
-    protected $description = 'Create a dedicated import credential limited to company and invoice import endpoints';
+    protected $description = 'Create a dedicated import credential limited to company, invoice, and contact import endpoints';
 
     public function handle(ImportCredentialService $credentials): int
     {
