@@ -1,0 +1,35 @@
+---
+description: Knowledge RAG and minimal MCP in cms8 — architecture and workflow (see docs/KNOWLEDGE-RAG-MCP.md)
+globs: app/Services/Knowledge/**/*,app/MCP/**/*,config/knowledge.php,database/migrations/*knowledge*,docs/KNOWLEDGE-RAG-MCP.md
+alwaysApply: false
+---
+
+# Knowledge RAG + minimal MCP (cms8)
+
+Read [KNOWLEDGE-RAG-MCP.md](mdc:docs/KNOWLEDGE-RAG-MCP.md) before changing knowledge or MCP code.
+
+## Architecture
+
+- **RAG and MCP live in cms8**, not `mcp-server` or `idoneo-ollama`.
+- **PostgreSQL + pgvector**, always scope retrieval by **`team_id`** and existing authorization patterns.
+- **Embeddings**: cloud via `laravel/ai` only — **no Ollama / Sun** for this feature.
+- **MCP v1**: only `knowledge_search` and `knowledge_list_sources`; reuse the same Knowledge services as the assistant.
+
+## Feature flags (mandatory)
+
+- `KNOWLEDGE_RAG_ENABLED` and `MCP_ENABLED` are independent; default **false** in `.env.example`.
+- When a flag is false, cms8 must behave as before: no routes, no assistant tool, no jobs, no embedding calls.
+- Register tools/routes only when the corresponding config is enabled.
+
+## Data boundaries
+
+- Unstructured docs → RAG. Invoices, balances, structured CRM data → existing `AssistantToolsService` tools, not the vector index.
+
+## Local vs Nidavellir
+
+- Develop on the MacBook; heavy queue/reindex on **nidavellir** (`cms8.idoneo.dev`).
+- Local `.env`: flags off unless explicitly testing; server: workers + flags on when staging the feature.
+
+## Git
+
+- Do not run git commands (see [commit.mdc](mdc:.cursor/rules/commit.mdc)).
