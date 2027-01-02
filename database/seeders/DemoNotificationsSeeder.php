@@ -43,7 +43,7 @@ class DemoNotificationsSeeder extends Seeder
             return;
         }
 
-        $sender = User::query()->where('email', 'admin@humano.app')->first()
+        $sender = User::query()->where('email', 'admin@growhit.net')->first()
             ?? User::query()->find($team->user_id);
 
         if (! $sender)
@@ -99,7 +99,7 @@ class DemoNotificationsSeeder extends Seeder
     {
         $fixtures = [
             [
-                'recipient_email' => 'admin@humano.app',
+                'recipient_email' => 'admin@growhit.net',
                 'type' => 'Welcome Message',
                 'subject' => 'Bienvenido al equipo Demo',
                 'message' => 'Tu perfil de contacto está vinculado. Aquí verás avisos de proyectos, pagos y mensajes del equipo.',
@@ -108,7 +108,7 @@ class DemoNotificationsSeeder extends Seeder
                 'days_ago' => 1,
             ],
             [
-                'recipient_email' => 'admin@humano.app',
+                'recipient_email' => 'admin@growhit.net',
                 'type' => 'Project Assignment',
                 'subject' => 'Nuevo proyecto: Web corporativa Demo',
                 'message' => 'Se te ha asignado el seguimiento del proyecto de web corporativa. Revisa el briefing en el panel de proyectos.',
@@ -117,7 +117,7 @@ class DemoNotificationsSeeder extends Seeder
                 'days_ago' => 2,
             ],
             [
-                'recipient_email' => 'admin@humano.app',
+                'recipient_email' => 'admin@growhit.net',
                 'type' => 'General Message',
                 'subject' => 'Recordatorio de actualización de perfil',
                 'message' => 'Por favor confirma tus datos de contacto y idiomas de trabajo en tu ficha.',
@@ -126,7 +126,7 @@ class DemoNotificationsSeeder extends Seeder
                 'days_ago' => 5,
             ],
             [
-                'recipient_email' => 'sarah.johnson@humano.app',
+                'recipient_email' => 'sarah.johnson@growhit.net',
                 'type' => 'Project Assignment',
                 'subject' => 'Proyecto asignado: Campaña Q2',
                 'message' => 'Coordina con el cliente la entrega de la campaña del segundo trimestre.',
@@ -135,7 +135,7 @@ class DemoNotificationsSeeder extends Seeder
                 'days_ago' => 1,
             ],
             [
-                'recipient_email' => 'john.smith@humano.app',
+                'recipient_email' => 'john.smith@growhit.net',
                 'type' => 'Task Assignment',
                 'subject' => 'Tarea: Revisión API móvil',
                 'message' => 'Revisa los endpoints del chat móvil antes del despliegue de la demo.',
@@ -144,7 +144,7 @@ class DemoNotificationsSeeder extends Seeder
                 'days_ago' => 3,
             ],
             [
-                'recipient_email' => 'jennifer.lee@humano.app',
+                'recipient_email' => 'jennifer.lee@growhit.net',
                 'type' => 'General Message',
                 'subject' => 'Feedback de calidad recibido',
                 'message' => 'El cliente ha valorado positivamente la última entrega. ¡Buen trabajo!',
@@ -153,7 +153,7 @@ class DemoNotificationsSeeder extends Seeder
                 'days_ago' => 4,
             ],
             [
-                'recipient_email' => 'michael.chen@humano.app',
+                'recipient_email' => 'michael.chen@growhit.net',
                 'type' => 'Payment Reminder',
                 'subject' => 'Recordatorio de factura pendiente',
                 'message' => 'Tienes una factura de demo pendiente de revisión en el módulo de facturación.',
@@ -162,7 +162,7 @@ class DemoNotificationsSeeder extends Seeder
                 'days_ago' => 6,
             ],
             [
-                'recipient_email' => 'admin@humano.app',
+                'recipient_email' => 'admin@growhit.net',
                 'type' => 'Project Update',
                 'subject' => 'Actualización: plazos del proyecto IDONEO',
                 'message' => 'Se ha ampliado la fecha de entrega una semana. Consulta el detalle en proyectos.',

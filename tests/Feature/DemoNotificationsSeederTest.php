@@ -30,7 +30,7 @@ class DemoNotificationsSeederTest extends TestCase
         Role::firstOrCreate(['name' => 'employee', 'guard_name' => 'web']);
 
         $admin = User::factory()->create([
-            'email' => 'admin@humano.app',
+            'email' => 'admin@growhit.net',
             'name' => 'Admin Demo',
         ]);
         $admin->assignRole('admin');
@@ -44,7 +44,7 @@ class DemoNotificationsSeederTest extends TestCase
 
         Contact::withoutGlobalScopes()->create([
             'team_id' => $team->id,
-            'email' => 'admin@humano.app',
+            'email' => 'admin@growhit.net',
             'name' => 'Admin',
             'surname' => 'Demo',
             'phone' => '34613194131',
@@ -56,7 +56,7 @@ class DemoNotificationsSeederTest extends TestCase
         ]);
 
         $employee = User::factory()->create([
-            'email' => 'sarah.johnson@humano.app',
+            'email' => 'sarah.johnson@growhit.net',
             'name' => 'Sarah Johnson',
         ]);
         $employee->assignRole('employee');
@@ -66,7 +66,7 @@ class DemoNotificationsSeederTest extends TestCase
 
         $adminContact = Contact::withoutGlobalScopes()
             ->where('team_id', $team->id)
-            ->where('email', 'admin@humano.app')
+            ->where('email', 'admin@growhit.net')
             ->first();
 
         $this->assertNotNull($adminContact);
@@ -74,7 +74,7 @@ class DemoNotificationsSeederTest extends TestCase
 
         $sarahContact = Contact::withoutGlobalScopes()
             ->where('team_id', $team->id)
-            ->where('email', 'sarah.johnson@humano.app')
+            ->where('email', 'sarah.johnson@growhit.net')
             ->first();
 
         $this->assertNotNull($sarahContact);

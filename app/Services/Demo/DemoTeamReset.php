@@ -243,6 +243,11 @@ class DemoTeamReset
             ->where(function ($query): void
             {
                 $query->where('email', 'like', '%@casalitoral.demo')
+                    ->orWhere('email', 'like', '%@growhit.net')
+                    ->orWhere('email', 'like', '%@demo.com')
+                    ->orWhere('email', 'like', '%@growhit.app')
+                    ->orWhere('email', 'like', '%@growhit.test')
+                    ->orWhere('email', 'like', '%@demo.growhit.app')
                     ->orWhere('email', 'like', '%@humano.app')
                     ->orWhere('email', 'like', '%@example.com');
             })

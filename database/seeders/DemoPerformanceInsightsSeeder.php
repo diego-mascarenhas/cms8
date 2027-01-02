@@ -89,7 +89,7 @@ class DemoPerformanceInsightsSeeder extends Seeder
         return Mailbox::query()->firstOrCreate(
             [
                 'team_id' => $team->id,
-                'username' => 'demo-inbox@humano.app',
+                'username' => 'demo-inbox@growhit.net',
             ],
             [
                 'name' => 'Demo Inbox',
@@ -125,7 +125,7 @@ class DemoPerformanceInsightsSeeder extends Seeder
                     'subject' => $fixture['subject'],
                     'body_text' => $fixture['body'],
                     'from_address' => $fixture['from'],
-                    'to_address' => $fixture['to'] ?? 'demo-inbox@humano.app',
+                    'to_address' => $fixture['to'] ?? 'demo-inbox@growhit.net',
                     'message_date' => $messageDate,
                     'seen' => $fixture['seen'],
                     'flagged' => $fixture['flagged'] ?? false,
@@ -144,7 +144,7 @@ class DemoPerformanceInsightsSeeder extends Seeder
      */
     private function demoEmailFixtures(): array
     {
-        $mailboxFrom = 'demo-inbox@humano.app';
+        $mailboxFrom = 'demo-inbox@growhit.net';
 
         return [
             [
@@ -207,7 +207,7 @@ class DemoPerformanceInsightsSeeder extends Seeder
             [
                 'message_key' => 'inbox-meeting',
                 'subject' => 'Confirmación reunión demo',
-                'from' => 'sarah.johnson@humano.app',
+                'from' => 'sarah.johnson@growhit.net',
                 'body' => 'Quedo a la espera de la confirmación de la reunión de esta tarde.',
                 'hours_ago' => 5,
                 'seen' => true,
@@ -235,7 +235,7 @@ class DemoPerformanceInsightsSeeder extends Seeder
             [
                 'message_key' => 'inbox-contract',
                 'subject' => 'RE: Contrato mantenimiento 2026',
-                'from' => 'david.rodriguez@humano.app',
+                'from' => 'david.rodriguez@growhit.net',
                 'body' => 'Os envío la versión firmada del contrato de mantenimiento anual.',
                 'hours_ago' => 18,
                 'seen' => false,
@@ -244,7 +244,7 @@ class DemoPerformanceInsightsSeeder extends Seeder
             [
                 'message_key' => 'inbox-calendar',
                 'subject' => 'Recordatorio cita calendario',
-                'from' => 'noreply@humano.app',
+                'from' => 'noreply@growhit.net',
                 'body' => 'Tienes una cita programada mañana a las 10:00 con el equipo comercial.',
                 'hours_ago' => 2,
                 'seen' => false,
@@ -253,7 +253,7 @@ class DemoPerformanceInsightsSeeder extends Seeder
             [
                 'message_key' => 'inbox-docs',
                 'subject' => 'Entrega documentación proyecto',
-                'from' => 'emma.wilson@humano.app',
+                'from' => 'emma.wilson@growhit.net',
                 'body' => 'Documentación del hito 2 disponible en el enlace compartido.',
                 'hours_ago' => 30,
                 'seen' => true,
@@ -262,7 +262,7 @@ class DemoPerformanceInsightsSeeder extends Seeder
             [
                 'message_key' => 'inbox-newsletter',
                 'subject' => 'Newsletter — novedades Humano',
-                'from' => 'news@humano.app',
+                'from' => 'news@growhit.net',
                 'body' => 'Resumen mensual de funciones y mejoras de la plataforma.',
                 'hours_ago' => 52,
                 'seen' => true,
@@ -271,7 +271,7 @@ class DemoPerformanceInsightsSeeder extends Seeder
             [
                 'message_key' => 'inbox-proposal',
                 'subject' => 'Seguimiento propuesta comercial',
-                'from' => 'michael.chen@humano.app',
+                'from' => 'michael.chen@growhit.net',
                 'body' => '¿Hay novedades sobre la propuesta enviada el lunes?',
                 'hours_ago' => 6,
                 'seen' => false,

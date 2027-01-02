@@ -21,9 +21,9 @@ use Spatie\Permission\Models\Role;
  */
 class DemoTeamRoleScenariosSeeder extends Seeder
 {
-    public const QA_CLIENT_EMAIL = 'client@humano.app';
+    public const QA_CLIENT_EMAIL = 'client@growhit.net';
 
-    public const QA_COLLABORATOR_EMAIL = 'collaborator@humano.app';
+    public const QA_COLLABORATOR_EMAIL = 'collaborator@growhit.net';
 
     public const QA_PASSWORD = 'Simplicity!';
 
@@ -49,7 +49,7 @@ class DemoTeamRoleScenariosSeeder extends Seeder
             Role::firstOrCreate(['name' => $roleName, 'guard_name' => 'web']);
         }
 
-        $admin = User::query()->where('email', 'admin@humano.app')->first()
+        $admin = User::query()->where('email', 'admin@growhit.net')->first()
             ?? $team->owner;
 
         if (! $admin)
@@ -157,7 +157,7 @@ class DemoTeamRoleScenariosSeeder extends Seeder
 
         $this->command?->newLine();
         $this->command?->line('── Manual QA: roles de equipo ──');
-        $this->command?->line('1. Admin: admin@humano.app / '.self::QA_PASSWORD);
+        $this->command?->line('1. Admin: admin@growhit.net / '.self::QA_PASSWORD);
         $this->command?->line('   Equipo: '.$teamUrl);
         $this->command?->line('2. Cliente portal: '.self::QA_CLIENT_EMAIL.' / '.self::QA_PASSWORD);
         $this->command?->line('   → No debe ver Billing ni Infraestructura.');

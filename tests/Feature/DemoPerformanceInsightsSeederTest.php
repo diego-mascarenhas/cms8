@@ -31,7 +31,7 @@ class DemoPerformanceInsightsSeederTest extends TestCase
         Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'web']);
 
         $admin = User::factory()->create([
-            'email' => 'admin@humano.app',
+            'email' => 'admin@growhit.net',
             'name' => 'Admin Demo',
         ]);
         $admin->assignRole('admin');
@@ -45,7 +45,7 @@ class DemoPerformanceInsightsSeederTest extends TestCase
 
         Contact::withoutGlobalScopes()->create([
             'team_id' => $team->id,
-            'email' => 'admin@humano.app',
+            'email' => 'admin@growhit.net',
             'name' => 'Admin',
             'surname' => 'Demo',
             'phone' => '34613194131',

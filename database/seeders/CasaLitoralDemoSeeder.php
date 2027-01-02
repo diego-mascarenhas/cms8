@@ -85,6 +85,8 @@ class CasaLitoralDemoSeeder extends Seeder
 
     public const WHATSAPP_LINE = '5493415550100';
 
+    public const HISTORY_YEARS = 2;
+
     /**
      * @var list<string>
      */
@@ -149,8 +151,8 @@ class CasaLitoralDemoSeeder extends Seeder
             'group' => 'finance',
         ]);
 
-        $this->command?->info('📈 Seeding 12-year financial history for Casa Litoral...');
-        app(FinancialProjectionHistoryGenerator::class)->seedForTeam($team->fresh(), 12, true);
+        $this->command?->info('📈 Seeding '.self::HISTORY_YEARS.'-year financial history for Casa Litoral...');
+        app(FinancialProjectionHistoryGenerator::class)->seedForTeam($team->fresh(), self::HISTORY_YEARS, true);
 
         $this->command?->info('✅ Casa Litoral demo is ready.');
     }
@@ -161,7 +163,7 @@ class CasaLitoralDemoSeeder extends Seeder
         Role::firstOrCreate(['name' => 'employee']);
 
         $owner = User::query()->firstOrCreate(
-            ['email' => 'admin@humano.app'],
+            ['email' => 'admin@growhit.net'],
             [
                 'name' => 'Valentina Ríos',
                 'password' => bcrypt('Simplicity!'),
@@ -266,7 +268,7 @@ class CasaLitoralDemoSeeder extends Seeder
         {
             $user = $staff[$row['key']];
             Contact::withoutGlobalScopes()->updateOrCreate(
-                ['team_id' => $team->id, 'email' => $row['email'] === 'admin@humano.app' ? 'direccion@casalitoral.demo' : $row['email']],
+                ['team_id' => $team->id, 'email' => $row['email'] === 'admin@growhit.net' ? 'direccion@casalitoral.demo' : $row['email']],
                 [
                     'user_id' => $user->id,
                     'name' => explode(' ', $row['name'], 2)[0],
@@ -1648,7 +1650,7 @@ class CasaLitoralDemoSeeder extends Seeder
     private function staffRoster(): array
     {
         return [
-            ['key' => 'direction-lead', 'name' => 'Valentina Ríos', 'email' => 'admin@humano.app', 'phone' => '5493415550101', 'department' => 'direction', 'position' => 'Directora general', 'hours' => 40],
+            ['key' => 'direction-lead', 'name' => 'Valentina Ríos', 'email' => 'admin@growhit.net', 'phone' => '5493415550101', 'department' => 'direction', 'position' => 'Directora general', 'hours' => 40],
             ['key' => 'direction-assist', 'name' => 'Martín Acosta', 'email' => 'martin.acosta@casalitoral.demo', 'phone' => '5493415550102', 'department' => 'direction', 'position' => 'Asistente de dirección', 'hours' => 40],
             ['key' => 'admin-lead', 'name' => 'Lucía Fernández', 'email' => 'lucia.fernandez@casalitoral.demo', 'phone' => '5493415550103', 'department' => 'administration', 'position' => 'Responsable de administración', 'hours' => 40],
             ['key' => 'accountant', 'name' => 'Diego Herrera', 'email' => 'diego.herrera@casalitoral.demo', 'phone' => '5493415550104', 'department' => 'administration', 'position' => 'Contador', 'hours' => 30],

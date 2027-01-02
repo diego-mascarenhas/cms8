@@ -49,7 +49,7 @@ class CollaboratorDashboardVisibilityTest extends TestCase
     public function test_collaborator_dashboard_shows_assigned_contact_metrics(): void
     {
         $admin = User::factory()->withPersonalTeam()->create([
-            'email' => 'admin@humano.app',
+            'email' => 'admin@growhit.net',
         ]);
         $admin->assignRole('admin');
 

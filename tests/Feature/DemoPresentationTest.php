@@ -62,11 +62,11 @@ class DemoPresentationTest extends TestCase
 
         $team = Team::factory()->create(['name' => DemoTeam::TEAM_NAME]);
 
-        $coreAdmin = User::factory()->create(['email' => 'admin@humano.app']);
+        $coreAdmin = User::factory()->create(['email' => 'admin@growhit.net']);
         $coreAdmin->assignRole('admin');
         $team->users()->attach($coreAdmin->id, ['role' => 'admin']);
 
-        $extraAdmin = User::factory()->create(['email' => 'demo-admin1@humano.test']);
+        $extraAdmin = User::factory()->create(['email' => 'demo-admin1@growhit.net']);
         $extraAdmin->assignRole('admin');
         $team->users()->attach($extraAdmin->id, ['role' => 'admin']);
 

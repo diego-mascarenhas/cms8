@@ -156,7 +156,7 @@ class DemoVisitorLockTest extends TestCase
         Role::firstOrCreate(['name' => 'admin']);
 
         $owner = User::factory()->create([
-            'email' => 'admin@humano.app',
+            'email' => 'admin@growhit.net',
             'password' => bcrypt('password'),
         ]);
         $owner->assignRole('admin');

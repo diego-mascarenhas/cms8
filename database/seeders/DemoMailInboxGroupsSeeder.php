@@ -34,7 +34,7 @@ class DemoMailInboxGroupsSeeder extends Seeder
         $mailbox = Mailbox::query()->firstOrCreate(
             [
                 'team_id' => $team->id,
-                'username' => 'demo-inbox@humano.app',
+                'username' => 'demo-inbox@growhit.net',
             ],
             [
                 'name' => 'Demo Inbox',
@@ -63,7 +63,7 @@ class DemoMailInboxGroupsSeeder extends Seeder
                     'subject' => $fixture['subject'],
                     'body_text' => $fixture['body'],
                     'from_address' => $fixture['from'],
-                    'to_address' => $fixture['to'] ?? 'demo-inbox@humano.app',
+                    'to_address' => $fixture['to'] ?? 'demo-inbox@growhit.net',
                     'message_date' => $messageDate,
                     'seen' => $fixture['seen'],
                     'flagged' => $fixture['flagged'] ?? false,
@@ -135,7 +135,7 @@ class DemoMailInboxGroupsSeeder extends Seeder
             [
                 'message_key' => 'humano-1',
                 'subject' => 'Confirmación reunión demo',
-                'from' => 'Sarah Johnson <sarah.johnson@humano.app>',
+                'from' => 'Sarah Johnson <sarah.johnson@growhit.net>',
                 'body' => 'Quedo a la espera de la confirmación de la reunión de esta tarde.',
                 'hours_ago' => 4,
                 'seen' => true,
@@ -143,7 +143,7 @@ class DemoMailInboxGroupsSeeder extends Seeder
             [
                 'message_key' => 'humano-2',
                 'subject' => 'Re: Confirmación reunión demo',
-                'from' => 'Sarah Johnson <sarah.johnson@humano.app>',
+                'from' => 'Sarah Johnson <sarah.johnson@growhit.net>',
                 'body' => '¿Os encaja mover la reunión a las 16:00?',
                 'hours_ago' => 5,
                 'seen' => false,

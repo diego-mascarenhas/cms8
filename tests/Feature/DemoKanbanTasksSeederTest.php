@@ -24,7 +24,7 @@ class DemoKanbanTasksSeederTest extends TestCase
         Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'web']);
         Role::firstOrCreate(['name' => 'employee', 'guard_name' => 'web']);
 
-        $admin = User::factory()->create(['email' => 'admin@humano.app']);
+        $admin = User::factory()->create(['email' => 'admin@growhit.net']);
         $admin->assignRole('admin');
 
         $team = $admin->ownedTeams()->create([

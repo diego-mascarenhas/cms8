@@ -12,7 +12,6 @@ use App\Models\Store;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\ProductVariantCatalogService;
-use App\Services\TeamModulesByPricingPlanSyncer;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Storage;
 
@@ -33,7 +32,7 @@ class TextileProductsSeeder extends Seeder
 
         if (! $team)
         {
-            $admin = User::query()->where('email', 'admin@humano.app')->first();
+            $admin = User::query()->where('email', 'admin@growhit.net')->first();
             if ($admin?->current_team_id)
             {
                 $team = Team::query()->find($admin->current_team_id);
@@ -197,7 +196,7 @@ class TextileProductsSeeder extends Seeder
         $this->command?->info('✅ Textile seed done: '.count($catalogue).' products, 3 categories (Ropa, Calzado, Accesorios).');
 
         $this->seedDemoStorefrontBranding($team);
-        $this->syncDemoTeamModulesFromPricingPlan($team);
+        $this->enableShopModules($team);
     }
 
     /**
@@ -265,30 +264,16 @@ class TextileProductsSeeder extends Seeder
     }
 
     /**
-     * Demo catalogue data is seeded, then DEMO_DEV_MODULES re-enables shop modules
-     * (products, stores, orders) after the Humano plan sync.
+     * Keep shop modules on after seeding the textile catalogue.
      */
-    private function syncDemoTeamModulesFromPricingPlan(Team $team): void
+    private function enableShopModules(Team $team): void
     {
-        if (! in_array($team->name, ['Demo', "Demo's Team"], true))
-        {
-            return;
-        }
-
-        $planSlug = (string) config('humano_pricing.demo_team_plan_slug', 'assistant');
-        if (! in_array($planSlug, array_keys(config('humano_pricing.plan_team_modules', [])), true))
-        {
-            $planSlug = 'assistant';
-        }
-
-        app(TeamModulesByPricingPlanSyncer::class)->syncForHumanoPricingPlan($team, $planSlug);
-
-        foreach (TeamDemoSeeder::DEMO_DEV_MODULES as $moduleKey)
+        foreach (['products', 'stores', 'orders'] as $moduleKey)
         {
             $team->enableModule($moduleKey);
         }
 
-        $this->command?->info("🔧 Demo team modules re-synced to Humano plan «{$planSlug}» (shop modules stay on via DEMO_DEV_MODULES).");
+        $this->command?->info('🔧 Shop modules enabled: products, stores, orders.');
     }
 
     private function restoreTextileCategoriesIfTrashed(int $teamId, int $moduleId): void

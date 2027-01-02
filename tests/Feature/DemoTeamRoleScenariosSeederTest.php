@@ -31,7 +31,7 @@ class DemoTeamRoleScenariosSeederTest extends TestCase
     public function test_demo_team_role_scenarios_seeder_creates_qa_users(): void
     {
         $admin = User::factory()->withPersonalTeam()->create([
-            'email' => 'admin@humano.app',
+            'email' => 'admin@growhit.net',
         ]);
         $admin->assignRole('admin');
 

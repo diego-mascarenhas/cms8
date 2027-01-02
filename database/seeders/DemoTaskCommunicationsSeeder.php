@@ -50,7 +50,7 @@ class DemoTaskCommunicationsSeeder extends Seeder
             $team->enableModule($moduleKey);
         }
 
-        $sender = User::query()->where('email', 'admin@humano.app')->first()
+        $sender = User::query()->where('email', 'admin@growhit.net')->first()
             ?? User::query()->find($team->user_id);
 
         if ($sender === null)

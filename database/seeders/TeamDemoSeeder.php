@@ -30,9 +30,7 @@ use App\Models\Template;
 use App\Models\User;
 use App\Services\AutomationFlowGraphSyncer;
 use App\Services\DemoDataService;
-use App\Services\Finance\FinancialProjectionHistoryGenerator;
 use App\Services\Finance\PaymentAccountCompatibilityService;
-use App\Services\TeamModulesByPricingPlanSyncer;
 use App\Support\DemoTeam;
 use Illuminate\Console\Command;
 use Illuminate\Database\Seeder;
@@ -61,12 +59,11 @@ class TeamDemoSeeder extends Seeder
         $team = $this->ensureDemoTeamExists();
         $this->teamId = $team->id;
 
-        // 2. Assign modules from Humano demo plan (assistant by default)
+        // 2. Enable every module so Demo can exercise the full catalog
         $this->assignCoreModules($team);
 
         $this->call(PostTypeSeeder::class);
 
-        // Re-sync after optional OBA seeder so contents stays off assistant demo plan
         $this->assignCoreModules($team->fresh());
 
         // 3. Create demo categories
@@ -137,10 +134,6 @@ class TeamDemoSeeder extends Seeder
         // 14. Fix GrapesJS structure
         $this->fixGrapesJsStructure();
 
-        // 15. Ten years of categorized invoices for /finance-dashboard/projection
-        $this->command->info('📈 Seeding 10-year financial projection history (HIST-* invoices)...');
-        app(FinancialProjectionHistoryGenerator::class)->seedForTeam($team->fresh(), 10, true);
-
         $this->finalizeDemoAdmin($team);
         $this->trimDemoTeamAdmins($team);
         $this->configureDemoPresentationSettings($team);
@@ -167,7 +160,7 @@ class TeamDemoSeeder extends Seeder
     private function ensureDemoTeamExists(): Team
     {
         $user = User::firstOrCreate(
-            ['email' => 'admin@humano.app'],
+            ['email' => 'admin@growhit.net'],
             [
                 'name' => 'Idóneo',
                 'password' => bcrypt('Simplicity!'),
@@ -226,33 +219,13 @@ class TeamDemoSeeder extends Seeder
     }
 
     /**
-     * Aligns Demo team modules with {@see TeamModulesByPricingPlanSyncer} (plan from config humano_pricing.demo_team_plan_slug).
+     * Enables every catalog module on the Demo team.
      */
     private function assignCoreModules(Team $team): void
     {
-        $planSlug = (string) config('humano_pricing.demo_team_plan_slug', 'assistant');
-        if (! in_array($planSlug, array_keys(config('humano_pricing.plan_team_modules', [])), true))
-        {
-            $planSlug = 'assistant';
-        }
+        $this->command->info('🔧 Enabling all modules on the Demo team...');
 
-        $this->command->info("🔧 Syncing Demo team modules to Humano plan «{$planSlug}» (humano_pricing.plan_team_modules.{$planSlug})...");
-
-        app(TeamModulesByPricingPlanSyncer::class)->syncForHumanoPricingPlan($team, $planSlug);
-
-        $enabledKeys = config("humano_pricing.plan_team_modules.{$planSlug}", []);
-        foreach ($enabledKeys as $moduleKey)
-        {
-            if ($team->fresh()->hasModule($moduleKey))
-            {
-                $this->command->info("✅ Plan «{$planSlug}» module enabled: {$moduleKey}");
-            } else
-            {
-                $this->command->warn("⚠️  Plan «{$planSlug}» lists «{$moduleKey}» but no module row or pivot — check ModuleSeeder.");
-            }
-        }
-
-        foreach (self::DEMO_DEV_MODULES as $moduleKey)
+        foreach (Module::query()->orderBy('id')->pluck('key') as $moduleKey)
         {
             $team->enableModule($moduleKey);
         }
@@ -1046,20 +1019,20 @@ class TeamDemoSeeder extends Seeder
         $enterprises = Enterprise::where('team_id', $this->teamId)->get();
 
         // Staff contacts (10)
-        $adminUser = User::query()->where('email', 'admin@humano.app')->first();
+        $adminUser = User::query()->where('email', 'admin@growhit.net')->first();
         $defaultResponsibleId = $adminUser?->id ?? 1;
 
         $staffContacts = [
-            ['name' => 'Idóneo', 'surname' => 'Demo', 'email' => 'admin@humano.app', 'phone' => '34613194131', 'is_staff' => true],
+            ['name' => 'Idóneo', 'surname' => 'Demo', 'email' => 'admin@growhit.net', 'phone' => '34613194131', 'is_staff' => true],
             ['name' => 'Demo', 'surname' => 'User', 'email' => 'demo@example.com', 'phone' => '34600111002', 'is_staff' => true],
-            ['name' => 'Internal', 'surname' => 'Manager', 'email' => 'manager@humano.app', 'phone' => '34600111003', 'is_staff' => true],
-            ['name' => 'Team', 'surname' => 'Lead', 'email' => 'lead@humano.app', 'phone' => '34600111004', 'is_staff' => true],
-            ['name' => 'Support', 'surname' => 'Admin', 'email' => 'support@humano.app', 'phone' => '34600111005', 'is_staff' => true],
-            ['name' => 'Sales', 'surname' => 'Director', 'email' => 'sales@humano.app', 'phone' => '34600111006', 'is_staff' => true],
-            ['name' => 'Marketing', 'surname' => 'Director', 'email' => 'marketing@humano.app', 'phone' => '34600111007', 'is_staff' => true],
-            ['name' => 'HR', 'surname' => 'Manager', 'email' => 'hr@humano.app', 'phone' => '34600111008', 'is_staff' => true],
-            ['name' => 'Finance', 'surname' => 'Manager', 'email' => 'finance@humano.app', 'phone' => '34600111009', 'is_staff' => true],
-            ['name' => 'Operations', 'surname' => 'Manager', 'email' => 'operations@humano.app', 'phone' => '34600111010', 'is_staff' => true],
+            ['name' => 'Internal', 'surname' => 'Manager', 'email' => 'manager@growhit.net', 'phone' => '34600111003', 'is_staff' => true],
+            ['name' => 'Team', 'surname' => 'Lead', 'email' => 'lead@growhit.net', 'phone' => '34600111004', 'is_staff' => true],
+            ['name' => 'Support', 'surname' => 'Admin', 'email' => 'support@growhit.net', 'phone' => '34600111005', 'is_staff' => true],
+            ['name' => 'Sales', 'surname' => 'Director', 'email' => 'sales@growhit.net', 'phone' => '34600111006', 'is_staff' => true],
+            ['name' => 'Marketing', 'surname' => 'Director', 'email' => 'marketing@growhit.net', 'phone' => '34600111007', 'is_staff' => true],
+            ['name' => 'HR', 'surname' => 'Manager', 'email' => 'hr@growhit.net', 'phone' => '34600111008', 'is_staff' => true],
+            ['name' => 'Finance', 'surname' => 'Manager', 'email' => 'finance@growhit.net', 'phone' => '34600111009', 'is_staff' => true],
+            ['name' => 'Operations', 'surname' => 'Manager', 'email' => 'operations@growhit.net', 'phone' => '34600111010', 'is_staff' => true],
         ];
 
         // Client contacts (20) - with Spanish names
@@ -1289,7 +1262,7 @@ class TeamDemoSeeder extends Seeder
      */
     private function finalizeDemoAdmin(Team $team): void
     {
-        $admin = User::query()->where('email', 'admin@humano.app')->first();
+        $admin = User::query()->where('email', 'admin@growhit.net')->first();
 
         if (! $admin)
         {
@@ -1307,7 +1280,7 @@ class TeamDemoSeeder extends Seeder
 
         Contact::query()
             ->where('team_id', $team->id)
-            ->where('email', 'admin@humano.app')
+            ->where('email', 'admin@growhit.net')
             ->update([
                 'name' => 'Idóneo',
                 'responsible_id' => $admin->id,
@@ -1417,40 +1390,40 @@ class TeamDemoSeeder extends Seeder
         // Demo users with different roles (using existing roles: admin, employee, collaborator, developer, editor, user)
         $demoUsers = [
             // Employees (5 users) - Senior staff
-            ['name' => 'Sarah Johnson', 'email' => 'sarah.johnson@humano.app', 'role' => 'employee', 'position' => 'Project Manager'],
-            ['name' => 'Michael Chen', 'email' => 'michael.chen@humano.app', 'role' => 'employee', 'position' => 'Operations Manager'],
-            ['name' => 'Emma Wilson', 'email' => 'emma.wilson@humano.app', 'role' => 'employee', 'position' => 'HR Manager'],
-            ['name' => 'David Rodriguez', 'email' => 'david.rodriguez@humano.app', 'role' => 'employee', 'position' => 'Sales Manager'],
-            ['name' => 'Lisa Anderson', 'email' => 'lisa.anderson@humano.app', 'role' => 'employee', 'position' => 'Marketing Manager'],
+            ['name' => 'Sarah Johnson', 'email' => 'sarah.johnson@growhit.net', 'role' => 'employee', 'position' => 'Project Manager'],
+            ['name' => 'Michael Chen', 'email' => 'michael.chen@growhit.net', 'role' => 'employee', 'position' => 'Operations Manager'],
+            ['name' => 'Emma Wilson', 'email' => 'emma.wilson@growhit.net', 'role' => 'employee', 'position' => 'HR Manager'],
+            ['name' => 'David Rodriguez', 'email' => 'david.rodriguez@growhit.net', 'role' => 'employee', 'position' => 'Sales Manager'],
+            ['name' => 'Lisa Anderson', 'email' => 'lisa.anderson@growhit.net', 'role' => 'employee', 'position' => 'Marketing Manager'],
             // Developers (5 users)
-            ['name' => 'John Smith', 'email' => 'john.smith@humano.app', 'role' => 'developer', 'position' => 'Senior Developer'],
-            ['name' => 'Maria Garcia', 'email' => 'maria.garcia@humano.app', 'role' => 'developer', 'position' => 'Frontend Developer'],
-            ['name' => 'James Brown', 'email' => 'james.brown@humano.app', 'role' => 'developer', 'position' => 'Backend Developer'],
-            ['name' => 'Robert Taylor', 'email' => 'robert.taylor@humano.app', 'role' => 'developer', 'position' => 'DevOps Engineer'],
-            ['name' => 'William Davis', 'email' => 'william.davis@humano.app', 'role' => 'developer', 'position' => 'Full Stack Developer'],
+            ['name' => 'John Smith', 'email' => 'john.smith@growhit.net', 'role' => 'developer', 'position' => 'Senior Developer'],
+            ['name' => 'Maria Garcia', 'email' => 'maria.garcia@growhit.net', 'role' => 'developer', 'position' => 'Frontend Developer'],
+            ['name' => 'James Brown', 'email' => 'james.brown@growhit.net', 'role' => 'developer', 'position' => 'Backend Developer'],
+            ['name' => 'Robert Taylor', 'email' => 'robert.taylor@growhit.net', 'role' => 'developer', 'position' => 'DevOps Engineer'],
+            ['name' => 'William Davis', 'email' => 'william.davis@growhit.net', 'role' => 'developer', 'position' => 'Full Stack Developer'],
             // Editors (3 users)
-            ['name' => 'Anna Martinez', 'email' => 'anna.martinez@humano.app', 'role' => 'editor', 'position' => 'UX Designer'],
-            ['name' => 'Patricia White', 'email' => 'patricia.white@humano.app', 'role' => 'editor', 'position' => 'Product Designer'],
-            ['name' => 'Barbara Walker', 'email' => 'barbara.walker@humano.app', 'role' => 'editor', 'position' => 'Content Writer'],
+            ['name' => 'Anna Martinez', 'email' => 'anna.martinez@growhit.net', 'role' => 'editor', 'position' => 'UX Designer'],
+            ['name' => 'Patricia White', 'email' => 'patricia.white@growhit.net', 'role' => 'editor', 'position' => 'Product Designer'],
+            ['name' => 'Barbara Walker', 'email' => 'barbara.walker@growhit.net', 'role' => 'editor', 'position' => 'Content Writer'],
             // Collaborators (7 users)
-            ['name' => 'Jennifer Lee', 'email' => 'jennifer.lee@humano.app', 'role' => 'collaborator', 'position' => 'QA Engineer'],
-            ['name' => 'Daniel Harris', 'email' => 'daniel.harris@humano.app', 'role' => 'collaborator', 'position' => 'Mobile Developer'],
-            ['name' => 'Linda Clark', 'email' => 'linda.clark@humano.app', 'role' => 'collaborator', 'position' => 'Business Analyst'],
-            ['name' => 'Thomas Lewis', 'email' => 'thomas.lewis@humano.app', 'role' => 'collaborator', 'position' => 'System Administrator'],
-            ['name' => 'Christopher Hall', 'email' => 'christopher.hall@humano.app', 'role' => 'collaborator', 'position' => 'Data Analyst'],
-            ['name' => 'Jessica Allen', 'email' => 'jessica.allen@humano.app', 'role' => 'collaborator', 'position' => 'Customer Success'],
-            ['name' => 'Matthew Young', 'email' => 'matthew.young@humano.app', 'role' => 'collaborator', 'position' => 'Technical Support'],
+            ['name' => 'Jennifer Lee', 'email' => 'jennifer.lee@growhit.net', 'role' => 'collaborator', 'position' => 'QA Engineer'],
+            ['name' => 'Daniel Harris', 'email' => 'daniel.harris@growhit.net', 'role' => 'collaborator', 'position' => 'Mobile Developer'],
+            ['name' => 'Linda Clark', 'email' => 'linda.clark@growhit.net', 'role' => 'collaborator', 'position' => 'Business Analyst'],
+            ['name' => 'Thomas Lewis', 'email' => 'thomas.lewis@growhit.net', 'role' => 'collaborator', 'position' => 'System Administrator'],
+            ['name' => 'Christopher Hall', 'email' => 'christopher.hall@growhit.net', 'role' => 'collaborator', 'position' => 'Data Analyst'],
+            ['name' => 'Jessica Allen', 'email' => 'jessica.allen@growhit.net', 'role' => 'collaborator', 'position' => 'Customer Success'],
+            ['name' => 'Matthew Young', 'email' => 'matthew.young@growhit.net', 'role' => 'collaborator', 'position' => 'Technical Support'],
             // Users (10 users) - Junior staff and support
-            ['name' => 'Karen King', 'email' => 'karen.king@humano.app', 'role' => 'user', 'position' => 'Junior Developer'],
-            ['name' => 'Steven Wright', 'email' => 'steven.wright@humano.app', 'role' => 'user', 'position' => 'Intern Developer'],
-            ['name' => 'Nancy Lopez', 'email' => 'nancy.lopez@humano.app', 'role' => 'user', 'position' => 'Marketing Coordinator'],
-            ['name' => 'Kevin Hill', 'email' => 'kevin.hill@humano.app', 'role' => 'user', 'position' => 'Sales Representative'],
-            ['name' => 'Betty Scott', 'email' => 'betty.scott@humano.app', 'role' => 'user', 'position' => 'Administrative Assistant'],
-            ['name' => 'George Green', 'email' => 'george.green@humano.app', 'role' => 'user', 'position' => 'Customer Support'],
-            ['name' => 'Helen Adams', 'email' => 'helen.adams@humano.app', 'role' => 'user', 'position' => 'Receptionist'],
-            ['name' => 'Edward Baker', 'email' => 'edward.baker@humano.app', 'role' => 'user', 'position' => 'Office Manager'],
-            ['name' => 'Sandra Nelson', 'email' => 'sandra.nelson@humano.app', 'role' => 'user', 'position' => 'Accountant'],
-            ['name' => 'Brian Carter', 'email' => 'brian.carter@humano.app', 'role' => 'user', 'position' => 'HR Assistant'],
+            ['name' => 'Karen King', 'email' => 'karen.king@growhit.net', 'role' => 'user', 'position' => 'Junior Developer'],
+            ['name' => 'Steven Wright', 'email' => 'steven.wright@growhit.net', 'role' => 'user', 'position' => 'Intern Developer'],
+            ['name' => 'Nancy Lopez', 'email' => 'nancy.lopez@growhit.net', 'role' => 'user', 'position' => 'Marketing Coordinator'],
+            ['name' => 'Kevin Hill', 'email' => 'kevin.hill@growhit.net', 'role' => 'user', 'position' => 'Sales Representative'],
+            ['name' => 'Betty Scott', 'email' => 'betty.scott@growhit.net', 'role' => 'user', 'position' => 'Administrative Assistant'],
+            ['name' => 'George Green', 'email' => 'george.green@growhit.net', 'role' => 'user', 'position' => 'Customer Support'],
+            ['name' => 'Helen Adams', 'email' => 'helen.adams@growhit.net', 'role' => 'user', 'position' => 'Receptionist'],
+            ['name' => 'Edward Baker', 'email' => 'edward.baker@growhit.net', 'role' => 'user', 'position' => 'Office Manager'],
+            ['name' => 'Sandra Nelson', 'email' => 'sandra.nelson@growhit.net', 'role' => 'user', 'position' => 'Accountant'],
+            ['name' => 'Brian Carter', 'email' => 'brian.carter@growhit.net', 'role' => 'user', 'position' => 'HR Assistant'],
         ];
 
         $created = 0;

@@ -14,7 +14,7 @@ class DemoTeam
 
     /** @var list<string> */
     public const ADMIN_EMAILS = [
-        'admin@humano.app',
+        'admin@growhit.net',
         'victor@machbel.com',
         'diego.mascarenhas@icloud.com',
     ];

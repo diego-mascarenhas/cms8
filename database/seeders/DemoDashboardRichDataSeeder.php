@@ -49,7 +49,7 @@ class DemoDashboardRichDataSeeder extends Seeder
             return;
         }
 
-        $admin = User::query()->where('email', 'admin@humano.app')->first();
+        $admin = User::query()->where('email', 'admin@growhit.net')->first();
         $ownerId = (int) ($admin?->id ?? User::query()->value('id') ?? 1);
 
         $this->command?->info('📊 Seeding dashboard-rich demo data (contacts, activity, sentiment, insight)...');
@@ -472,7 +472,7 @@ class DemoDashboardRichDataSeeder extends Seeder
         $fallbackIds = Contact::withoutGlobalScopes()
             ->where('team_id', $team->id)
             ->where('status_id', '!=', $finalizedStatusId)
-            ->whereNotIn('email', ['admin@humano.app'])
+            ->whereNotIn('email', ['admin@growhit.net'])
             ->whereNotIn('id', $preferredIds)
             ->orderBy('id')
             ->limit(max(0, $needed - $preferredIds->count()))
@@ -568,7 +568,7 @@ class DemoDashboardRichDataSeeder extends Seeder
         $candidates = Contact::withoutGlobalScopes()
             ->where('team_id', $team->id)
             ->whereNotIn('status_id', [$clienteStatusId, $finalizadoStatusId])
-            ->whereNotIn('email', ['admin@humano.app'])
+            ->whereNotIn('email', ['admin@growhit.net'])
             ->where(function ($query) use ($preferredEmails): void
             {
                 $query->whereIn('email', $preferredEmails)
@@ -583,7 +583,7 @@ class DemoDashboardRichDataSeeder extends Seeder
             $fallback = Contact::withoutGlobalScopes()
                 ->where('team_id', $team->id)
                 ->whereNotIn('status_id', [$clienteStatusId, $finalizadoStatusId])
-                ->whereNotIn('email', ['admin@humano.app'])
+                ->whereNotIn('email', ['admin@growhit.net'])
                 ->whereNotIn('id', $candidates->pluck('id'))
                 ->orderBy('id')
                 ->limit($needed - $candidates->count())

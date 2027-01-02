@@ -54,7 +54,7 @@ class AuthDemoLoginTest extends TestCase
         $this->withHeader('Authorization', 'Bearer '.$token)
             ->putJson('/api/auth/profile', [
                 'name' => 'No debería cambiar',
-                'email' => 'admin@humano.app',
+                'email' => 'admin@growhit.net',
             ])
             ->assertForbidden()
             ->assertJsonPath('demo_locked', true)
@@ -96,7 +96,7 @@ class AuthDemoLoginTest extends TestCase
         Role::firstOrCreate(['name' => 'admin']);
 
         $owner = User::factory()->create([
-            'email' => 'admin@humano.app',
+            'email' => 'admin@growhit.net',
             'password' => bcrypt('password'),
         ]);
         $owner->assignRole('admin');

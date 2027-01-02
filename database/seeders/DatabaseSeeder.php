@@ -2,6 +2,9 @@
 
 namespace Database\Seeders;
 
+use App\Models\Module;
+use App\Models\Team;
+use App\Models\User;
 use Illuminate\Database\Seeder;
 
 class DatabaseSeeder extends Seeder
@@ -99,35 +102,74 @@ class DatabaseSeeder extends Seeder
         ]);
 
         // ============================================
-        // PHASE 3: Team Data (Optional - for production/testing)
-        // Uncomment the seeder you want to run:
-        // - TeamDemoSeeder: Creates demo team with sample data (createDemoUsers attaches Javi/Leandro if Humano + Revision teams exist)
-        // - TeamRevisionAlphaSeeder: Imports Revision Alpha team and data from remote DB
-        // - TeamHumanoSeeder: Creates Humano team and users (before TeamDemoSeeder)
-        // - CampaignSeeder: Demo rows for /campaigns (php artisan db:seed --class=CampaignSeeder)
-        // - Demo clients + mail (broadcast/sequence/standalone): TeamDemoSeeder → DemoDataService + DemoMailCampaignData
+        // PHASE 3: Demo team (default)
+        // Optional seeders, run only when needed:
+        // - CasaLitoralDemoSeeder: php artisan db:seed --class=CasaLitoralDemoSeeder
+        // - TeamHumanoSeeder / TeamRevisionAlphaSeeder
+        // - FinancialProjectionHistorySeeder
         // ============================================
         $this->getCommand()->info('');
-        $this->getCommand()->info('🎭 Phase 3: Team Data & Ecosystem');
+        $this->getCommand()->info('🎭 Phase 3: Demo Team');
         $this->call([
-            TeamRevisionAlphaSeeder::class,  // Production data import
-            TeamHumanoSeeder::class,  // Humano team setup (before TeamDemoSeeder: cross-team test admins)
-            TeamDemoSeeder::class,  // Demo team (Chat on, Users hidden, modules in module_team)
+            TeamDemoSeeder::class,  // Demo team with basic data and all modules
             TextileProductsSeeder::class,  // Demo product catalogue (Ropa, Calzado, Accesorios + stores)
             DemoDataForTimeReportingSeeder::class,  // Projects with tasks (for API / time reporting)
             PostTypeSeeder::class,  // CMS core post types (post, page, attachment) per team
             DemoElectronicPaymentLinkSeeder::class,  // Unpaid ARS invoice + Mercado Pago syncs to test linking
-            CasaLitoralDemoSeeder::class,  // Rebuild Demo as Casa Litoral (multibrand clothing company)
         ]);
+
+        $this->enableAllModulesOnDemoTeam();
 
         // Activity log was removed from the application
 
         $this->getCommand()->info('');
         $this->getCommand()->info('✅ HUMANO System installed successfully!');
+        $this->printDefaultUsers();
         $this->getCommand()->info('');
         $this->getCommand()->info('📝 Next steps:');
         $this->getCommand()->info('   1. Import data: php artisan import:interactive --auto');
         $this->getCommand()->info('   2. Access at: '.config('app.url'));
+        $this->getCommand()->info('   3. Optional Casa Litoral demo: php artisan db:seed --class=CasaLitoralDemoSeeder');
+    }
+
+    /**
+     * Keep every catalog module enabled on the Demo team after Phase 3.
+     */
+    private function enableAllModulesOnDemoTeam(): void
+    {
+        $team = Team::query()->where('name', 'Demo')->orderBy('id')->first();
+
+        if (! $team)
+        {
+            return;
+        }
+
+        foreach (Module::query()->orderBy('id')->pluck('key') as $moduleKey)
+        {
+            $team->enableModule($moduleKey);
+        }
+    }
+
+    /**
+     * List login users created by the default seed.
+     */
+    private function printDefaultUsers(): void
+    {
+        $this->getCommand()->info('');
+        $this->getCommand()->info('👤 Default users:');
+
+        $users = User::query()
+            ->orderBy('id')
+            ->get(['id', 'name', 'email']);
+
+        foreach ($users as $user)
+        {
+            $roles = $user->getRoleNames()->implode(', ');
+            $password = preg_match('/^demo-(admin|collab|employee)\d+@growhit\.net$/', (string) $user->email) === 1
+                ? 'password'
+                : 'Simplicity!';
+            $this->getCommand()->info("   {$user->email}  {$user->name}  [{$roles}]  password: {$password}");
+        }
     }
 
     /**

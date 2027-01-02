@@ -466,7 +466,7 @@ class DemoDigestScenariosSeeder extends Seeder
         $mailbox = Mailbox::query()->firstOrCreate(
             [
                 'team_id' => $team->id,
-                'username' => 'demo-inbox@humano.app',
+                'username' => 'demo-inbox@growhit.net',
             ],
             [
                 'name' => 'Demo Inbox',
@@ -491,7 +491,7 @@ class DemoDigestScenariosSeeder extends Seeder
                 'subject' => $fixture['subject'],
                 'body_text' => $fixture['body'],
                 'from_address' => $fixture['from'],
-                'to_address' => 'demo-inbox@humano.app',
+                'to_address' => 'demo-inbox@growhit.net',
                 'message_date' => $messageDate,
                 'seen' => false,
                 'flagged' => true,

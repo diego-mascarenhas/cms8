@@ -19,7 +19,7 @@ class DemoAffiliatesSeederTest extends TestCase
         Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'web']);
 
         $admin = User::factory()->create([
-            'email' => 'admin@humano.app',
+            'email' => 'admin@growhit.net',
             'name' => 'Admin Demo',
         ]);
         $admin->assignRole('admin');

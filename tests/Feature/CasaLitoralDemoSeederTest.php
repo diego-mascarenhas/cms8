@@ -28,6 +28,7 @@ use App\Models\TeamSnapshot;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Services\Finance\PaymentReportingCurrencyService;
+use Carbon\Carbon;
 use Database\Seeders\CasaLitoralDemoSeeder;
 use Database\Seeders\ContactSentimentSeeder;
 use Database\Seeders\ContactStatusSeeder;
@@ -77,7 +78,7 @@ class CasaLitoralDemoSeederTest extends TestCase
         ]);
 
         $owner = User::factory()->create([
-            'email' => 'admin@humano.app',
+            'email' => 'admin@growhit.net',
             'name' => 'Idóneo',
         ]);
         $owner->assignRole('admin');
@@ -208,6 +209,21 @@ class CasaLitoralDemoSeederTest extends TestCase
         $this->assertSame(
             840,
             (int) PaymentAccount::withoutGlobalScopes()->where('team_id', $team->id)->value('currency_id'),
+        );
+
+        $historyDates = Invoice::withoutGlobalScopes()
+            ->where('team_id', $team->id)
+            ->where('number', 'like', 'HIST-%')
+            ->pluck('date');
+        $this->assertGreaterThan(0, $historyDates->count());
+        $historyYears = $historyDates
+            ->map(fn ($date) => (int) Carbon::parse($date)->year)
+            ->unique()
+            ->sort()
+            ->values();
+        $this->assertSame(
+            [(int) Carbon::now()->year - CasaLitoralDemoSeeder::HISTORY_YEARS + 1, (int) Carbon::now()->year],
+            $historyYears->all(),
         );
         $this->assertSame(
             0,

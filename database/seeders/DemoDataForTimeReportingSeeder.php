@@ -45,16 +45,16 @@ class DemoDataForTimeReportingSeeder extends Seeder
         // --- ~10 usuarios demo para el equipo: admin, colaboradores, empleados ---
         $demoPassword = Hash::make('password');
         $demoUsers = [
-            ['name' => 'Demo Manager One', 'email' => 'demo-admin1@humano.test', 'role' => 'employee'],
-            ['name' => 'Demo Manager Two', 'email' => 'demo-admin2@humano.test', 'role' => 'employee'],
-            ['name' => 'Carmen Colaboradora', 'email' => 'demo-collab1@humano.test', 'role' => 'collaborator'],
-            ['name' => 'Pablo Colaborador', 'email' => 'demo-collab2@humano.test', 'role' => 'collaborator'],
-            ['name' => 'Laura Colaboradora', 'email' => 'demo-collab3@humano.test', 'role' => 'collaborator'],
-            ['name' => 'Miguel Colaborador', 'email' => 'demo-collab4@humano.test', 'role' => 'collaborator'],
-            ['name' => 'Sofia Empleada', 'email' => 'demo-employee1@humano.test', 'role' => 'employee'],
-            ['name' => 'Diego Empleado', 'email' => 'demo-employee2@humano.test', 'role' => 'employee'],
-            ['name' => 'Elena Empleada', 'email' => 'demo-employee3@humano.test', 'role' => 'employee'],
-            ['name' => 'Roberto Empleado', 'email' => 'demo-employee4@humano.test', 'role' => 'employee'],
+            ['name' => 'Demo Manager One', 'email' => 'demo-admin1@growhit.net', 'role' => 'employee'],
+            ['name' => 'Demo Manager Two', 'email' => 'demo-admin2@growhit.net', 'role' => 'employee'],
+            ['name' => 'Carmen Colaboradora', 'email' => 'demo-collab1@growhit.net', 'role' => 'collaborator'],
+            ['name' => 'Pablo Colaborador', 'email' => 'demo-collab2@growhit.net', 'role' => 'collaborator'],
+            ['name' => 'Laura Colaboradora', 'email' => 'demo-collab3@growhit.net', 'role' => 'collaborator'],
+            ['name' => 'Miguel Colaborador', 'email' => 'demo-collab4@growhit.net', 'role' => 'collaborator'],
+            ['name' => 'Sofia Empleada', 'email' => 'demo-employee1@growhit.net', 'role' => 'employee'],
+            ['name' => 'Diego Empleado', 'email' => 'demo-employee2@growhit.net', 'role' => 'employee'],
+            ['name' => 'Elena Empleada', 'email' => 'demo-employee3@growhit.net', 'role' => 'employee'],
+            ['name' => 'Roberto Empleado', 'email' => 'demo-employee4@growhit.net', 'role' => 'employee'],
         ];
         foreach ($demoUsers as $demo)
         {

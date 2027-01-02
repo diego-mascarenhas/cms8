@@ -40,7 +40,7 @@ class DemoDashboardRichDataSeederTest extends TestCase
         Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'web']);
 
         $admin = User::factory()->create([
-            'email' => 'admin@humano.app',
+            'email' => 'admin@growhit.net',
             'name' => 'Idóneo',
         ]);
         $admin->assignRole('admin');

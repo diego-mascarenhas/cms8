@@ -19,7 +19,7 @@ class UserSeeder extends Seeder
         $this->command->info('   👤 Creating admin user...');
 
         // Check if admin already exists
-        $existingAdmin = User::where('email', 'admin@humano.app')->first();
+        $existingAdmin = User::where('email', 'admin@growhit.net')->first();
 
         if ($existingAdmin)
         {
@@ -31,7 +31,7 @@ class UserSeeder extends Seeder
         // Create Admin User
         $admin = User::factory()->create([
             'name' => 'Admin',
-            'email' => 'admin@humano.app',
+            'email' => 'admin@growhit.net',
             'password' => Hash::make('Simplicity!'),
             'email_verified_at' => now(),
         ]);
@@ -58,7 +58,7 @@ class UserSeeder extends Seeder
         $this->enableCoreModulesForTeam($team);
 
         $this->command->info('   ✅ Admin user created successfully!');
-        $this->command->info('      Email: admin@humano.app');
+        $this->command->info('      Email: admin@growhit.net');
         $this->command->info('      Password: Simplicity!');
         $this->command->info('      Team: '.$team->name);
 

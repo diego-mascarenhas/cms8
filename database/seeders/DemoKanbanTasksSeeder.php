@@ -177,7 +177,7 @@ class DemoKanbanTasksSeeder extends Seeder
     private function ensureOwnerKanbanTasks(Team $team, $boards): int
     {
         $owner = User::query()
-            ->where('email', 'admin@humano.app')
+            ->where('email', 'admin@growhit.net')
             ->first()
             ?? User::query()->find($team->user_id);
 

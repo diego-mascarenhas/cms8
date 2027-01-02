@@ -41,7 +41,7 @@ class DemoAffiliatesSeeder extends Seeder
         $team->refresh();
 
         $inviter = User::query()
-            ->where('email', 'admin@humano.app')
+            ->where('email', 'admin@growhit.net')
             ->first() ?? $team->owner;
 
         if ($inviter !== null)
@@ -58,7 +58,7 @@ class DemoAffiliatesSeeder extends Seeder
         $this->seedReferredTeamsAndCommissions($team, [
             [
                 'name' => 'Demo · Referido Estudio Norte',
-                'email' => 'owner.estudionorte@demo.humano.app',
+                'email' => 'owner.estudionorte@demo.com',
                 'stripe_id' => 'cus_demo_ref_paying_norte',
                 'services' => [
                     ['stripe_id' => 'sub_demo_norte_assistant', 'type' => 'assistant', 'percent' => $agencyPercent],
@@ -71,7 +71,7 @@ class DemoAffiliatesSeeder extends Seeder
             ],
             [
                 'name' => 'Demo · Referido Agencia Beta',
-                'email' => 'owner.agenciabeta@demo.humano.app',
+                'email' => 'owner.agenciabeta@demo.com',
                 'stripe_id' => 'cus_demo_ref_paying_beta',
                 'services' => [
                     ['stripe_id' => 'sub_demo_beta_shop', 'type' => 'shop', 'percent' => $agencyPercent],
@@ -82,7 +82,7 @@ class DemoAffiliatesSeeder extends Seeder
             ],
             [
                 'name' => 'Demo · Referido Taller Sur',
-                'email' => 'owner.tallersur@demo.humano.app',
+                'email' => 'owner.tallersur@demo.com',
                 'stripe_id' => 'cus_demo_ref_paying_taller',
                 'services' => [
                     ['stripe_id' => 'sub_demo_taller_mailer', 'type' => 'mailer', 'percent' => $agencyPercent],
@@ -259,7 +259,7 @@ class DemoAffiliatesSeeder extends Seeder
     private function seedLeticiaAffiliate(float $agencyPercent, float $subscriptionPercent): void
     {
         $owner = User::firstOrCreate(
-            ['email' => 'leticia.afiliado@demo.humano.app'],
+            ['email' => 'leticia.afiliado@demo.com'],
             [
                 'name' => 'Leticia',
                 'password' => bcrypt('Simplicity!'),
@@ -283,7 +283,7 @@ class DemoAffiliatesSeeder extends Seeder
         }
 
         $carlos = User::firstOrCreate(
-            ['email' => 'carlos.afiliado@demo.humano.app'],
+            ['email' => 'carlos.afiliado@demo.com'],
             [
                 'name' => 'Carlos',
                 'password' => bcrypt('Simplicity!'),
@@ -309,7 +309,7 @@ class DemoAffiliatesSeeder extends Seeder
         $this->seedReferredTeamsAndCommissions($affiliate->fresh(), [
             [
                 'name' => 'Demo · Referido Clínica Sur',
-                'email' => 'owner.clinicasur@demo.humano.app',
+                'email' => 'owner.clinicasur@demo.com',
                 'stripe_id' => 'cus_demo_ref_paying_clinica',
                 'services' => [],
                 'invoices' => [
@@ -325,7 +325,7 @@ class DemoAffiliatesSeeder extends Seeder
         $this->seedSubscriptionsGrantedBy('cus_demo_ref_paying_clinica', $subscriptionPercent, [
             [
                 'team' => 'Demo · Cliente de Clínica Sur',
-                'email' => 'owner.cliente.clinicasur@demo.humano.app',
+                'email' => 'owner.cliente.clinicasur@demo.com',
                 'stripe_id' => 'cus_demo_clinica_client',
                 'subscription' => 'sub_demo_clinica_cliente_assistant',
                 'type' => 'assistant',
