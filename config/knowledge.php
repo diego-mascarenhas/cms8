@@ -28,20 +28,6 @@ return [
 
     'mcp_path' => '/mcp/cms8',
 
-    /*
-    |--------------------------------------------------------------------------
-    | Demo MCP token
-    |--------------------------------------------------------------------------
-    |
-    | Stable Demo team token restored by DemoMcpTokenSeeder. Keep the value in
-    | .env so deploys and reseeds do not rotate the Cursor credential.
-    |
-    */
-
-    'demo_mcp_token_name' => 'Cursor MCP',
-
-    'demo_mcp_token' => env('DEMO_MCP_TOKEN', ''),
-
     'chunk_size' => 1200,
 
     'chunk_overlap' => 200,

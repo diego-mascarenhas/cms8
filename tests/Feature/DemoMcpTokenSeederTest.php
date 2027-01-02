@@ -5,7 +5,7 @@ namespace Tests\Feature;
 use App\Models\Team;
 use App\Models\User;
 use App\Support\DemoTeam;
-use Database\Seeders\DemoMcpTokenSeeder;
+use Database\Seeders\DemoApiTokenSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -13,58 +13,81 @@ class DemoMcpTokenSeederTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_seeder_creates_a_stable_demo_mcp_token(): void
+    public function test_seeder_creates_a_stable_demo_api_token(): void
     {
         $team = $this->createDemoTeam();
 
-        $this->seed(DemoMcpTokenSeeder::class);
+        $this->seed(DemoApiTokenSeeder::class);
 
         $tokens = $team->fresh()->getApiTokens();
         $this->assertCount(1, $tokens);
-        $this->assertSame('Cursor MCP', $tokens[0]['name']);
-        $this->assertSame('test-demo-mcp-token', $tokens[0]['plain']);
-        $this->assertSame(hash('sha256', 'test-demo-mcp-token'), $tokens[0]['hash']);
-        $this->assertNotNull(Team::findByPlainApiToken('test-demo-mcp-token'));
+        $this->assertSame('Demo API', $tokens[0]['name']);
+        $this->assertSame('test-demo-api-token', $tokens[0]['plain']);
+        $this->assertSame(hash('sha256', 'test-demo-api-token'), $tokens[0]['hash']);
+        $this->assertSame('*', $tokens[0]['abilities']);
+        $this->assertNotNull(Team::findByPlainApiToken('test-demo-api-token'));
     }
 
-    public function test_reseeding_restores_the_same_demo_mcp_token(): void
+    public function test_reseeding_restores_the_same_demo_api_token(): void
     {
         $team = $this->createDemoTeam();
-        $this->seed(DemoMcpTokenSeeder::class);
+        $this->seed(DemoApiTokenSeeder::class);
 
-        $team->ensureApiToken('Cursor MCP', 'rotated-token', '*');
+        $team->ensureApiToken('Demo API', 'rotated-token', '*');
         $this->assertCount(1, $team->fresh()->getApiTokens());
 
-        $this->seed(DemoMcpTokenSeeder::class);
+        $this->seed(DemoApiTokenSeeder::class);
 
         $tokens = $team->fresh()->getApiTokens();
         $this->assertCount(1, $tokens);
-        $this->assertSame('test-demo-mcp-token', $tokens[0]['plain']);
-        $this->assertNotNull(Team::findByPlainApiToken('test-demo-mcp-token'));
+        $this->assertSame('test-demo-api-token', $tokens[0]['plain']);
+        $this->assertNotNull(Team::findByPlainApiToken('test-demo-api-token'));
         $this->assertNull(Team::findByPlainApiToken('rotated-token'));
     }
 
-    public function test_seeder_skips_when_demo_mcp_token_is_empty(): void
+    public function test_seeder_skips_when_demo_api_token_is_empty(): void
     {
-        config(['knowledge.demo_mcp_token' => '']);
+        config(['humano_demo.api_token' => '']);
         $team = $this->createDemoTeam();
 
-        $this->seed(DemoMcpTokenSeeder::class);
+        $this->seed(DemoApiTokenSeeder::class);
 
         $this->assertSame([], $team->fresh()->getApiTokens());
     }
 
-    public function test_seeded_demo_token_authenticates_mcp(): void
+    public function test_seeder_renames_the_legacy_cursor_mcp_token(): void
+    {
+        $team = $this->createDemoTeam();
+        $team->ensureApiToken('Cursor MCP', 'old-cursor-token', '*');
+
+        $this->seed(DemoApiTokenSeeder::class);
+
+        $tokens = $team->fresh()->getApiTokens();
+        $this->assertCount(1, $tokens);
+        $this->assertSame('Demo API', $tokens[0]['name']);
+        $this->assertSame('test-demo-api-token', $tokens[0]['plain']);
+        $this->assertNull(Team::findByPlainApiToken('old-cursor-token'));
+    }
+
+    public function test_seeded_demo_token_authenticates_mcp_and_team_apis(): void
     {
         config(['knowledge.mcp_enabled' => true]);
         $this->createDemoTeam();
-        $this->seed(DemoMcpTokenSeeder::class);
+        $this->seed(DemoApiTokenSeeder::class);
 
-        $this->withToken('test-demo-mcp-token')->postJson('/mcp/cms8', [
+        $this->withToken('test-demo-api-token')->postJson('/mcp/cms8', [
             'jsonrpc' => '2.0',
             'id' => 1,
             'method' => 'ping',
         ])->assertSuccessful();
+
+        $this->withToken('test-demo-api-token')
+            ->getJson('/api/team/posts')
+            ->assertSuccessful();
+
+        $this->withToken('test-demo-api-token')
+            ->getJson('/api/team/communications')
+            ->assertSuccessful();
     }
 
     private function createDemoTeam(): Team

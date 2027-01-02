@@ -53,6 +53,6 @@ class DemoSeeder extends Seeder
 
         $this->call(DemoTeamRoleScenariosSeeder::class);
 
-        $this->call(DemoMcpTokenSeeder::class);
+        $this->call(DemoApiTokenSeeder::class);
     }
 }

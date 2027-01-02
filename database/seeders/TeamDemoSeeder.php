@@ -141,7 +141,7 @@ class TeamDemoSeeder extends Seeder
         // Always last on fresh: dashboard charts, clientes CRM, kanban owner tasks (idempotent)
         $this->finalizeDemoPresentationData($team);
 
-        $this->call(DemoMcpTokenSeeder::class);
+        $this->call(DemoApiTokenSeeder::class);
 
         $this->command->info('✅ Demo Team setup completed successfully');
     }
