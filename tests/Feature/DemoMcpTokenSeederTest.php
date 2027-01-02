@@ -6,6 +6,7 @@ use App\Models\Team;
 use App\Models\User;
 use App\Support\DemoTeam;
 use Database\Seeders\DemoApiTokenSeeder;
+use Database\Seeders\DemoMcpTokenSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -26,6 +27,18 @@ class DemoMcpTokenSeederTest extends TestCase
         $this->assertSame(hash('sha256', 'test-demo-api-token'), $tokens[0]['hash']);
         $this->assertSame('*', $tokens[0]['abilities']);
         $this->assertNotNull(Team::findByPlainApiToken('test-demo-api-token'));
+    }
+
+    public function test_legacy_seeder_name_still_creates_the_demo_api_token(): void
+    {
+        $team = $this->createDemoTeam();
+
+        $this->seed(DemoMcpTokenSeeder::class);
+
+        $tokens = $team->fresh()->getApiTokens();
+        $this->assertCount(1, $tokens);
+        $this->assertSame('Demo API', $tokens[0]['name']);
+        $this->assertSame('test-demo-api-token', $tokens[0]['plain']);
     }
 
     public function test_reseeding_restores_the_same_demo_api_token(): void
