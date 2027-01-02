@@ -497,6 +497,54 @@ class Team extends JetstreamTeam
         return ['token' => $token, 'plain' => $plain];
     }
 
+    /**
+     * Create or restore a named API token with a known plain value.
+     *
+     * @return array{id: string, name: string, hash: string, plain: string, abilities: string, created_at: string}
+     */
+    public function ensureApiToken(string $name, string $plain, string $abilities = '*'): array
+    {
+        $plain = trim($plain);
+        $hash = hash('sha256', $plain);
+        $tokens = $this->getApiTokens();
+
+        foreach ($tokens as $index => $token)
+        {
+            if (($token['name'] ?? null) !== $name)
+            {
+                continue;
+            }
+
+            $tokens[$index]['hash'] = $hash;
+            $tokens[$index]['plain'] = $plain;
+            $tokens[$index]['abilities'] = $abilities;
+            $this->persistApiTokens($tokens);
+
+            return [
+                'id' => (string) ($tokens[$index]['id'] ?? ''),
+                'name' => $name,
+                'hash' => $hash,
+                'plain' => $plain,
+                'abilities' => $abilities,
+                'created_at' => (string) ($tokens[$index]['created_at'] ?? now()->toDateTimeString()),
+            ];
+        }
+
+        $token = [
+            'id' => (string) Str::uuid(),
+            'name' => $name,
+            'hash' => $hash,
+            'plain' => $plain,
+            'abilities' => $abilities,
+            'created_at' => now()->toDateTimeString(),
+        ];
+
+        $tokens[] = $token;
+        $this->persistApiTokens($tokens);
+
+        return $token;
+    }
+
     public function updateApiTokenMeta(string $tokenId, string $name, string $abilities): bool
     {
         $tokens = $this->getApiTokens();

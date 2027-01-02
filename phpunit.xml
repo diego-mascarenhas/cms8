@@ -44,5 +44,6 @@
         <env name="PAYMENT_ASSIGNMENT_AI_SUGGESTIONS" value="false"/>
         <env name="KNOWLEDGE_RAG_ENABLED" value="false"/>
         <env name="MCP_ENABLED" value="false"/>
+        <env name="DEMO_MCP_TOKEN" value="test-demo-mcp-token"/>
     </php>
 </phpunit>
