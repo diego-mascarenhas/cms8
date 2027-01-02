@@ -6,7 +6,6 @@ use App\Models\Module;
 use App\Models\Team;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Artisan;
-use Illuminate\Support\Facades\DB;
 
 class ModuleInstall extends Command
 {
@@ -36,7 +35,6 @@ class ModuleInstall extends Command
         'billing' => 'humano-billing',
         'ecommerce' => 'humano-ecommerce',
         'tickets' => 'humano-tickets',
-        'academy' => 'humano-academy',
         'mailbox' => 'humano-mailbox',
         'chat' => 'humano-chat',
         'infrastructure' => 'humano-infrastructure',

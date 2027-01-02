@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AcademyController;
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AdPlatformConnectionController;
 use App\Http\Controllers\AffiliateDirectoryController;
@@ -10,7 +11,6 @@ use App\Http\Controllers\apps\Calendar;
 use App\Http\Controllers\apps\InvoiceList;
 use App\Http\Controllers\AssistantActivityController;
 use App\Http\Controllers\AssistantBoardController;
-// use App\Http\Controllers\AcademyController; // Now using humano-academy package
 use App\Http\Controllers\AssistantCapabilityRequestController;
 use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\AuthController;
@@ -1380,9 +1380,9 @@ Route::middleware(['auth'])->group(function ()
     Route::put('/user-fare/{userFare}', [UserFareController::class, 'update'])->name('user-fare.update');
     Route::delete('/user-fare/{userFare}', [UserFareController::class, 'destroy'])->name('user-fare.destroy');
 
-    // Academy - Now using the humano-academy package
-    // Route::get('/academy/list', [AcademyController::class, 'index'])->name('academy-list');
-    // Route::get('/academy/{id}', [AcademyController::class, 'show'])->name('academy.show');
+    Route::get('/academy', [AcademyController::class, 'index'])->name('academy.index');
+    Route::get('/academy/list', [AcademyController::class, 'index'])->name('academy.list');
+    Route::get('/academy/course/{id?}', [AcademyController::class, 'courseDetails'])->whereNumber('id')->name('academy.course.details');
 
     // Subscription Management
     Route::get('/subscription', [SubscriptionController::class, 'index'])->name('subscription.index');

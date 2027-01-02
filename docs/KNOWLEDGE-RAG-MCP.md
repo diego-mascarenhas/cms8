@@ -1,6 +1,6 @@
 # Knowledge RAG + minimal MCP (cms8)
 
-Status: **planned**. Nothing in this document is implemented until migrations and feature flags land in the repo.
+Status: **implemented**. Flags default off (`KNOWLEDGE_RAG_ENABLED=false`, `MCP_ENABLED=false`). Filament admin for sources is still optional and not included.
 
 This spec captures architecture decisions from the January 2027 design work. Use it on any Mac (MacBook or iMac): clone `cms8`, read this file, and tell the agent to follow it.
 

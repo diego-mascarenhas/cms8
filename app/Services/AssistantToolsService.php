@@ -496,7 +496,7 @@ class AssistantToolsService
      */
     public function getDefinitions(): array
     {
-        return [
+        $definitions = [
             [
                 'name' => 'list_contact_categories',
                 'description' => 'List all contact categories for the current team. Use this to show categories or to find a category name before creating or assigning contacts.',
@@ -1814,6 +1814,24 @@ class AssistantToolsService
                 ],
             ],
         ];
+
+        if (config('knowledge.rag_enabled'))
+        {
+            $definitions[] = [
+                'name' => 'search_team_knowledge',
+                'description' => 'Semantic search over team knowledge: in-app help, published CMS pages, and project notes. Use for documentation and unstructured content. Do NOT use for invoices, balances, clients, or CRM records — those have dedicated tools (list_invoices, search_clients, search_contacts).',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'query' => ['type' => 'string', 'description' => 'Natural language question or keywords'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max chunks to return (default 8, max 20)'],
+                    ],
+                    'required' => ['query'],
+                ],
+            ];
+        }
+
+        return $definitions;
     }
 
     /**
@@ -1956,6 +1974,7 @@ class AssistantToolsService
                 'get_ticket' => $this->getTicket($teamId, $user, $input),
                 'update_ticket_status' => $this->updateTicketStatus($teamId, $user, $input),
                 'assign_ticket' => $this->assignTicket($teamId, $user, $input),
+                'search_team_knowledge' => $this->searchTeamKnowledge($teamId, $user, $input),
                 'list_cms_content' => $this->listCmsContent($teamId, $user, $input),
                 'get_cms_content' => $this->getCmsContent($teamId, $user, $input),
                 'create_cms_content' => $this->createCmsContent($teamId, $user, $input),
@@ -7646,6 +7665,29 @@ class AssistantToolsService
             Post::STATUS_FUTURE => 'programada',
             default => $status,
         };
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     */
+    private function searchTeamKnowledge(int $teamId, User $user, array $input): string
+    {
+        $retrieve = app(\App\Services\Knowledge\KnowledgeRetrieveService::class);
+        if (! $retrieve->ragEnabled())
+        {
+            return 'Team knowledge search is disabled.';
+        }
+
+        $query = trim((string) ($input['query'] ?? ''));
+        if ($query === '')
+        {
+            return 'Provide a query to search team knowledge.';
+        }
+
+        $limit = isset($input['limit']) ? (int) $input['limit'] : null;
+        $hits = $retrieve->search($teamId, $query, $user, $limit);
+
+        return $retrieve->formatSearchResults($hits);
     }
 
     /**
