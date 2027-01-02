@@ -43,7 +43,15 @@ class Notification extends Model
         {
             if (auth()->check())
             {
-                $builder->where('team_id', auth()->user()->currentTeam->id);
+                $teamId = auth()->user()->currentTeam?->id;
+
+                if ($teamId)
+                {
+                    $builder->where('team_id', $teamId);
+                } else
+                {
+                    $builder->whereRaw('0 = 1');
+                }
             }
         });
     }

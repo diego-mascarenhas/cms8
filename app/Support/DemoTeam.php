@@ -44,6 +44,48 @@ class DemoTeam
         return self::current() ?? Team::query()->whereRaw('LOWER(name) LIKE ?', ['%demo%'])->first();
     }
 
+    /**
+     * Keep the user's current team, or attach them to Demo when they have none.
+     */
+    public static function joinUserWithoutTeam(User $user): ?Team
+    {
+        $existing = $user->currentTeam
+            ?? $user->teams()->first()
+            ?? $user->ownedTeams()->first();
+
+        if ($existing instanceof Team)
+        {
+            if ((int) $user->current_team_id !== (int) $existing->id)
+            {
+                $user->switchTeam($existing);
+            }
+
+            return $existing;
+        }
+
+        $demo = self::autoLoginTeam();
+
+        if (! $demo instanceof Team)
+        {
+            return null;
+        }
+
+        if (! $demo->hasUser($user) && (int) $demo->user_id !== (int) $user->id)
+        {
+            $demo->users()->attach($user->id, ['role' => 'user']);
+        }
+
+        $demo->unsetRelation('users');
+        $demo->unsetRelation('owner');
+        $user->unsetRelation('teams');
+        $user->unsetRelation('currentTeam');
+
+        EnsureRegisteredUserRole::assignIfMissing($user);
+        $user->switchTeam($demo->fresh() ?? $demo);
+
+        return $user->currentTeam;
+    }
+
     public static function trimAdministrators(Team $team): int
     {
         if (! self::isDemoTeam($team))

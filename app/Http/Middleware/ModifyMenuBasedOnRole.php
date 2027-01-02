@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Helpers\MenuHelper;
 use App\Services\ReviewBoard;
+use App\Support\DemoTeam;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -60,6 +61,11 @@ class ModifyMenuBasedOnRole
                 {
                     $user->switchTeam($team);
                 }
+            }
+
+            if (! $team)
+            {
+                $team = DemoTeam::joinUserWithoutTeam($user);
             }
 
             if (! $team && ! $this->allowsRequestsWithoutTeam($request))

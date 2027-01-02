@@ -14,20 +14,25 @@ class TaskNotifications extends Component
 
     public function __construct()
     {
-        $userId = auth()->id();
+        $user = auth()->user();
+        $userId = $user?->id;
 
-        $this->notifications = $userId
-            ? Notification::query()
-                ->forRecipientUser($userId)
-                ->with(['type', 'contact'])
-                ->latest()
-                ->limit(15)
-                ->get()
-            : collect();
+        if (! $userId || ! $user->currentTeam)
+        {
+            $this->notifications = collect();
+            $this->unreadCount = 0;
 
-        $this->unreadCount = $userId
-            ? Notification::query()->forRecipientUser($userId)->unread()->count()
-            : 0;
+            return;
+        }
+
+        $this->notifications = Notification::query()
+            ->forRecipientUser($userId)
+            ->with(['type', 'contact'])
+            ->latest()
+            ->limit(15)
+            ->get();
+
+        $this->unreadCount = Notification::query()->forRecipientUser($userId)->unread()->count();
     }
 
     public function render()

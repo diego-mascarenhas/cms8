@@ -873,6 +873,11 @@ class AuthController extends Controller
 
             if (! $user->currentTeam)
             {
+                DemoTeam::joinUserWithoutTeam($user);
+            }
+
+            if (! $user->currentTeam)
+            {
                 return redirect()->route('error-without-team');
             }
 
