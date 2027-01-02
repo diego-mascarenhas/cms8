@@ -458,6 +458,21 @@ class AssistantToolAuthorizationService
             return null;
         }
 
+        if ($toolName === 'search_team_knowledge')
+        {
+            if (! config('knowledge.rag_enabled'))
+            {
+                return $this->denialMessage();
+            }
+
+            if ($this->userBelongsToTeam($user, $teamId) || $user->spatieHasRole('root'))
+            {
+                return null;
+            }
+
+            return $this->denialMessage();
+        }
+
         if ($whatsappInboundCustomer)
         {
             return in_array($toolName, self::WHATSAPP_INBOUND_CUSTOMER_TOOLS, true)

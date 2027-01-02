@@ -73,6 +73,10 @@ return [
         'image' => [
             'provider' => env('AI_IMAGE_TASK_PROVIDER', 'openai'),
         ],
+        'embedding' => [
+            'provider' => env('AI_EMBEDDING_PROVIDER', 'openai'),
+            'model' => env('AI_EMBEDDING_MODEL', 'text-embedding-3-small'),
+        ],
     ],
 
     /*

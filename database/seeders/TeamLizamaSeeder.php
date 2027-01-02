@@ -2,9 +2,9 @@
 
 namespace Database\Seeders;
 
-use Idoneo\HumanoAcademy\Models\Chapter;
-use Idoneo\HumanoAcademy\Models\Course;
-use Idoneo\HumanoAcademy\Models\Lesson;
+use App\Models\AcademyChapter;
+use App\Models\AcademyCourse;
+use App\Models\AcademyLesson;
 use Illuminate\Database\Seeder;
 
 class TeamLizamaSeeder extends Seeder
@@ -51,7 +51,7 @@ class TeamLizamaSeeder extends Seeder
         $this->command->info('🎓 Creando Curso de Derecho Laboral...');
 
         // Crear el curso principal
-        $course = Course::create([
+        $course = AcademyCourse::create([
             'team_id' => $teamId,
             'title' => 'Derecho Laboral - Curso Completo',
             'description' => 'Curso completo de Derecho Laboral con 11 módulos especializados',
@@ -71,7 +71,7 @@ class TeamLizamaSeeder extends Seeder
         // ============================================
         // CAPÍTULO 1: Fundamentos del Contrato Laboral
         // ============================================
-        $chapter1 = Chapter::create([
+        $chapter1 = AcademyChapter::create([
             'course_id' => $course->id,
             'title' => 'Fundamentos del Contrato Laboral',
             'description' => 'Conceptos básicos y modalidades del contrato de trabajo',
@@ -89,7 +89,7 @@ class TeamLizamaSeeder extends Seeder
         // ============================================
         // CAPÍTULO 2: Modalidades de Trabajo
         // ============================================
-        $chapter2 = Chapter::create([
+        $chapter2 = AcademyChapter::create([
             'course_id' => $course->id,
             'title' => 'Modalidades de Trabajo',
             'description' => 'Teletrabajo y trabajo a distancia',
@@ -107,7 +107,7 @@ class TeamLizamaSeeder extends Seeder
         // ============================================
         // CAPÍTULO 3: Derechos Fundamentales
         // ============================================
-        $chapter3 = Chapter::create([
+        $chapter3 = AcademyChapter::create([
             'course_id' => $course->id,
             'title' => 'Derechos Fundamentales',
             'description' => 'Derechos fundamentales al interior de la empresa',
@@ -125,7 +125,7 @@ class TeamLizamaSeeder extends Seeder
         // ============================================
         // CAPÍTULO 4: Terminación del Contrato
         // ============================================
-        $chapter4 = Chapter::create([
+        $chapter4 = AcademyChapter::create([
             'course_id' => $course->id,
             'title' => 'Terminación del Contrato',
             'description' => 'Causales y procedimientos de terminación laboral',
@@ -143,7 +143,7 @@ class TeamLizamaSeeder extends Seeder
         // ============================================
         // CAPÍTULO 5: Finiquitos
         // ============================================
-        $chapter5 = Chapter::create([
+        $chapter5 = AcademyChapter::create([
             'course_id' => $course->id,
             'title' => 'Finiquitos',
             'description' => 'Procedimiento y cálculo de finiquitos',
@@ -161,7 +161,7 @@ class TeamLizamaSeeder extends Seeder
         // ============================================
         // CAPÍTULO 6: Ley Karin
         // ============================================
-        $chapter6 = Chapter::create([
+        $chapter6 = AcademyChapter::create([
             'course_id' => $course->id,
             'title' => 'Ley Karin',
             'description' => 'Protocolo de prevención del acoso laboral',
@@ -179,7 +179,7 @@ class TeamLizamaSeeder extends Seeder
         // ============================================
         // CAPÍTULO 7: Ley 40 Horas
         // ============================================
-        $chapter7 = Chapter::create([
+        $chapter7 = AcademyChapter::create([
             'course_id' => $course->id,
             'title' => 'Ley 40 Horas',
             'description' => 'Reducción de jornada laboral',
@@ -197,7 +197,7 @@ class TeamLizamaSeeder extends Seeder
         // ============================================
         // CAPÍTULO 8: Ley de Conciliación
         // ============================================
-        $chapter8 = Chapter::create([
+        $chapter8 = AcademyChapter::create([
             'course_id' => $course->id,
             'title' => 'Ley de Conciliación',
             'description' => 'Balance trabajo-familia',
@@ -643,9 +643,9 @@ class TeamLizamaSeeder extends Seeder
      * Helper para crear lecciones con videos
      * Nota: Los videos deben copiarse manualmente a storage/app/public/academy/{team_hash}/videos/
      */
-    private function createLesson(int $chapterId, array $data, string $videosBasePath, int $teamId): Lesson
+    private function createLesson(int $chapterId, array $data, string $videosBasePath, int $teamId): AcademyLesson
     {
-        $lesson = Lesson::create([
+        $lesson = AcademyLesson::create([
             'chapter_id' => $chapterId,
             'title' => $data['title'],
             'description' => $data['description'] ?? null,

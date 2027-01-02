@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Policies\InvoicePolicy;
+use App\Services\Finance\InvoiceSummaryService;
 use App\Traits\HasReviewPins;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -64,7 +65,9 @@ class Invoice extends Model
                 return;
             }
 
-            $builder->whereIn($builder->qualifyColumn('enterprise_id'), $enterpriseIds);
+            $builder->whereIn($builder->qualifyColumn('enterprise_id'), $enterpriseIds)
+                ->where($builder->qualifyColumn('operation'), 'sell')
+                ->where($builder->qualifyColumn('status'), '!=', InvoiceSummaryService::DRAFT_STATUS);
         });
     }
 

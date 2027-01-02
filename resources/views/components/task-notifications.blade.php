@@ -165,7 +165,8 @@
             $actingAsClient = auth()->user()?->actsAsClientOnTeam(auth()->user()->currentTeam);
             $showNotificationListLink = Route::has('notification-list') && ! $actingAsClient;
             $showTasksFooterLink = Route::has('task.index')
-                && auth()->user()->currentTeam?->hasModule('tasks');
+                && auth()->user()->currentTeam?->hasModule('tasks')
+                && ! $actingAsClient;
         @endphp
         @if($showNotificationListLink || $showTasksFooterLink)
             <li class="dropdown-menu-footer border-top">

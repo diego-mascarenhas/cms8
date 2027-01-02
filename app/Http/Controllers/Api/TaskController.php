@@ -25,6 +25,20 @@ use Illuminate\Support\Str;
 
 class TaskController extends Controller
 {
+    public function __construct()
+    {
+        $this->middleware(function ($request, $next)
+        {
+            $user = $request->user();
+            if ($user?->actsAsClientOnTeam($user->currentTeam) && $request->is('api/tasks', 'api/tasks/*'))
+            {
+                abort(403);
+            }
+
+            return $next($request);
+        });
+    }
+
     /**
      * Obtiene la lista de estados disponibles para las tareas.
      *

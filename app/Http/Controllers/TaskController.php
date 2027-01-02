@@ -10,10 +10,31 @@ use App\Models\TaskBoard;
 use App\Models\TaskCommunication;
 use App\Models\TaskStatus;
 use App\Models\Time;
+use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 
 class TaskController extends Controller
 {
+    public function __construct()
+    {
+        $this->middleware(function ($request, $next)
+        {
+            $user = $request->user();
+            $publicConsultation = in_array($request->route()?->getName(), [
+                'task.communication.respond',
+                'task.communication.respond.store',
+            ], true);
+
+            if (! $publicConsultation && $user?->actsAsClientOnTeam($user->currentTeam))
+            {
+                abort(403);
+            }
+
+            return $next($request);
+        });
+    }
+
     public function index(TaskDataTable $dataTable, Request $request)
     {
         if ($request->has('view') && $request->view === 'kanban')
@@ -197,6 +218,11 @@ class TaskController extends Controller
             $users = $users
                 ->filter(fn (array $teamUser) => in_array((int) $teamUser['id'], $allowedIds, true))
                 ->values();
+        }
+
+        if ($actingAsClient)
+        {
+            $users = $this->responsiblesForVisibleTasks($boardIds);
         }
 
         $categories = class_exists(Category::class)
@@ -807,6 +833,32 @@ class TaskController extends Controller
             'minutes' => $minutes,
             'formatted' => $hours > 0 ? "{$hours}h {$minutes}min" : ($minutes > 0 ? "{$minutes}min" : '0min'),
         ]);
+    }
+
+    /**
+     * Clients only see people who already have tasks on boards they can open.
+     *
+     * @param  list<int>  $boardIds
+     * @return Collection<int, array{id: int, name: string, profile_photo_url: string|null}>
+     */
+    private function responsiblesForVisibleTasks(array $boardIds): Collection
+    {
+        $responsibleIds = Task::query()
+            ->whereIn('board_id', $boardIds === [] ? [0] : $boardIds)
+            ->whereNotNull('responsible_id')
+            ->distinct()
+            ->pluck('responsible_id');
+
+        return User::query()
+            ->whereIn('id', $responsibleIds)
+            ->orderBy('name')
+            ->get(['id', 'name', 'profile_photo_path'])
+            ->map(fn (User $user) => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'profile_photo_url' => $user->profile_photo_url ?? null,
+            ])
+            ->values();
     }
 
     /**

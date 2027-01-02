@@ -41,6 +41,7 @@ class ClientTaskVisibilityTest extends TestCase
 
         Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'web']);
         Role::firstOrCreate(['name' => 'client', 'guard_name' => 'web']);
+        Role::firstOrCreate(['name' => 'collaborator', 'guard_name' => 'web']);
 
         foreach (['tasks', 'projects'] as $key)
         {
@@ -57,21 +58,27 @@ class ClientTaskVisibilityTest extends TestCase
         }
     }
 
-    public function test_client_kanban_hides_other_groups_and_general_board_tasks(): void
+    public function test_client_cannot_open_the_task_board(): void
     {
-        [$owner, $provider, $client, $otherClient, $ownTask, $otherTask, $generalTask] = $this->clientTaskSetup();
+        [$owner, $provider, $client, , $ownTask, $otherTask, $generalTask] = $this->clientTaskSetup();
+        $unrelatedStaff = $this->staffWithoutClientTasks($provider, 'Staff Ajeno Kanban');
 
         $this->actingAs($client)
             ->get(route('task.index', [
                 'view' => 'kanban',
                 'responsible_id' => 'all',
             ]))
+            ->assertDeniedForBrowser();
+
+        $this->actingAs($client)
+            ->get(route('kanban'))
+            ->assertDeniedForBrowser();
+
+        $this->actingAs($client)
+            ->get(route('dashboard'))
             ->assertOk()
-            ->assertSee($ownTask->title, false)
-            ->assertDontSee($otherTask->title, false)
-            ->assertDontSee($generalTask->title, false)
-            ->assertDontSee('Tablero general', false)
-            ->assertDontSee($otherClient->name, false);
+            ->assertDontSee(__('View Kanban'), false)
+            ->assertDontSee($ownTask->title, false);
 
         $this->actingAs($owner)
             ->get(route('task.index', [
@@ -82,16 +89,21 @@ class ClientTaskVisibilityTest extends TestCase
             ->assertSee($generalTask->title, false)
             ->assertDontSee($ownTask->title, false)
             ->assertDontSee($otherTask->title, false)
-            ->assertSee('Tablero general', false);
+            ->assertSee('Tablero general', false)
+            ->assertSee($unrelatedStaff->name, false);
     }
 
     public function test_client_cannot_open_another_groups_task(): void
     {
-        [, , $client, , , $otherTask] = $this->clientTaskSetup();
+        [, , $client, , $ownTask, $otherTask] = $this->clientTaskSetup();
+
+        $this->actingAs($client)
+            ->get(route('task.show', $ownTask->id))
+            ->assertDeniedForBrowser();
 
         $this->actingAs($client)
             ->get(route('task.show', $otherTask->id))
-            ->assertNotFound();
+            ->assertDeniedForBrowser();
     }
 
     public function test_client_cannot_create_a_task_on_the_general_board(): void
@@ -162,6 +174,17 @@ class ClientTaskVisibilityTest extends TestCase
         $generalTask = $this->createTask($generalBoard, $status, $owner, 'Tarea interna del equipo');
 
         return [$owner->fresh(['currentTeam.modules', 'roles']), $provider->fresh('modules'), $client, $otherClient, $ownTask, $otherTask, $generalTask];
+    }
+
+    private function staffWithoutClientTasks($team, string $name): User
+    {
+        $staff = User::factory()->create([
+            'name' => $name,
+        ]);
+        $staff->assignRole('collaborator');
+        $team->users()->attach($staff, ['role' => 'collaborator']);
+
+        return $staff;
     }
 
     private function clientOnTeam($team, User $owner, string $name): User

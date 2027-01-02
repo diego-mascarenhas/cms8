@@ -7,6 +7,17 @@ use Illuminate\Http\Request;
 
 class TaskBoardController extends Controller
 {
+    public function __construct()
+    {
+        $this->middleware(function ($request, $next)
+        {
+            $user = $request->user();
+            abort_if($user?->actsAsClientOnTeam($user->currentTeam), 403);
+
+            return $next($request);
+        });
+    }
+
     public function index()
     {
         $boards = TaskBoard::orderBy('order')->get();

@@ -22,6 +22,7 @@ use App\Models\Payment;
 use App\Models\PaymentAccount;
 use App\Models\PaymentSync;
 use App\Models\PaymentType;
+use App\Policies\InvoicePolicy;
 use App\Services\Billing\InvoiceInboundSyncService;
 use App\Services\Billing\MercadoPagoOverpaymentService;
 use App\Services\Billing\MercadoPagoPaymentImportService;
@@ -93,20 +94,29 @@ class InvoiceController extends Controller
         // Obtener fecha de última actualización
         $lastUpdate = ExchangeRate::latest('fetched_at')->first();
 
+        $actingAsClient = auth()->user()->actsAsClientOnTeam(auth()->user()->currentTeam);
         $invoiceStats = app(InvoiceSummaryService::class)->buildIndexStats(
             (int) auth()->user()->currentTeam->id,
+            $actingAsClient ? InvoicePolicy::clientEnterpriseIds(auth()->user()) : null,
         );
 
         $invoiceListState = InvoiceListState::fromArray(request()->query());
         $initialSummaryFilter = app(InvoiceSummaryService::class)->resolveListFilter(
             $invoiceListState['summary_filter'] ?? null,
         );
-        $initialOperationFilter = $invoiceListState['operation_filter'] ?? 'all';
+        $initialOperationFilter = $actingAsClient
+            ? 'sell'
+            : ($invoiceListState['operation_filter'] ?? 'all');
         $initialInvoiceSearch = $invoiceListState['search'] ?? '';
 
         $team = auth()->user()->currentTeam;
         $inboundSyncService = app(InvoiceInboundSyncService::class);
-        $invoiceSyncProviders = $team ? $inboundSyncService->availableProviders($team) : [];
+        $invoiceSyncProviders = (! $actingAsClient && $team)
+            ? $inboundSyncService->availableProviders($team)
+            : [];
+        $invoiceSummaryFilters = $actingAsClient
+            ? ['unpaid', 'credit_notes', 'collected', 'overdue']
+            : ['unpaid', 'credit_notes', 'collected', 'overdue', 'draft'];
 
         return $dataTable->render('invoice.index', compact(
             'exchangeRates',
@@ -116,6 +126,8 @@ class InvoiceController extends Controller
             'initialOperationFilter',
             'initialInvoiceSearch',
             'invoiceSyncProviders',
+            'invoiceSummaryFilters',
+            'actingAsClient',
         ));
     }
 
@@ -387,7 +399,7 @@ class InvoiceController extends Controller
      */
     public function syncInbound(InvoiceInboundSyncService $inboundSyncService): RedirectResponse
     {
-        $this->authorize('viewAny', Invoice::class);
+        abort_unless(auth()->user()->canAccessBilling(), 403);
 
         $team = auth()->user()->currentTeam;
         if (! $team)

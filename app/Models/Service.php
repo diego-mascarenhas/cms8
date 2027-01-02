@@ -60,7 +60,7 @@ class Service extends Model
                     $query->select('enterprise_id')
                         ->from('contact_enterprise')
                         ->where('contact_id', $contactId);
-                });
+                })->where('operation', 'sell');
 
                 return;
             }
