@@ -76,6 +76,26 @@ class TeamApiTokensMultiTest extends TestCase
         ])->assertStatus(200);
     }
 
+    public function test_revoke_confirmation_dialog_is_spanish(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create();
+        $team = $user->currentTeam;
+        $team->createApiToken('DB Sync', '*');
+
+        $response = $this->actingAs($user)
+            ->withSession(['locale' => 'es_ES'])
+            ->get(route('team-settings.api-tokens', $team));
+
+        $response->assertOk();
+        $response->assertSee('Est\u00e1s seguro?', false);
+        $response->assertSee('Esto revocar\u00e1 de forma permanente', false);
+        $response->assertSee('revocarlo!', false);
+        $response->assertSee('Cancelar', false);
+        $response->assertDontSee('Are you sure?', false);
+        $response->assertDontSee('Yes, revoke it!', false);
+        $response->assertDontSee('This will permanently revoke', false);
+    }
+
     public function test_find_by_plain_api_token_returns_the_team(): void
     {
         $user = User::factory()->withPersonalTeam()->create();

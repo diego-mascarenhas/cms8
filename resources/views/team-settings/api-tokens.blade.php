@@ -262,13 +262,14 @@ function showEditTokenModal(tokenId, name, abilities) {
 }
 
 function confirmRevokeToken(tokenId, name) {
+    const revokeText = @json(__('This will permanently revoke ":name". Applications using this token will lose access. Other tokens remain active.'));
     Swal.fire({
-        title: 'Are you sure?',
-        text: 'This will permanently revoke "' + name + '". Applications using this token will lose access. Other tokens remain active.',
+        title: @json(__('Are you sure?')),
+        text: revokeText.replace(':name', name),
         icon: 'warning',
         showCancelButton: true,
-        confirmButtonText: 'Yes, revoke it!',
-        cancelButtonText: 'Cancel',
+        confirmButtonText: @json(__('Yes, revoke it!')),
+        cancelButtonText: @json(__('Cancel')),
         customClass: {
             confirmButton: 'btn btn-danger me-3',
             cancelButton: 'btn btn-label-secondary'
